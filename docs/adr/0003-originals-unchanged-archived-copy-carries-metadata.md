@@ -1,6 +1,6 @@
 # 0003. Originals stay unchanged; the archived copy carries the metadata
 
-- Status: Proposed
+- Status: Accepted (product owner, 2026-12-28, D-04)
 - Date: 2026-12-28
 - Issues: #4, #8, #14
 
@@ -15,14 +15,14 @@
 
 ## Decision
 
-1. The original in `03_Originale` is never modified (unchanged).
+1. The original in `H:\ScanToPaperless\03_Originale` is never modified.
 2. Files **with** separator sheets (own batch scans) are split as today; each part is a new PDF with full metadata.
 3. Files **without** separator sheets are not rebuilt. The archive copy starts as a byte copy of the original; the
    metadata is added with an incremental save, so the original revision stays byte-identical inside the file.
 4. Encrypted PDFs are not modified; they go to review (#4).
 5. Signed PDFs get the incremental metadata update only if a test with a real signed sample shows the signature still
-   valid for the signed revision (#4). Otherwise they are archived unchanged and the metadata stays in the database
-   only (D-04).
+   valid for the signed revision (#4). Otherwise the signature wins: they are archived unchanged and the metadata
+   stays in the database only (D-04).
 6. Every write is checked: page count and page fingerprint unchanged, metadata read back equal to the database.
 
 ## Consequences

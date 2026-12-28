@@ -1,6 +1,6 @@
 # V5.0 deviations and open decisions (issue #2)
 
-Status: for decision by the product owner · 28 Dec 2026
+Status: all items decided by the product owner · 28 Dec 2026
 
 Issue #2 requires every deviation between the K23 code, the specification (#1) and other agreed plans to be decided
 before implementation. Each item names the options and a recommendation. Items marked **decided** only record a
@@ -8,18 +8,18 @@ decision already taken, so that the implementation follows it.
 
 ## Summary
 
-| ID | Topic | Status | Recommendation |
+| ID | Topic | Status | Decision |
 |---|---|---|---|
-| D-01 | Folder and sender names: readable or ASCII with hyphens | open | Readable folder names; keep ASCII-hyphen style inside file names |
-| D-02 | Document without a date | open | Allow year or month precision; review only if no date at all |
+| D-01 | Folder and sender names: readable or ASCII with hyphens | decided | Readable folder names; K23 style inside file names |
+| D-02 | Document without a date | decided | Year or month precision allowed; review only if no date at all |
 | D-03 | Uncertain category | decided | Non-blocking (K23 default blocks) |
-| D-04 | Single-part PDFs are rebuilt on intake | open | Keep the bytes; add metadata by incremental save |
+| D-04 | Single-part PDFs are rebuilt on intake | decided | Keep the bytes; incremental metadata; signature wins if a viewer rejects it |
 | D-05 | Search and text layer removed | decided | Remove; the archive view stays for browsing and corrections |
-| D-06 | Where the V5 archive lives (legacy archive untouched) | open | Separate V5 archive root |
-| D-07 | Vehicle in the file name | open | Keep as optional part of the subject |
-| D-08 | Date in the name of recurring documents | open | Keep K23: issue date in front, period in the subject |
-| D-09 | Order of V5 and the K24 refactoring | open | K24 steps 1–3, then V5, then one combined migration |
-| D-10 | K24 plan keeps German category folders | open | Update the K24 plan: no new category folders |
+| D-06 | Where the V5 archive lives (legacy archive untouched) | decided | Program in `H:\ScanToPaperless`, documents in `H:\DigitalDocuments` |
+| D-07 | Vehicle in the file name | decided | Keep make and base model in the subject |
+| D-08 | Date in the name of recurring documents | decided | Issue date in front, period in the subject |
+| D-09 | Order of V5 and the K24 refactoring | decided | K24 steps 1–3, then V5, then one combined migration |
+| D-10 | K24 plan keeps German category folders | decided | Update the K24 plan: no new category folders |
 | D-11 | Collision suffix | decided | Keep K23 `_002`, `_003` … |
 
 ---
@@ -37,7 +37,7 @@ umlauts transliterated, `&` → `und`, spaces → hyphens, max 65 characters. Ex
 | B. Readable folder names (spaces, umlauts, NFC), K23 style inside file names | Folders read like the sender; file names stay compact and script-friendly | Two rules to maintain |
 | C. Readable everywhere | Most readable | File names with spaces are harder to type and quote |
 
-**Recommendation: B.** All Windows checks from #8 still apply (invalid characters, reserved names, trailing dots and
+**Decision (product owner, 28 Dec 2026): B.** All Windows checks from #8 still apply (invalid characters, reserved names, trailing dots and
 spaces, length, case-insensitive collisions).
 
 ## D-02 · Document without a date
@@ -52,7 +52,7 @@ year or month precision is written as `YYYY` or `YYYY-MM`. #1 requires review if
 | B. Follow #1 strictly (full date required) | Every partial or missing date goes to review |
 | C. Accept year or month precision when the document gives no more; review only if no date at all | Names stay sortable; no invented days |
 
-**Recommendation: C.** It matches "never invent a date" and keeps the automation rate.
+**Decision (product owner, 28 Dec 2026): C.** It matches "never invent a date" and keeps the automation rate.
 
 ## D-03 · Uncertain category (decided)
 
@@ -76,7 +76,10 @@ stay unchanged and go to review.
 
 **To verify in #4:** whether a standard viewer still shows the signature as valid after the incremental metadata
 update. If not, signed PDFs are archived unchanged and their metadata (including the category) is kept in the
-database only. This is the only case where goal 3 of #1 cannot be met, and it needs your agreement.
+database only. This is the only case where goal 3 of #1 cannot be met.
+
+**Decision (product owner, 28 Dec 2026):** as recommended. If the test shows a signature reported as invalid, the
+signature wins: the archive copy stays unchanged and its metadata is kept in the database only.
 
 ## D-05 · Search and text layer (decided)
 
@@ -99,15 +102,24 @@ reconciliation and bulk-correction tools would work on both.
 | A. Same root, mixed structure | Simple install; confusing archive; legacy files can be changed by V5 tools |
 | B. Separate V5 root (e.g. `H:\KI-Scan-V5`), K14 archive read-only | Clean structure; rollback to K14 = keep using the old root; legacy copies fed in controlled batches (#12) |
 
-**Recommendation: B.** It also simplifies #15: the migration copies registers and rules into the new root and never
-writes to the old one.
+**Decision (product owner, 28 Dec 2026): B, with the archive separated from the program:**
+
+| Purpose | Location |
+|---|---|
+| Program, inbox `00_Eingang`, review `02_Pruefen`, originals `03_Originale`, logs `04_Protokolle`, temp `05_Temp`, database | `H:\ScanToPaperless` |
+| Filed documents (sender folders, optional year level) | `H:\DigitalDocuments\<Sender>\[<Year>\]` |
+| K14 legacy installation and archive | `H:\KI-Scan` (read-only for V5) |
+
+Both roots are on the same volume, so publishing by same-volume rename from `05_Temp` stays atomic. The K23
+code assumes the archive at `<root>\01_Fertig` (`ki_scan_archive_v480.fertig()`, `base.gehoert_zu()`); V5 needs a
+separate, configurable archive root with the same inside-root checks (ADR-0008).
 
 ## D-07 · Vehicle in the file name
 
 **Finding.** K12 puts make and base model into the file name (`fahrzeug_im_dateinamen = 'basismodell'`) and files
 vehicle documents in `Autos/<Vehicle>/<Topic>`. V5 forbids object folders but does not forbid object words in names.
 
-**Recommendation.** Keep the vehicle (base model) as an optional part of the subject, because it helps finding
+**Decision (product owner, 28 Dec 2026):** keep the vehicle (base model) as an optional part of the subject, because it helps finding
 documents; store the full designation as an object reference in the metadata. Folders follow the sender only.
 
 ## D-08 · Date in the name of recurring documents
@@ -115,7 +127,7 @@ documents; store the full designation as an object reference in the metadata. Fo
 **Finding.** The K23 payroll profile names payslips `<issue date>_<Sender>_Lohnabrechnung-<Monat>-<Jahr>`: the issue
 date stays in front and the period goes into the subject. #1 leaves the rule open.
 
-**Recommendation.** Keep the K23 pattern as the default for all recurring document types (payslips, statements):
+**Decision (product owner, 28 Dec 2026):** keep the K23 pattern as the default for all recurring document types (payslips, statements):
 names sort by issue date and still show the period. A document type can switch to "period in front" in the
 configuration (#6).
 
@@ -132,7 +144,7 @@ destination, naming, categories, GUI) and its issues refer to `01_Fertig`.
 | B. V5 first on the K23 code, K24 afterwards | V5 sooner; V5 changes land in modules that K24 then rewrites |
 | C. K24 steps 1–3 (golden results, package structure, replace old modules) → V5 features → one combined migration of persisted names and the V5 archive root | One migration, one rollback; V5 builds on the cleaned modules |
 
-**Recommendation: C.** With D-06 (separate V5 root), the folder rename in K24 step 5 no longer needs to move legacy
+**Decision (product owner, 28 Dec 2026): C.** With D-06 (separate V5 root), the folder rename in K24 step 5 no longer needs to move legacy
 files at all: the new root is created with the new names.
 
 ## D-10 · K24 plan keeps German category folders
@@ -140,7 +152,7 @@ files at all: the new root is created with the new names.
 **Finding.** The K24 plan assumes "category folders created from the user's configuration (for example
 `Finanzen/Steuern`) are user content and stay German". In V5 there are no category folders; categories are metadata.
 
-**Recommendation.** Update the K24 plan: no new category folders in V5; existing category folders exist only in the
+**Decision (follows from ADR-0004, accepted 28 Dec 2026):** update the K24 plan: no new category folders in V5; existing category folders exist only in the
 read-only K14 archive. Category names stay German as user content in the metadata.
 
 ## D-11 · Collision suffix (decided)

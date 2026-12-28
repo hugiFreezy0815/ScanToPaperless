@@ -33,7 +33,15 @@ Each step ends with the regression tests and the Windows acceptance test passing
 - Backups, shortcuts and anything else pointing to the old paths stop working.
 - Rolling back to K23 must restore folder names and database.
 
-## Assumption to confirm
+## Category folders (settled 2026-12-28)
 
-Category folders created from the user's configuration (for example `Finanzen/Steuern`) are user content and
-stay German.
+V5.0 has no category folders: documents are filed in one folder per sender under `H:\DigitalDocuments`, and the
+category is metadata ([ADR-0004](adr/0004-one-folder-per-sender-category-as-metadata.md)). Category names stay German
+as user content in the metadata. Existing category folders remain only in the read-only K14 archive.
+
+## Coordination with V5.0 (settled 2026-12-28)
+
+Steps 1–3 run before the V5.0 features; step 5 is done together with the V5.0 migration into the new roots
+`H:\ScanToPaperless` and `H:\DigitalDocuments`, so no archived PDF of the K14 archive is moved
+([ADR-0008](adr/0008-separate-v5-archive-root-and-migration.md),
+[ADR-0009](adr/0009-order-of-v5-and-k24-refactoring.md)).

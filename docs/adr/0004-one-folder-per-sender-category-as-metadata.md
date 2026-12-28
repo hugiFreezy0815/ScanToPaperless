@@ -15,7 +15,8 @@ the file system, and requires the category in the PDF metadata.
 
 ## Decision
 
-- Folder: `01_Fertig/<sender short name>/`, plus `<year>/` only if the year option is enabled. No category, document
+- Folder: `H:\DigitalDocuments\<sender short name>\`, plus `<year>\` only if the year option is enabled (archive
+  root from ADR-0008). Folder names are readable, with spaces and umlauts (D-01). No category, document
   type, object or month folders.
 - Category: two levels (main and detail category) from a configurable list derived from the K23 routes
   ([inventory, section 6](../architecture/v5-code-inventory.md)). Written into the PDF metadata (XMP and PDF Info

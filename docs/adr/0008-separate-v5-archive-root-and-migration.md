@@ -1,6 +1,6 @@
 # 0008. Separate V5 archive root and migration from V4.8
 
-- Status: Proposed (depends on D-06)
+- Status: Accepted (product owner, 2026-12-28, D-06)
 - Date: 2026-12-28
 - Issues: #12, #15
 
@@ -16,7 +16,11 @@ name profiles `namensprofile_v480.json`, learned rules and observations in SQLit
 
 ## Decision
 
-- V5 runs in a new root (proposal `H:\KI-Scan-V5`) with its own `00_Eingang` … `05_Temp`.
+- The program runs in a new root `H:\ScanToPaperless` with its own `00_Eingang`, `02_Pruefen`, `03_Originale`,
+  `04_Protokolle`, `05_Temp` and database.
+- Filed documents live in a separate archive root `H:\DigitalDocuments` (sender folders, optional year level).
+  The archive root is a setting; every write is checked to stay inside it. Both roots must be on the same volume,
+  so publishing stays an atomic same-volume rename (start check, #14).
 - The K14 root is opened read-only by the migration and never written to.
 - Migration (#15) copies and converts: sender identities and confirmed variants, short names, confirmed rules (marked
   "migrated", revocable), the category list from routes and user categories, settings that still apply. Unconfirmed
@@ -29,4 +33,7 @@ name profiles `namensprofile_v480.json`, learned rules and observations in SQLit
 
 - No mixed folder structure; no V5 tool can change a legacy file.
 - Disk space for copies of re-fed legacy documents (originals plus archive copies) must be planned.
-- The NAPS2 scanner profile has to point to the new inbox when V5 goes live.
+- The NAPS2 scanner profile has to point to `H:\ScanToPaperless\00_Eingang` when V5 goes live.
+- K23 derives the archive as `<root>\01_Fertig` (`fertig()`, `gehoert_zu()`); these become the configurable
+  archive root.
+- Backups (#11) cover both roots.
