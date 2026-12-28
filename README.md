@@ -44,7 +44,8 @@ not executed, so the result is not releasable.
 ## Language
 
 New code, comments and documentation are written in English. The existing product code still uses German
-identifiers and comments; migrating it is planned work. The user interface and user-facing messages are German.
+identifiers and comments; migrating it is planned after the K23 acceptance. The user interface and user-facing
+messages stay German. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/refactoring-plan.md](docs/refactoring-plan.md).
 
 ## Data protection
 

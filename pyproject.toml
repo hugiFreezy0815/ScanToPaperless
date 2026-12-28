@@ -1,0 +1,12 @@
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+# Code imported from before the refactoring is not linted yet, see docs/refactoring-plan.md.
+extend-exclude = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "C90", "PL"]
+
+[tool.ruff.lint.per-file-ignores]
+# The CI helpers import product modules only after extending sys.path, and use literal expected values.
+"ci/*.py" = ["PLC0415", "PLR2004"]
