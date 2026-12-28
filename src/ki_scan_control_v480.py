@@ -1,10 +1,13 @@
-"""Manueller Windows-Starter fuer KI-Scan V4.7.2. Kein Autostart.
+"""Manueller Windows-Starter fuer KI-Scan V4.8.0. Kein Autostart. Wurzel = Ordner ueber "Programm" (R05).
 
 Aufrufe:
   (ohne)                                           Eingangsordner ueberwachen und verarbeiten
   --stop                                           nach dem aktuellen Stapel beenden
-  --bewertung [ORDNER] [--strategie S]             Testsammlung auswerten (Standard: H:\\KI-Scan\\06_Bewertung)
-                                                   S = 9b_dann_27b | nur_27b
+  --status                                         Laufzustand, offene Stapel, Installationssperre
+  --fortsetzen                                     unterbrochenen Stapel kontrolliert fortsetzen (F36)
+  --zuruecksetzen                                  unterbrochenen Stapel als manuell geklaert markieren (Dateien bleiben)
+  --vergleichstest [ORDNER] [--strategie S]        Testkopien auswerten (Standard: 06_Bewertung), S = 9b_dann_27b | nur_27b
+  --bewertung [ORDNER] [--strategie S]             wie --vergleichstest
   --namen                                          Namensregister mit Vertrauensstufen und offenen Fragen
   --absender-gleich NAME BEKANNT [--erzwingen]     bestaetigen: NAME ist derselbe Absender wie BEKANNT
                                                    (--erzwingen hebt eine bestaetigte Trennung nach Rueckfrage auf)
@@ -29,11 +32,14 @@ import urllib.request
 from ctypes import wintypes
 from pathlib import Path
 import archive_v4 as archive
-import ki_scan_v472 as scan
+import ki_scan_v480 as scan
+import ki_scan_base_v480 as base
+import ki_scan_progress_v473 as prog
 import ki_scan_names_v472 as names
 from ki_scan_quality_v46_r24 import LocalModel
 
-ROOT = scan.ROOT
+ROOT = base.ROOT
+scan.legacy.ROOT = ROOT
 PROGRAM = ROOT / 'Programm'
 STOP = PROGRAM / 'stop.request'
 PENDING = PROGRAM / 'processing.pending.json'
@@ -71,6 +77,25 @@ def ollama_ready():
         return False
 
 
+class _ConsoleFilter:
+    """F26: Konsole zeigt die lesbaren Statuszeilen; technische Detailereignisse nur im Tagesprotokoll."""
+    HIDDEN = ('Analysis', 'KI-Aufruf')
+
+    def filter(self, record):
+        args = record.args if isinstance(record.args, tuple) else ()
+        if len(args) >= 2 and args[1] in self.HIDDEN:
+            return False
+        return not str(record.msg).startswith('KI-Aufruf')
+
+
+def setup_logging():
+    import logging
+    scan.legacy.setup_logging(ROOT)
+    for h in logging.getLogger().handlers:
+        if type(h) is logging.StreamHandler:
+            h.addFilter(_ConsoleFilter())
+
+
 def acquire():
     f = LOCK.open('a+b')
     try:
@@ -98,8 +123,22 @@ def request_stop(*args):
 
 def watch(call):
     seen = {}
-    scan.LOG.info('Manual V4.7.2 watcher started; quiet period %s seconds', QUIET)
+    scan.event('steuerung', 'Watcher gestartet', ruhezeit_s=QUIET, version=scan.VERSION)
+    try:
+        # R07/R08.1/R13.1: unterbrochene Korrekturen/Ruecknahmen unter der Schreibsperre zu Ende fuehren; eine in einem
+        # anderen Prozess aktive Korrektur haelt die Sperre und wird daher nie zurueckgesetzt
+        for cid, st in base.CorrectionJournal(ROOT).recover(timeout=120):
+            scan.event('steuerung', 'Korrektur wiederhergestellt', status=st)
+    except base.Locked:
+        scan.event('steuerung', 'Korrekturpruefung verschoben', grund='Schreibsperre belegt')
+    if base.CorrectionJournal(ROOT).incomplete():
+        scan.event('steuerung', 'Rueckstellung unvollstaendig', anzahl=len(base.CorrectionJournal(ROOT).incomplete()))
     while not STOP.exists():
+        if base.install_locked(ROOT):
+            scan.event('steuerung', 'Installationssperre erkannt', aktion='beendet')
+            return
+        if not STOP.exists() and ollama_ready():
+            scan.reanalyse_pending(ROOT, call)  # R11: nur Ergebnisse, keine Ablage
         files = sorted(p for p in (ROOT / '00_Eingang').iterdir() if p.is_file() and not p.is_symlink() and p.suffix.lower() == '.pdf')
         seen = {p: v for p, v in seen.items() if p in files}
         for path in files:
@@ -117,7 +156,7 @@ def watch(call):
             if now - old[1] < QUIET or not sig[0] or not closed_for_writing(path):
                 continue
             if not ollama_ready():
-                scan.LOG.error('Ollama unavailable; input retained')
+                scan.event('steuerung', 'Ollama nicht erreichbar', eingabe='behalten')
                 return
             if signature(path) != sig or not closed_for_writing(path):
                 seen.pop(path, None)
@@ -128,9 +167,9 @@ def watch(call):
                 json.dump({'source': str(path), 'started': datetime.datetime.now().astimezone().isoformat(), 'version': scan.VERSION}, f)
                 f.flush()
                 os.fsync(f.fileno())
-            scan.LOG.info('Manual watcher processing one PDF')
+            scan.event('steuerung', 'Stapel gestartet')
             if not scan.process(path, ROOT, call):
-                scan.LOG.error('Batch incomplete; pending marker retained; manual review required')
+                scan.event('steuerung', 'Stapel unvollstaendig', marker='behalten')
                 return
             PENDING.unlink()
             seen.pop(path, None)
@@ -143,6 +182,13 @@ NAME_COMMANDS = {'--namen': 0, '--absender-gleich': 2, '--absender-getrennt': 2,
 
 
 def names_command(args):
+    if args[0] == '--namen':
+        return _names_command(args)
+    with base.write_lock(ROOT, 120):  # R13.1: Register nur unter der gemeinsamen Schreibsperre lesen und schreiben
+        return _names_command(args)
+
+
+def _names_command(args):
     reg = names.Registry.load(PROGRAM / scan.NAMES_FILE)
     cmd, rest = args[0], args[1:]
     force = cmd == '--absender-gleich' and rest[-1:] == ['--erzwingen']
@@ -170,7 +216,7 @@ def names_command(args):
                 return 1
         reg.confirm_same(rest[0], rest[1], override=True)
         reg.save(backup=True)
-        print('Gespeichert. Rueckgaengig: KI-Scan-V472-Namen-rueckgaengig.cmd')
+        print('Gespeichert. Rueckgaengig: KI-Scan-V480-Namen-rueckgaengig.cmd')
         print(reg.summary())
         return 0
     {'--absender-gleich': reg.confirm_same, '--absender-getrennt': reg.confirm_separate,
@@ -180,6 +226,34 @@ def names_command(args):
     print('Gespeichert (Sicherung in Programm\\Namen-Sicherungen). Gilt fuer kuenftige Dokumente.')
     print(reg.summary())
     return 0
+
+
+def status():
+    lock = acquire()
+    running = lock is None
+    if lock is not None:
+        release(lock)
+    data = base.read_json(PROGRAM / scan.STATUS_FILE, {}) or {}
+    return {'laeuft': running, 'installationssperre': base.install_locked(ROOT), 'marker': PENDING.exists(),
+            'offene_stapel': [p.name for p in base.open_batches(ROOT)], 'status': data}
+
+
+def reset_open_batch():
+    """Markiert den unterbrochenen Stapel als manuell geklaert. Veroeffentlichte Teile, Original und Eingabe bleiben."""
+    lock = acquire()
+    if lock is None:
+        print('KI-Scan laeuft. Zuerst beenden.')
+        return 1
+    try:
+        for p in base.open_batches(ROOT):
+            j = base.BatchJournal.load(p)
+            j.finish('manuell_geklaert')
+            print('Stapel', j.data['token'], 'als manuell geklaert markiert;', len(j.data['teile']), 'Teil(e) waren veroeffentlicht.')
+        PENDING.unlink(missing_ok=True)
+        scan.event('steuerung', 'Stapel zurueckgesetzt')
+        return 0
+    finally:
+        release(lock)
 
 
 def main():
@@ -193,8 +267,16 @@ def main():
         request_stop()
         print('Stop requested. Current batch will finish first.')
         return 0
+    if args == ['--status']:
+        print(json.dumps(status(), ensure_ascii=False, indent=1))
+        return 0
+    if args == ['--zuruecksetzen']:
+        return reset_open_batch()
+    resume = args == ['--fortsetzen']
+    if resume:
+        args = []
     name_mode = bool(args) and args[0] in NAME_COMMANDS
-    eval_mode = bool(args) and args[0] == '--bewertung'
+    eval_mode = bool(args) and args[0] in ('--bewertung', '--vergleichstest')
     strategy = None
     if eval_mode:
         rest = args[1:]
@@ -219,18 +301,22 @@ def main():
     proc = None
     call = None
     try:
-        scan.legacy.setup_logging(ROOT)
+        setup_logging()
         if name_mode:
             try:
                 return names_command(args)
             except names.NamesError as exc:
                 print('Fehler:', exc)
                 return 1
-        if PENDING.exists():
-            scan.LOG.error('Previous batch needs review: %s. Do not delete marker without checking files and logs.', PENDING)
+        if base.install_locked(ROOT):
+            print('Installation oder Migration laeuft. Start nicht moeglich.')
             return 1
-        scan.v46.ensure_dirs(ROOT)
-        archive.load(PROGRAM / 'kategorien.json')
+        open_journals = base.open_batches(ROOT)
+        if (PENDING.exists() or open_journals) and not (resume and len(open_journals) == 1):
+            scan.event('steuerung', 'Unterbrochener Stapel', journale=len(open_journals), marker=PENDING.exists())
+            print('Ein Stapel wurde unterbrochen. Bitte in der Oberflaeche pruefen oder --fortsetzen / --zuruecksetzen verwenden.')
+            return 1
+        base.ensure_dirs(ROOT, archive.load(PROGRAM / 'kategorien.json'))
         settings = scan.load_settings(ROOT)
         names.Registry.load(PROGRAM / scan.NAMES_FILE)
         STOP.unlink(missing_ok=True)
@@ -238,19 +324,27 @@ def main():
         if hasattr(signal, 'SIGBREAK'):
             signal.signal(signal.SIGBREAK, request_stop)
         if ollama_ready():
-            scan.LOG.error('Ollama already running. Stop external instance before manual launch.')
+            scan.event('steuerung', 'Ollama laeuft bereits', hinweis='fremde Instanz zuerst beenden')
             return 1
         temp = ROOT / '05_Temp'
         os.environ.update(TEMP=str(temp), TMP=str(temp), TMPDIR=str(temp))
         tempfile.tempdir = str(temp)
         os.environ['PATH'] = r'C:\Program Files\Tesseract-OCR;D:\Program Files\gs\gs10.08.0\bin;' + os.environ.get('PATH', '')
-        ollama_temp = ROOT / 'Ollama' / 'Temp'
+        odir = base.ollama_dir(ROOT, settings)
+        ollama_temp = odir / 'Temp'
         ollama_temp.mkdir(exist_ok=True)
-        env = dict(os.environ, OLLAMA_MODELS=str(ROOT / 'Ollama' / 'Modelle'), OLLAMA_NO_CLOUD='1', OLLAMA_MAX_LOADED_MODELS='1',
+        env = dict(os.environ, OLLAMA_MODELS=str(odir / 'Modelle'), OLLAMA_NO_CLOUD='1', OLLAMA_MAX_LOADED_MODELS='1',
                    OLLAMA_NUM_PARALLEL='1', OLLAMA_HOST='127.0.0.1:11434', OLLAMA_DEBUG_LOG_REQUESTS='false',
                    TEMP=str(ollama_temp), TMP=str(ollama_temp), TMPDIR=str(ollama_temp))
-        exe = ROOT / 'Ollama' / 'Programm' / 'ollama.exe'
-        scan.LOG.info('Manual V4.7.2 start requested; strategy %s', settings['modell_strategie'])
+        exe = odir / 'Programm' / 'ollama.exe'
+        if eval_mode and strategy:
+            if strategy not in scan.CHOICES['modell_strategie']:
+                raise ValueError('Unbekannte Strategie')
+            settings = dict(settings, modell_strategie=strategy)
+        threads = prog.auto_threads(settings['cpu_threads'])
+        # F24: tatsaechlich verwendete Strategie (nach Kommandozeile)
+        scan.event('steuerung', 'Start', modus='vergleichstest' if eval_mode else ('fortsetzen' if resume else 'produktion'),
+                   strategie=settings['modell_strategie'], cpu_threads=threads, version=scan.VERSION)
         with (ROOT / '04_Protokolle' / ('ollama-' + datetime.date.today().isoformat() + '.log')).open('ab') as out:
             proc = subprocess.Popen([str(exe), 'serve'], cwd=exe.parent, env=env, stdout=out, stderr=subprocess.STDOUT,
                                     creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
@@ -265,23 +359,30 @@ def main():
             time.sleep(1)
         if not STOP.exists():
             available = {m.get('name', m.get('model')) for m in LocalModel().api('/api/tags').get('models', [])}
-            if eval_mode and strategy:
-                if strategy not in scan.CHOICES['modell_strategie']:
-                    raise ValueError('Unbekannte Strategie')
-                settings = dict(settings, modell_strategie=strategy)
             if not scan.required_models(settings).issubset(available):
                 raise RuntimeError('Required local models missing')
-            call = scan.SharedModel()
+            call = scan.shared_model(settings)
             if eval_mode:
                 if not eval_folder.is_dir():
-                    print('Bewertungsordner fehlt:', eval_folder)
+                    print('Testordner fehlt:', eval_folder)
                     return 1
-                scan.evaluate(ROOT, eval_folder, call, STOP, strategy=strategy)
+                scan.evaluate(ROOT, eval_folder, call, STOP, strategy=strategy, label='vergleichstest')
+            elif resume:
+                journal = open_journals[0]
+                data = base.read_json(journal, {})
+                src = Path(data.get('eingabe', '')) if data.get('eingabe') else None
+                pending = base.read_json(PENDING, {}) if PENDING.exists() else {}
+                if pending.get('source') and Path(pending['source']).exists():
+                    src = Path(pending['source'])
+                if scan.process(src, ROOT, call, resume_journal=journal):
+                    PENDING.unlink(missing_ok=True)
+                    scan.event('steuerung', 'Stapel fortgesetzt und abgeschlossen')
+                watch(call)
             else:
                 watch(call)
         return 0 if not PENDING.exists() else 1
     except Exception as exc:
-        scan.LOG.error('Manual launcher stopped: %s', scan.error_reason(exc))
+        scan.event('steuerung', 'Abbruch', grund=type(exc).__name__)
         return 1
     finally:
         try:
@@ -300,8 +401,8 @@ def main():
                         try:
                             proc.wait(timeout=10)
                         except subprocess.TimeoutExpired:
-                            scan.LOG.error('Own Ollama process did not stop; inspect manually')
-            scan.LOG.info('Manual launcher ended')
+                            scan.event('steuerung', 'Ollama nicht beendet', hinweis='manuell pruefen')
+            scan.event('steuerung', 'Beendet')
         finally:
             STOP.unlink(missing_ok=True)
             release(lock)

@@ -1,0 +1,926 @@
+"""KI-Scan V4.8.0 Verarbeitung. Dateinamenmuster unveraendert: JJJJ-MM-TT_Aussteller_Dokumentart-Betreff.pdf
+
+Ablauf je Stapel (AP2.01):
+  Original sichern -> Split (exakter QR-Inhalt) -> OCR-Stufe fuer alle Dokumentseiten des ganzen Stapels
+  -> regelbasierte Voranalyse -> Phase A (9b) -> Phase B (27b, nur offene Felder) -> OCR-Widerspruchspruefung
+  -> Dateiname, XMP, sichere Ablage oder Pruefung.
+Uebernommen aus V4.7.3: Gegenpruefung, Registermomentaufnahme je Stapel (F16), Lernen erst nach verifizierter
+Ablage (F02), Teilergebnisse (F21), Freigabehindernisse (F28), Pruefprotokoll (F29).
+Neu: Stapeljournal fuer die Wiederaufnahme (F36), Schrittzeiten (AP8.03), Eskalationsgruende (F58),
+Feldherkunft (F60), OCR-Widersprueche sperren die automatische Ablage (R02), Kategorie-Gedaechtnis (R01),
+Dateinamen nach AP5, Duplikaterkennung (AP5.10), Ergaenzungsliste fuer offene Daten (F56).
+"""
+import csv
+from collections import Counter
+import datetime as dt
+import json
+import os
+import tempfile
+import time
+import uuid
+import xml.etree.ElementTree as ET
+from pathlib import Path
+import pymupdf
+import archive_v4 as archive
+import ki_scan_v45 as legacy
+import ki_scan_v46 as v46
+import ki_scan_v473 as old
+import ki_scan_base_v480 as base
+import ki_scan_core_v480 as core
+import ki_scan_model_v480 as model
+import ki_scan_naming_v480 as naming
+import ki_scan_ocr_v480 as ocr
+import ki_scan_progress_v473 as prog
+import ki_scan_rules_v480 as rules
+import ki_scan_scoring_v480 as scoring
+import ki_scan_names_v472 as names
+from ki_scan_quality_v46_r24 import SMALL, LARGE
+
+VERSION = base.VERSION
+ROOT = base.ROOT
+legacy.ROOT = ROOT
+LOG = legacy.LOG
+event = legacy.event
+error_reason = legacy.error_reason
+digest = legacy.digest
+publish = legacy.publish
+NAMES_FILE = base.NAMES_FILE
+REVIEW_SCHEMA = base.REVIEW_SCHEMA
+REVIEW_SUFFIX = base.REVIEW_SUFFIX
+STATUS_FILE = base.STATUS_FILE
+load_settings = base.load_settings
+CHOICES = base.CHOICES
+REASON_CODES = dict(old.REASON_CODES, REVIEW_OCR_CONFLICT='OCR_WIDERSPRUCH')
+
+
+def required_models(settings):
+    return {LARGE} if settings['modell_strategie'] == 'nur_27b' else {SMALL, LARGE}
+
+
+def shared_model(settings):
+    return model.Model(prog.auto_threads(settings['cpu_threads']), settings.get('prompt_aufbau', 'cache'))
+
+
+def runtime_config(root, settings):
+    config = archive.load(Path(root) / 'Programm' / 'kategorien.json')
+    config['_root'] = Path(root)
+    config['_fahrzeugvarianten'] = settings.get('fahrzeugvarianten', 'pruefen')
+    return config
+
+
+# ---------------------------------------------------------------- Trennung
+def split(src, work, token, original_hash, drop_blank=False):
+    """Wie V4.7.3 (exakter QR-Inhalt, Leerseiten bleiben), zusaetzlich mit stabiler Teil-Kennung
+    (Pruefsumme des Originals + Seitenbereich) fuer Wiederaufnahme und Duplikaterkennung (F36, AP5.10)."""
+    parts, current, markers, blanks = [], [], [], []
+    with pymupdf.open(src) as doc:
+        if not len(doc):
+            raise ValueError('Empty PDF')
+
+        def emit():
+            if not current:
+                return
+            dest = work / f'part-{len(parts) + 1}.pdf'
+            with pymupdf.open() as out:
+                for n in current:
+                    out.insert_pdf(doc, from_page=n, to_page=n)
+                out.save(dest)
+            pid = digest_text(f'{original_hash}:{current[0] + 1}-{current[-1] + 1}:{len(current)}')
+            parts.append((dest, pid, (current[0] + 1, current[-1] + 1)))
+            current.clear()
+        for n, page in enumerate(doc):
+            if old.is_marker(page):
+                markers.append(n + 1)
+                emit()
+            elif drop_blank and old.inspect_page(page).status == 'NEAR_BLANK':
+                blanks.append(n + 1)
+            else:
+                current.append(n)
+        emit()
+        event(token, 'Split', pages=len(doc), separator_pages=markers, blank_pages_removed=blanks, parts=len(parts))
+    return parts
+
+
+def digest_text(text):
+    import hashlib
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()
+
+
+# ---------------------------------------------------------------- OCR-Stufe und Vorbereitung
+class Reporter(prog.Reporter):
+    """K5-05: Statusanzeige mit korrekter Zeitbasis - Laufzeit des Stapels und Zeit seit Beginn des aktuellen
+    Dokuments getrennt (bisher nur seit Stapelbeginn)."""
+
+    def __init__(self, *a, **k):
+        self.doc_t0 = None
+        super().__init__(*a, **k)
+
+    def start_doc(self, pos, name):
+        self.doc_t0 = time.monotonic()
+        super().start_doc(pos, name)
+
+    def write_status(self):
+        if self.status_file is None:
+            return
+        now = time.monotonic()
+        data = {'zeit': dt.datetime.now().astimezone().isoformat(timespec='seconds'), 'laufzeit_s': round(now - self.t0),
+                'dokument_s': round(now - self.doc_t0) if self.doc_t0 else None,
+                'phase': self.stage, 'dokument': self.pos, 'gesamt': self.total, 'fertig': self.done, 'modell': self.model,
+                'schritt': self.step, 'datei': self.doc}
+        try:
+            base.atomic_json(self.status_file, data)
+        except OSError:
+            pass  # Statusanzeige ist nie Grund fuer einen Verarbeitungsfehler
+
+
+def prepare_batch(parts, work, settings, root, token, reporter, timer, registry=None, config=None, part_ids=None):
+    """OCR fuer den ganzen Stapel, Textebene, Voranalyse. Gibt items zurueck (noch ohne KI)."""
+    engine = ocr.OcrEngine(settings, root)
+    if engine.problem:  # R17: best-Modelle unvollstaendig -> Standardmodelle, deutlich melden
+        reporter.line('WARNUNG: Software\\tessdata_best unvollstaendig (' + ', '.join(engine.problem) + '); OCR mit Standardmodellen.')
+        event(token, 'OCR-Modelle unvollstaendig', fehlend=len(engine.problem))
+    reporter.start_stage('Texterkennung', len(parts))
+
+    def progress(**kw):
+        if kw.get('phase') == 'ocr':
+            reporter.step = f"OCR Seite {kw['done']}/{kw['total']}"
+            if kw['done'] == kw['total'] or kw['done'] % 5 == 0:
+                reporter.line(f"Texterkennung: {kw['done']}/{kw['total']} Seiten")
+    with timer.step('ocr'):
+        results = engine.run(parts, progress)
+    vehicles = list(rules.known_vehicles(config or {}, root)) if config else []
+    items = []
+    for n, (part, res) in enumerate(zip(parts, results), 1):
+        item = dict(n=n, part=part, part_hash=digest(part), part_id=(part_ids[n - 1] if part_ids else digest(part)), ocr=False,
+                    todo=set(), ocr_result=res)
+        with timer.step('textebene'):
+            try:
+                best, changed, notes = ocr.embed_text_layer(part, work / f'text-{n}.pdf', res)
+            except Exception as exc:  # Textebene ist nie Grund fuer Datenverlust (AP2.11)
+                best, changed, notes = part, [], [{'seite': 0, 'hinweis': 'textebene_rueckfall', 'grund': 'schreibfehler',
+                                                   'code': 'TEXTEBENE_SCHREIBFEHLER', 'fehler': type(exc).__name__}]
+        # K5-04: Herkunft je Seite getrennt - Analysetext (ocr_sources) und gespeicherter PDF-Text (pdf_text)
+        pdf_text = ['tesseract' if p.page in changed else ('scanner' if p.scanner_text.strip() else 'keiner') for p in res.pages]
+        item.update(best=best, ocr=bool(changed), textebene_seiten=changed, textebene_hinweise=notes, pdf_text=pdf_text,
+                    pages=res.texts, alt_pages=res.alt_texts, report=res.report(),
+                    ocr_sources=[p.source for p in res.pages], ocr_conflicts=res.all_conflicts())
+        item['sha256'] = digest(item['best'])
+        with timer.step('voranalyse'):
+            item['hints'] = rules.preanalysis(item['pages'], registry, vehicles)
+        st = res.stats()
+        event(token, 'OCR-Dokument', part=n, engine='tesseract', modell=engine.model_note, **st,
+              seiten_sekunden=[round(p.seconds, 2) for p in res.pages], quellen=item['ocr_sources'],
+              textebene_seiten=changed, textebene_rueckfall=sum(1 for x in notes if x.get('hinweis') == 'textebene_rueckfall'),
+              textebene_gruende=[x.get('code', 'TEXTEBENE_ANDERER') for x in notes if x.get('hinweis') == 'textebene_rueckfall'],
+              pdf_text=pdf_text)
+        if notes:
+            reporter.line(f'Teil {n}: Textebene nicht uebernommen fuer Seite(n) '
+                          + ', '.join(f"{x['seite']} ({x.get('code', '')})" for x in notes if x.get('seite'))
+                          + '; das PDF behaelt dort die Scanner-Textebene. Analyse nutzt trotzdem den gewaehlten Text.')
+        items.append(item)
+    total = {k: sum(r.stats()[k] for r in results) for k in ('seiten', 'leer', 'digital', 'neu_erkannt', 'verbessert',
+                                                               'unveraendert', 'abweichungen', 'fehler')}
+    event(token, 'OCR-Stufe', dokumente=len(parts), sekunden=timer.seconds.get('ocr', 0), **total)
+    return items
+
+
+# ---------------------------------------------------------------- Metadaten
+def embed(src, dest, a, fields, token, original_hash, part_hash, row, item_ocr, extra=None):
+    value = v46.date_value(a)
+    herkunft = row.get('herkunft') or {}
+    record = {'documentdate': value, 'documentDatePrecision': a['precision'],
+              'documentDateRole': a.get('date_role', 'uncertain'), 'documentDateStatus': a.get('date_status', 'DATE_PENDING'),
+              'documentDateSource': a.get('date_source', ''), 'documentDatePage': str(a.get('date_page', '')),
+              'documentDateOriginal': a.get('date_quote', ''), 'provider': a['absender'],
+              'providerAsFound': a.get('absender_original', a['absender']),
+              'typeOfDocument': v46.title(a), 'documentType': a['dokumentart'],
+              'documentTypeAsFound': a.get('dokumentart_original', a['dokumentart']),
+              'documentTypeMatch': a.get('dokumentart_abgleich', ''), 'subject': a['betreff'], 'subjectFull': a['betreff'],
+              'processingDate': dt.datetime.now().astimezone().isoformat(timespec='seconds'),
+              'aiModel': row.get('model', ''), 'categoryModel': row.get('category_model', ''),
+              'categorySource': row.get('category_source', ''), 'analysisStrategy': 'identity-first-v480',
+              'programVersion': VERSION, 'ocrPerformed': str(bool(item_ocr)).lower(),
+              'ocrSources': ','.join(f'{i}:{s}' for i, s in enumerate(row.get('ocr_sources', []), 1)),
+              'pdfTextSources': ','.join(f'{i}:{s}' for i, s in enumerate(row.get('pdf_text', []), 1)),
+              'fieldProvenance': json.dumps(herkunft, ensure_ascii=False, sort_keys=True),
+              'escalation': ','.join(row.get('eskalation', [])),
+              'originalSHA256': original_hash, 'originalHashScope': 'batch', 'sourcePartSHA256': part_hash,
+              'reviewSourceSHA256': '', 'processingId': token, **(extra or {}), **fields}
+    x = 'adobe:ns:meta/'
+    rdf = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#'
+    for p, u in [('x', x), ('rdf', rdf), ('ks', legacy.NS)]:
+        ET.register_namespace(p, u)
+    tree = ET.Element(f'{{{x}}}xmpmeta')
+    desc = ET.SubElement(ET.SubElement(tree, f'{{{rdf}}}RDF'), f'{{{rdf}}}Description', {f'{{{rdf}}}about': ''})
+    for k, v in record.items():
+        ET.SubElement(desc, f'{{{legacy.NS}}}{k}').text = str(v)
+    with pymupdf.open(src) as doc:
+        count = len(doc)
+        meta = {k: v for k, v in (doc.metadata or {}).items() if k in {'title', 'author', 'subject', 'keywords', 'creator', 'producer',
+                                                                     'creationDate', 'modDate', 'trapped'} and v is not None}
+        meta.update(title=v46.title(a), author=a['absender'], subject=a['betreff'],
+                    keywords=', '.join([value, a['absender'], a['dokumentart']]), creator=VERSION)
+        doc.set_metadata(meta)
+        doc.set_xml_metadata(ET.tostring(tree, encoding='unicode'))
+        doc.save(dest, garbage=3, deflate=True)
+    with pymupdf.open(dest) as doc:
+        xml = ET.fromstring(doc.get_xml_metadata())
+        if len(doc) != count or any(xml.findtext(f'.//{{{legacy.NS}}}{k}') != str(v) for k, v in record.items()) or \
+                any(doc.metadata[k] != meta[k] for k in ('title', 'author', 'subject', 'keywords', 'creator')):
+            raise ValueError('Metadata or page count readback mismatch')
+    return record
+
+
+def read_xmp(path):
+    with pymupdf.open(path) as doc:
+        xml = doc.get_xml_metadata()
+    if not xml:
+        return {}
+    root = ET.fromstring(xml)
+    prefix = f'{{{legacy.NS}}}'
+    return {el.tag[len(prefix):]: el.text or '' for el in root.iter() if el.tag.startswith(prefix)}
+
+
+# ---------------------------------------------------------------- Ziel und Dateiname
+def name_vehicle(row, config):
+    """K12: (volle Fahrzeugbezeichnung, Basisbezeichnung) fuer den Dateinamen, ohne neue Erkennung: Basis = bestaetigter
+    Fahrzeugalias (Ordner, z.B. Korvi-4KT), sonst belegte Feldteile Marke + Modell. Keine Fahrzeugroute -> None."""
+    c = row.get('classified') or {}
+    p = row.get('category_proposal') or {}
+    full = c.get('entity') if c.get('route') else p.get('fahrzeug_dokument')
+    route = c.get('route') or p.get('route')
+    if not isinstance(full, str) or not full or (config.get('routes', {}).get(route) or {}).get('entity') != 'text':
+        return None
+    aliases = {**config.get('shared_auto_aliases', {}), **(c.get('_alias') or {})}
+    base = {archive.normalize(k): v for k, v in aliases.items()}.get(archive.normalize(full)) or (p.get('entity') if not c else '')
+    if not base:
+        t = c.get('fahrzeug_teile') or {}
+        base = ' '.join(t[r]['text'] for r in ('marke', 'modell') if isinstance(t.get(r), dict) and t[r].get('text'))
+    return full, base or full
+
+
+def destination(root, row, config, settings):
+    cfg = core.config_for(row.get('classified'), config)
+    reason = old.folder_reason(root, row, cfg)
+    folder, _, fields = v46.destination(root, row, cfg)
+    if fields['archiveStatus'] == 'pending':
+        if reason:
+            old.note_folder_problem(row, reason)
+        row.setdefault('freigabe', {'code': 'KATEGORIE_OFFEN', 'text': 'Kategorie offen'})
+        if settings['kategorie_unsicher'] == 'absender_ordner':
+            try:
+                b = root / '01_Fertig'
+                sender = archive.segment(row['index']['absender'])
+                target = b / 'Unsortiert' / sender
+                for p in (b / 'Unsortiert', target):
+                    p.mkdir(exist_ok=True)
+                    archive.plain_dir(p)
+                if not target.resolve(strict=True).is_relative_to(b.resolve(strict=True)):
+                    raise archive.ArchiveError('Archive path outside root')
+                folder = target
+                fields = {**v46.pending_fields(), 'category': 'Unsortiert', 'entity': sender,
+                          'archivePath': 'Unsortiert/' + sender, 'archiveStatus': 'sender_fallback'}
+            except (ValueError, OSError):
+                pass
+    stem, info = naming.stem_for(row['index'], folder, settings, root, vehicle=name_vehicle(row, cfg))
+    row['dateiname_info'] = info
+    return folder, stem, fields
+
+
+# ---------------------------------------------------------------- Pruefdatei
+def review_record(dest, row, token, batch_hash, part_hash):
+    rec = old.review_record(dest, row, token, batch_hash, part_hash)
+    status = row.get('status', 'REVIEW')
+    if status in REASON_CODES and status not in core.VALID:
+        rec['grund_code'] = REASON_CODES[status]
+    rec.update(schema=REVIEW_SCHEMA, version=VERSION, part_id=row.get('part_id', ''), herkunft=row.get('herkunft') or {}, eskalation=row.get('eskalation', []),
+               eskalation_art=row.get('eskalation_art', ''), kategorie_quelle=row.get('category_source', ''),
+               ocr={'quellen': row.get('ocr_sources', []), 'abweichungen': row.get('ocr_conflicts', [])[:50],
+                    'freigabe_widersprueche': row.get('ocr_field_conflicts', [])},
+               index_voll={k: v for k, v in (row.get('index') or {}).items() if isinstance(v, (str, int, float)) and not k.startswith('_')},
+               klassifiziert={k: v for k, v in (row.get('classified') or {}).items() if k in ('route', 'entity', '_alias')},
+               datum_vorschlag=(row.get('index') or {}).get('datum_vorschlag') or {})
+    return rec
+
+
+def persist_review(dest, row, token, batch_hash='', part_hash=''):
+    v46.atomic_json(dest.with_suffix(REVIEW_SUFFIX), review_record(dest, row, token, batch_hash, part_hash))
+
+
+# ---------------------------------------------------------------- Analyse
+def analyse_items(items, config, call, registry, settings, progress_for, reporter=None, memory=None, token='bewertung'):
+    def safe(fn, item, *args, **kw):
+        t = time.monotonic()
+        try:
+            fn(item, *args, **kw)
+        except Exception as exc:
+            row = item.get('row')
+            if row and row.get('index'):
+                row.update(status='REVIEW_TECHNICAL', reason='Unerwarteter Fehler nach gepruefter Identitaet', error=error_reason(exc))
+            else:
+                item['row'] = dict(status='REVIEW', reason='Unerwarteter Fehler', error=error_reason(exc), index={},
+                                   sha256=item.get('sha256', ''))
+            item['todo'] = set()
+            item['learn'] = []
+            item.setdefault('eskalation', []).append('TECHNISCH')
+        finally:
+            item['analyse_s'] = round(item.get('analyse_s', 0.0) + time.monotonic() - t, 2)
+
+    def learn(item):
+        row = item.get('row') or {}
+        if row.get('status') in core.VALID and item.get('learn'):
+            item['ops'] = item.get('ops', []) + item['learn']
+        item['learn'] = []
+    rep = reporter
+
+    def begin(pos, item, phase):
+        if isinstance(call, model.Model):
+            call.begin_document(teil=item['n'], phase=phase, grund=','.join(item.get('eskalation', [])) if phase == 'B' else '')
+        if rep:
+            rep.start_doc(pos, item.get('name', f"Teil {item['n']}"))
+
+    def done(item):
+        if rep and not item.get('todo'):
+            rep.finish_doc()
+    if settings['modell_strategie'] == '9b_dann_27b':
+        if rep:
+            rep.start_stage('Phase A (9b)', len(items))
+        for pos, item in enumerate(items, 1):
+            begin(pos, item, 'A')
+            safe(core.stage_small, item, config, call, registry, progress_for(item), settings, memory)
+            learn(item)
+            item['eskalation_art'] = core.escalation_kind(item)
+            if item.get('todo'):
+                event(token, 'Eskalation', part=item['n'], codes=item.get('eskalation', []), art=item['eskalation_art'],
+                      uebernommen=sorted(item.get('known') or {}))
+            done(item)
+        open_items = [it for it in items if it.get('todo') and not (it.get('row') or {}).get('status', '').startswith('REVIEW')]
+        if rep and open_items:
+            rep.start_stage('Phase B (27b)', len(open_items), '(nur offene Felder)')
+        for pos, item in enumerate(open_items, 1):
+            begin(pos, item, 'B')
+            item['stufen'] = ['9b', '27b']
+            safe(core.stage_large, item, item['best'], config, call, registry, progress_for(item), settings, memory)
+            learn(item)
+            done(item)
+    else:
+        if rep:
+            rep.start_stage('Nur 27b', len(items))
+        for pos, item in enumerate(items, 1):
+            item['eskalation'], item['eskalation_art'] = ['STRATEGIE_NUR_27B'], 'strategie'
+            item['stufen'] = ['27b']
+            begin(pos, item, 'B')
+            safe(core.stage_large, item, item['best'], config, call, registry, progress_for(item), settings, memory)
+            learn(item)
+            done(item)
+    for item in items:
+        row = item['row']
+        row.update(ocr_sources=item.get('ocr_sources', []), ocr_conflicts=item.get('ocr_conflicts', []), pdf_text=item.get('pdf_text', []),
+                   eskalation=item.get('eskalation', []), eskalation_art=item.get('eskalation_art', ''))
+        ocr_gate(item)
+        if row.get('status') not in core.VALID or row.get('category_status') == 'PENDING':
+            row.setdefault('pruefprotokoll', item.get('trace', []))
+        # K5-05: Zustandsfolge je Dokument (Erkennung 9b -> Belegpruefung -> ggf. 27b -> Freigabe oder Pruefung)
+        manual = row.get('status') not in core.VALID or row.get('category_status') == 'PENDING' or bool(row.get('freigabe'))
+        row['ablauf'] = '_'.join(item.get('stufen') or (['9b'] if settings['modell_strategie'] == '9b_dann_27b' else ['27b'])) + \
+            ('_pruefung' if manual else '_frei')
+
+
+def trace_codes(row):
+    """K7 (K6-R06): Nachvollziehbarkeit im Ereignisprotokoll nur als Codes, Wahrheitswerte und Zahlen. Werte und
+    Textbelege bleiben in der lokalen Pruefakte (Pruefprotokoll, XMP fieldProvenance), nie im Diagnoseexport."""
+    idx = row.get('index') or {}
+    beleg = row.get('dokumentart_beleg') or {}
+    konflikt = row.get('dokumentart_konflikt') or {}
+    rej = idx.get('datum_abgelehnt') or idx.get('datum_regel_abgelehnt') or {}
+    fz = row.get('fahrzeug_pruefung') or {}
+    return {'dokumentart_urteil': beleg.get('urteil', ''), 'dokumentart_gegenbeleg': konflikt.get('gegenbeleg', ''),
+            'feld_geaendert': {k: bool(v.get('geaendert')) for k, v in (row.get('herkunft') or {}).items()},
+            'datum_kandidaten': len(idx.get('datum_kandidaten') or []), 'datum_abgelehnt': rej.get('grund', ''),
+            'fahrzeug_code': fz.get('code', ''), 'fahrzeug_beleg_art': fz.get('art', '')}
+
+
+def ocr_gate(item):
+    """R02: Ein freizugebendes Feld, dessen Lesart zwischen Scannertext und neuer OCR abweicht und nicht in beiden
+    Lesarten belegt ist, verhindert die automatische Ablage."""
+    row = item['row']
+    if row.get('status') not in core.VALID or not item.get('ocr_conflicts'):
+        return
+    a = row.get('index') or {}
+    fields = {'absender': a.get('absender', ''), 'betreff': a.get('betreff', ''), 'datum': a.get('date_quote', ''),
+              'fahrzeug': (row.get('classified') or {}).get('entity') or ''}
+    res = item['ocr_result']
+    scanner = '\n'.join(p.scanner_text for p in res.pages)
+    tess = '\n'.join(p.ocr_text for p in res.pages)
+    hits = ocr.field_conflicts(item['ocr_conflicts'], fields, scanner, tess)
+    if hits:
+        row['ocr_field_conflicts'] = hits
+        row['status'] = 'REVIEW_OCR_CONFLICT'
+        row['reason'] = 'Abweichende OCR-Lesarten in freigaberelevanten Feldern: ' + ', '.join(sorted({h['feld'] for h in hits}))
+
+
+# ---------------------------------------------------------------- Stapel
+def tag_part(src, dest, token, part_id):
+    """R09: Auch Pruefdokumente ohne Index tragen Verarbeitungs- und Teilkennung im XMP (Wiederaufnahme)."""
+    x = 'adobe:ns:meta/'
+    rdf = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#'
+    for p_, u in [('x', x), ('rdf', rdf), ('ks', legacy.NS)]:
+        ET.register_namespace(p_, u)
+    tree = ET.Element(f'{{{x}}}xmpmeta')
+    desc = ET.SubElement(ET.SubElement(tree, f'{{{rdf}}}RDF'), f'{{{rdf}}}Description', {f'{{{rdf}}}about': ''})
+    for k, v in (('processingId', token), ('sourcePartId', part_id), ('archiveStatus', 'review'), ('programVersion', VERSION)):
+        ET.SubElement(desc, f'{{{legacy.NS}}}{k}').text = v
+    with pymupdf.open(src) as doc:
+        count = len(doc)
+        doc.set_xml_metadata(ET.tostring(tree, encoding='unicode'))
+        doc.save(dest, garbage=3, deflate=True)
+    if read_xmp(dest).get('sourcePartId') != part_id or pymupdf.open(dest).page_count != count:
+        raise ValueError('Teilkennung nicht lesbar')
+    return dest
+
+
+def published_index(root):
+    """R09: Teilkennung -> Datei fuer alle Dokumente in 01_Fertig und 02_Pruefen (auch umbenannt/verschoben/korrigiert)."""
+    out = {}
+    for name in ('01_Fertig', '02_Pruefen'):
+        folder = Path(root) / name
+        for pdf in folder.rglob('*.pdf') if folder.is_dir() else []:
+            try:
+                pid = read_xmp(pdf).get('sourcePartId')
+            except Exception:
+                continue
+            if pid:
+                out.setdefault(pid, pdf)
+    return out
+
+
+def complete_part(root, journal, token, part_id, path):
+    """R09: Bereits veroeffentlichten Teil nachtragen und fehlende Pruefdatei/Ergaenzungseintraege vervollstaendigen."""
+    entry = journal.data['teile'].get(part_id) or {}
+    journal.published(part_id, path, entry.get('art', 'nachgetragen'))
+    notes = []
+    if Path(path).parent.resolve().is_relative_to((Path(root) / '02_Pruefen').resolve()) or entry.get('art') == 'pruefung':
+        side = Path(path).with_suffix(REVIEW_SUFFIX)
+        if not side.exists():
+            rec = entry.get('pruefdatei') or {'schema': REVIEW_SCHEMA, 'version': VERSION, 'status': 'REVIEW',
+                                              'grund_code': 'WIEDERAUFNAHME_ERGAENZT', 'grund': 'Pruefdatei nach Unterbrechung ergaenzt',
+                                              'felder': {}, 'processingId': token, 'part_id': part_id}
+            rec = dict(rec, file=Path(path).name, sha256=digest(path))
+            v46.atomic_json(side, rec)
+            notes.append('pruefdatei')
+    else:
+        x = read_xmp(path)
+        if x.get('documentDateStatus') and x.get('documentDateStatus') != 'DATE_VALID':
+            supplement_add(root, path, token, part_id)
+            notes.append('ergaenzung')
+    return notes
+
+
+def supplement_add(root, dest, token, part_hash, reason='DATUM_OFFEN', hints=None):
+    """Eintrag anlegen; ein bestehender Eintrag (z.B. 'bewusst unbekannt') wird nie ueberschrieben.
+    K5-01: Grund ist der strukturierte Datumscode; hints = Kandidaten (Seite, Wert, Rollenhinweis) als Beleg fuer die
+    gezielte Nachfrage. Lokal, nie im Diagnoseexport."""
+    path = Path(root) / 'Programm' / base.SUPPLEMENT_FILE
+    data = base.read_json(path, {}) or {}
+    key = f'{token}:{part_hash[:16]}'
+    if key in data.setdefault('eintraege', {}):
+        return
+    data['eintraege'][key] = {
+        'pfad': str(dest), 'grund': reason, 'status': 'offen', 'zeit': dt.datetime.now().astimezone().isoformat(timespec='seconds'),
+        **({'kandidaten': hints} if hints else {})}
+    base.atomic_json(path, data)
+
+
+def date_hints(item):
+    """Kandidaten fuer die gezielte Datumsnachfrage: vollstaendige Daten mit Seite und Rollenhinweis."""
+    idx = item['row']['index']
+    if idx.get('datum_hinweise'):
+        return [dict(h, lesart='andere_lesart') for h in idx['datum_hinweise']]
+    try:
+        opts = core.date_candidates(item['pages'], item.get('alt_pages'))
+    except Exception:
+        opts = []
+    out = [{'seite': o['page'], 'wert': o['value'], 'hinweis': o.get('hinweis', '')} for o in opts if o['precision'] == 'day']
+    v = idx.get('datum_vorschlag')
+    if isinstance(v, dict) and v.get('wert'):   # K13-01: erkannter Kandidat zuerst, zur Bestaetigung
+        out = [{'seite': v.get('seite'), 'wert': v['wert'], 'hinweis': 'vorgeschlagen'}] + [o for o in out if o['wert'] != v['wert']]
+    return out[:8]
+
+
+def part_complete(root, token, part_id, path):
+    """R09: veroeffentlichter Teil vollstaendig? (Pruefdatei bei Pruefdokumenten, Ergaenzungseintrag bei offenem Datum)"""
+    path = Path(path)
+    if path.parent.resolve().is_relative_to((Path(root) / '02_Pruefen').resolve()):
+        return path.with_suffix(REVIEW_SUFFIX).exists()
+    try:
+        status = read_xmp(path).get('documentDateStatus')
+    except Exception:
+        return True
+    if status and status != 'DATE_VALID':
+        data = base.read_json(Path(root) / 'Programm' / base.SUPPLEMENT_FILE, {}) or {}
+        return f'{token}:{part_id[:16]}' in (data.get('eintraege') or {})
+    return True
+
+
+FAULT = os.environ.get('KI_SCAN_FEHLERTEST', '')
+
+
+def _fault(step):
+    """Nur fuer Regressionstests (R09): harter Abbruch zwischen Ablage, Journal und Pruefdatei."""
+    if FAULT and FAULT.split(':')[0] == step:
+        if FAULT.endswith(':exit'):
+            os._exit(9)
+        raise RuntimeError('Fehlertest nach Schritt ' + step)
+
+
+def publish_part(journal, item, kind, src, folder, stem, record=None):
+    """R09: Absicht (inkl. Pruefdatei) speichern -> veroeffentlichen -> Journal -> Pruefdatei. Bei Abbruch dazwischen
+    erkennt die Wiederaufnahme die Datei ueber die Teilkennung und vervollstaendigt sie aus dem Journal."""
+    journal.intent(item['part_id'], kind, folder, stem, record)
+    dest = publish(src, folder, stem)
+    _fault('nach_ablage')
+    journal.published(item['part_id'], dest, kind)
+    if record is not None:
+        _fault('vor_pruefdatei')
+        v46.atomic_json(dest.with_suffix(REVIEW_SUFFIX), dict(record, file=dest.name, sha256=digest(dest)))
+    return dest
+
+
+PIPE_LOCK_S = 3600  # Verarbeitung wartet hoechstens so lange auf eine laufende Korrektur (R13.1)
+
+
+def process(src, root, call=None, resume_journal=None):
+    """Verarbeitet einen Stapel. resume_journal: Pfad eines unterbrochenen Stapeljournals (F36) - bereits
+    veroeffentlichte Teile werden erkannt und nicht doppelt abgelegt."""
+    root = Path(root)
+    base.assert_writable(root)
+    settings = load_settings(root)
+    config = runtime_config(root, settings)
+    base.ensure_dirs(root, config)
+    persistent = names.Registry.load(root / 'Programm' / NAMES_FILE)
+    registry = persistent.copy()
+    memory = rules.CategoryMemory(root) if settings.get('kategorie_wiederverwenden') else None
+    saved_once = False
+    timer = base.StepTimer()
+    started = time.monotonic()
+    if resume_journal:
+        journal = base.BatchJournal.load(resume_journal)
+        token = journal.data['token']
+        original = Path(journal.data['original'])
+        before = digest(original)
+        skip = journal.done_hashes()
+        inbox = Path(journal.data.get('eingang') or '')
+        # Eingangsdatei wird nach Abschluss nur entfernt, wenn sie bitgleich zum gesicherten Original ist
+        src = inbox if journal.data.get('eingang') and inbox.is_file() and digest(inbox) == before else None
+        event(token, 'Wiederaufnahme', bereits_veroeffentlicht=len(skip))
+    else:
+        with base.write_lock(root, PIPE_LOCK_S):  # R13.1
+            token = dt.datetime.now().strftime('%Y%m%d-%H%M%S') + '-' + uuid.uuid4().hex[:10]
+            before = digest(src)
+            with timer.step('originalsicherung'):
+                original = publish(src, root / '03_Originale', token + '_Original')
+            if digest(original) != before or digest(src) != before:
+                raise RuntimeError('Original verification failed; input retained')
+            journal = base.BatchJournal(root, token, original)
+            journal.data['eingang'] = str(src)
+            journal.save()
+            skip = set()
+    event(token, 'Original secured', path=original, sha256=before, version=VERSION, strategy=settings['modell_strategie'],
+          schalter={k: settings[k] for k in ('ocr_strategie', 'ocr_sprachen', 'ocr_modelle', 'prompt_aufbau', 'feld_eskalation',
+                                             'erste_seite_zuerst', 'kategorie_wiederverwenden', 'datum_27b_versuche')})
+    own_model = call is None
+    call = call or shared_model(settings)
+    reporter = Reporter(LOG, root / 'Programm' / STATUS_FILE)
+    if isinstance(call, prog.MeteredModel):
+        call.reporter = reporter
+        call.on_call = lambda rec: event(token, 'KI-Aufruf', **rec)
+        call.take_stats()
+    archived = reviewed = duplicates = 0
+    try:
+        with tempfile.TemporaryDirectory(prefix=token + '-', dir=root / '05_Temp') as tmp:
+            work = Path(tmp)
+            try:
+                with timer.step('split'):
+                    split_parts = split(original, work, token, before, settings['leere_seiten_entfernen'])
+            except Exception as exc:
+                event(token, 'Split failed', reason=error_reason(exc))
+                journal.finish('abgebrochen')
+                return False
+            if not split_parts:
+                journal.finish('abgebrochen')
+                return False
+            with base.write_lock(root, PIPE_LOCK_S):  # R13.1: Vervollstaendigung unter der Schreibsperre
+                with timer.step('duplikatpruefung'):
+                    index = published_index(root)
+                for x in split_parts:
+                    if x[1] in index and (x[1] not in skip or not part_complete(root, token, x[1], index[x[1]])):
+                        notes = complete_part(root, journal, token, x[1], index[x[1]])
+                        duplicates += x[1] not in skip
+                        skip.add(x[1])
+                        event(token, 'Part completed', part=split_parts.index(x) + 1, ergaenzt=notes)
+            todo_parts = [x for x in split_parts if x[1] not in skip]
+            items = prepare_batch([x[0] for x in todo_parts], work, settings, root, token, reporter, timer, registry, config,
+                                  [x[1] for x in todo_parts]) if todo_parts else []
+            for item, x in zip(items, todo_parts):
+                item['n'] = split_parts.index(x) + 1
+                item['seiten_bereich'] = x[2]
+
+            def progress_for(item):
+                def progress(**kw):
+                    event(token, 'Analysis', part=item['n'], **{k: v for k, v in kw.items() if k in (
+                        'phase', 'model', 'window', 'total', 'pages', 'route', 'pages_checked', 'candidates', 'field', 'focused', 'page')})
+                    reporter.event(**kw)
+                return progress
+            analyse_items(items, config, call, registry, settings, progress_for, reporter, memory, token)
+            questions = [item['row'] for item in items if item['row'].get('status') == 'REVIEW_SENDER']
+            with base.write_lock(root, PIPE_LOCK_S):  # R13.1
+                if questions:
+                    persistent = names.Registry.load(root / 'Programm' / NAMES_FILE)
+                    for row in questions:
+                        persistent.add_question(row['index']['absender'], row['sender_question'])
+                    persistent.save(backup=True)
+                    saved_once = True
+            for item in items:
+                with base.write_lock(root, PIPE_LOCK_S):  # R13.1: Ablage, Journal, Register je Teil unter der Schreibsperre
+                    n, row, best = item['n'], item['row'], item['best']
+                    try:
+                        if row['status'] not in core.VALID:
+                            raise core.Review('Identity or OCR requires review')
+                        with timer.step('dateiname'):
+                            folder, stem, fields = destination(root, row, config, settings)
+                        dup = index.get(item['part_id'])
+                        if dup:
+                            duplicates += 1
+                            journal.published(item['part_id'], dup, 'duplikat')
+                            event(token, 'Part duplicate', part=n)
+                            continue
+                        output = work / f'indexed-{n}.pdf'
+                        info = row.get('dateiname_info') or {}
+                        with timer.step('metadaten'):
+                            embed(best, output, row['index'], fields, token, before, item['part_hash'], row, item['ocr'],
+                                  {'fileNameSubject': stem.split('_', 2)[2], 'fileNameShortened': str(bool(info.get('gekuerzt'))).lower(),
+                                   'fileNameProvider': stem.split('_', 2)[1], 'fileNameProviderForm': info.get('absender_art', ''),
+                                   'sourcePartId': item['part_id']})
+                    except Exception as exc:
+                        if row.get('status') in core.VALID and 'Path budget' in str(exc):
+                            # R12: kein verlustbehaftetes Kuerzen - Pruefung mit Grund PFAD_ZU_LANG
+                            row['freigabe'] = {'code': 'PFAD_ZU_LANG', 'text': 'Dateiname ohne Informationsverlust zu lang fuer den Pfad'}
+                        elif row.get('status') in core.VALID:
+                            row['status'] = 'REVIEW_TECHNICAL'
+                            row['error'] = error_reason(exc)
+                        row.setdefault('status', 'REVIEW')
+                        row.setdefault('reason', error_reason(exc))
+                        try:
+                            tagged = tag_part(best, work / f'review-{n}.pdf', token, item['part_id'])
+                        except Exception:
+                            tagged = best  # Kennzeichnung ist nie Grund fuer Datenverlust
+                        row['part_id'] = item['part_id']
+                        with timer.step('archivierung'):
+                            dest = publish_part(journal, item, 'pruefung', tagged, root / '02_Pruefen', f'{token}_Dokument-{n:03d}',
+                                                review_record(tagged, row, token, before, item['part_hash']))
+                        reviewed += 1
+                        event(token, 'Part review', part=n, status=row['status'], ablauf=row.get('ablauf', ''), grund=REASON_CODES.get(row['status'], ''),
+                              analyse_s=item.get('analyse_s', 0), eskalation=row.get('eskalation', []))
+                        continue
+                    pending = fields['archiveStatus'] == 'pending'
+                    row['part_id'] = item['part_id']
+                    with timer.step('archivierung'):
+                        dest = publish_part(journal, item, 'pruefung' if pending else 'abgelegt', output, folder, stem,
+                                            review_record(output, row, token, before, item['part_hash']) if pending else None)
+                    item['abgelegt'] = not pending
+                    if pending:
+                        reviewed += 1
+                    else:
+                        archived += 1
+                        if row['index'].get('date_status') != 'DATE_VALID':
+                            supplement_add(root, dest, token, item['part_id'], row['index'].get('date_grund') or 'DATUM_OFFEN',
+                                           date_hints(item))
+                        if item.get('ops'):
+                            try:
+                                persistent = names.Registry.load(root / 'Programm' / NAMES_FILE)  # aktueller Stand (R08)
+                                persistent.apply(item['ops'])
+                                persistent.save(backup=not saved_once)
+                                saved_once = True
+                            except (names.NamesError, OSError) as exc:
+                                event(token, 'Names learning skipped', part=n, reason=type(exc).__name__)
+                        if memory is not None and row.get('category_source') == 'ki' and row.get('classified'):
+                            c = row['classified']
+                            memory.record_persist(row['index']['absender'], row['index']['dokumentart'], c['route'],
+                                                  c.get('entity') if config['routes'][c['route']]['entity'] == 'text' else None, 'automatisch')
+                    info = row.get('dateiname_info') or {}
+                    event(token, 'Part finished' if not pending else 'Part indexed review', part=n, metadata_verified=True,
+                          datum_grund=row['index'].get('date_grund', ''), ablauf=row.get('ablauf', ''),
+                          **trace_codes(row),
+                          date_status=row['index']['date_status'], date_source=row['index'].get('date_source', ''),
+                          model=row.get('model', ''), hindernis=(row.get('freigabe') or {}).get('code', '') if pending else '',
+                          analyse_s=item.get('analyse_s', 0), eskalation=row.get('eskalation', []), eskalation_art=row.get('eskalation_art', ''),
+                          kategorie_quelle=row.get('category_source', ''), herkunft={k: {'vorschlag': v['vorschlag_modell'],
+                                                                                        'bestaetigt': v['bestaetigt_modell']}
+                                                                                    for k, v in (row.get('herkunft') or {}).items()},
+                          betreff_laenge=info.get('betreff_laenge', 0), betreff_voll=info.get('laenge_voll', 0),
+                          gekuerzt=bool(info.get('gekuerzt')), pfadbedingt=bool(info.get('pfadbedingt')),
+                          dateiname_laenge=len(dest.name), woerter_entfernt=info.get('woerter_entfernt', 0),
+                          ueber_obergrenze=bool(info.get('ueber_obergrenze')), absender_art=info.get('absender_art', ''))
+            if isinstance(call, model.Model):
+                for m, values in model.summary(call.take_stats()).items():
+                    event(token, 'KI-Messung', modell=m, **values)
+                    reporter.summary(f"KI {m}: {values['aufrufe']} Aufrufe ({values['wiederverwendet']} wiederverwendet), "
+                                     f"{values['prompt_token_neu']} Prompt-Token neu in {prog.fmt(values['prompt_s'])}, "
+                                     f"Antworten {prog.fmt(values['antwort_s'])}")
+            event(token, 'Schrittzeiten', **timer.seconds)
+            reporter.summary(f'Stapel fertig: {len(items)} Dokument(e), {archived} abgelegt, {reviewed} zur Pruefung'
+                             + (f', {duplicates} Duplikat(e)' if duplicates else ''))
+    finally:
+        if own_model:
+            call.finish()
+    if digest(original) != before or (src is not None and Path(src).exists() and digest(src) != before):
+        raise RuntimeError('Input or original changed; retained')
+    with base.write_lock(root, PIPE_LOCK_S):
+        if src is not None and Path(src).exists():
+            Path(src).unlink()
+        journal.finish()
+    event(token, 'Complete', seconds=round(time.monotonic() - started, 2))
+    return True
+
+
+# ---------------------------------------------------------------- Erneute Analyse (AP6.09, R11)
+def reanalyse_pending(root, call, out=None):
+    """Bearbeitet Auftraege 'angefordert': gleiche Analyse wie produktiv, aber OHNE Ablage, OHNE Lernen und ohne das
+    Dokument zu veraendern. Ergebnis wird im Auftrag gespeichert und erst nach Bestaetigung uebernommen."""
+    import ki_scan_actions_v480 as actions
+    root = Path(root)
+    pending = actions.requests(root, ('angefordert',))
+    if not pending:
+        return 0
+    settings = load_settings(root)
+    config = runtime_config(root, settings)
+    for rec in pending:
+        pdf = Path(rec['quelle'])
+        token = 'wiederholung-' + rec['id']
+        if not pdf.exists() or digest(pdf) != rec['quelle_sha']:
+            with base.write_lock(root, PIPE_LOCK_S):
+                rec.update(status='quelle_geaendert')
+                actions._save_request(root, rec)
+            continue
+        registry = names.Registry.load(root / 'Programm' / NAMES_FILE).copy()
+        reporter = Reporter(LOG, root / 'Programm' / STATUS_FILE)
+        timer = base.StepTimer()
+        if isinstance(call, prog.MeteredModel):
+            call.reporter = reporter
+            call.on_call = lambda r, t=token: event(t, 'KI-Aufruf', **r)
+        with tempfile.TemporaryDirectory(prefix='wiederholung-', dir=root / '05_Temp') as tmp:
+            copy = Path(tmp) / 'dokument.pdf'
+            copy.write_bytes(pdf.read_bytes())
+            items = prepare_batch([copy], Path(tmp), settings, root, token, reporter, timer, registry, config, [rec['id']])
+            analyse_items(items, config, call, registry, settings, lambda it: reporter.event, reporter, None, token)
+        row = items[0]['row']
+        a = row.get('index') or {}
+        auto, rel, stem = proposed(root, row, config, settings)
+        c = row.get('classified') or {}
+        prop = row.get('category_proposal') or {}
+        literal = c.get('entity') or prop.get('fahrzeug_dokument') or ''
+        canonical = (c.get('_alias') or {}).get(literal) or (archive.segment(literal) if literal else '') or prop.get('entity', '')
+        rec.update(status='ergebnis_bereit', analysiert=dt.datetime.now().astimezone().isoformat(timespec='seconds'),
+                   neu={'absender': a.get('absender', ''), 'dokumentart': a.get('dokumentart', ''), 'betreff': a.get('betreff', ''),
+                        'datum': a.get('datum', '0000-00-00'), 'route': c.get('route') or prop.get('route', ''), 'entity': canonical,
+                        'fahrzeug_dokument': literal, 'archivpfad': rel, 'dateiname': stem, 'status': row.get('status', ''),
+                        'automatisch_moeglich': bool(auto),
+                        'grund_code': REASON_CODES.get(row.get('status'), '') or (row.get('freigabe') or {}).get('code', '')},
+                   herkunft=row.get('herkunft') or {})
+        with base.write_lock(root, PIPE_LOCK_S):  # R13.1: nur speichern, wenn der Auftrag inzwischen nicht verworfen wurde
+            current = base.read_json(root / 'Programm' / actions.REQ_DIR / f"{rec['id']}.json", {}) or {}
+            if current.get('status') != 'angefordert':
+                continue
+            actions._save_request(root, rec)
+        event(token, 'Erneute Analyse', status=row.get('status', ''), automatisch_moeglich=bool(auto))
+        if out:
+            out(f"Erneute Analyse {rec['id']}: Ergebnis bereit ({row.get('status', '')})")
+    return len(pending)
+
+
+# ---------------------------------------------------------------- Bewertung / Vergleichstest (AP8.10, R06)
+FIELDS = old.FIELDS
+precision_of = old.precision_of
+
+
+def proposed(root, row, config, settings):
+    b = root / '01_Fertig'
+    if row.get('status') not in core.VALID:
+        return False, '', ''
+    cfg = core.config_for(row.get('classified'), config)
+    try:
+        folder = v46.proposed_destination(root, row, cfg)
+    except (ValueError, OSError, KeyError):
+        reason = old.folder_reason(root, row, cfg)
+        if reason:
+            old.note_folder_problem(row, reason)
+        row.setdefault('freigabe', {'code': 'KATEGORIE_OFFEN', 'text': 'Kategorie offen'})
+        # K5-02/K5-03: vorgeschlagener, aber noch zu bestaetigender Archivpfad bleibt in der Auswertung sichtbar
+        rel = (row.get('category_proposal') or {}).get('pfad', '') if not row.get('classified') else ''
+        try:
+            return False, rel, naming.stem_for(row['index'], root / '02_Pruefen', settings, root, vehicle=name_vehicle(row, cfg))[0]
+        except (ValueError, KeyError):
+            return False, '', ''
+    rel = folder.relative_to(b).as_posix()
+    try:
+        return True, rel, naming.stem_for(row['index'], folder, settings, root, vehicle=name_vehicle(row, cfg))[0]
+    except (ValueError, KeyError) as exc:
+        # R16: Kategorie und Archivordner sind bestimmt; nur der Dateiname passt nicht (R12: kein verlustbehaftetes
+        # Kuerzen). Als eigener Grund melden, nicht als offene Kategorie; der bestimmte Archivpfad bleibt sichtbar.
+        code = 'PFAD_ZU_LANG' if 'Path budget' in str(exc) else 'DATEINAME_FEHLER'
+        row['freigabe'] = {'code': code, 'text': 'Dateiname ohne Informationsverlust zu lang fuer den Pfad'
+                           if code == 'PFAD_ZU_LANG' else 'Dateiname nicht bildbar'}
+        return False, rel, ''
+
+
+def evaluate(root, folder, call, stop=None, out=print, strategy=None, label='bewertung'):
+    """Bewertet Einzel-PDFs aus `folder` (Testkopien). Keine PDF-/Archivaenderung, kein Lernen.
+    Referenz (R06): erwartet.csv mit vom Auftraggeber am Dokument bestaetigten Werten; optional
+    v473_ergebnis.csv als zweite Vergleichsspalte. Archivierungsquote und Erkennungsqualitaet getrennt."""
+    root, folder = Path(root), Path(folder)
+    settings = load_settings(root)
+    if strategy:
+        if strategy not in CHOICES['modell_strategie']:
+            raise ValueError('Unbekannte Strategie')
+        settings['modell_strategie'] = strategy
+    config = runtime_config(root, settings)
+    registry = names.Registry.load(root / 'Programm' / NAMES_FILE).copy()
+    paths = sorted(p for p in folder.glob('*.pdf') if p.is_file())
+    befores = {p: digest(p) for p in paths}
+    started = time.monotonic()
+    timer = base.StepTimer()
+    reporter = Reporter(LOG, root / 'Programm' / STATUS_FILE)
+    reporter.line(f"{label}: {len(paths)} Dokument(e), Strategie {settings['modell_strategie']}")
+    if isinstance(call, prog.MeteredModel):
+        call.reporter = reporter
+        call.on_call = lambda rec: event(label, 'KI-Aufruf', **rec)
+        call.take_stats()
+    results, details = [], []
+    with tempfile.TemporaryDirectory(prefix='v480-' + label + '-', dir=root / '05_Temp') as tmp:
+        items = prepare_batch(paths, Path(tmp), settings, root, label, reporter, timer, registry, config)
+        for item, path in zip(items, paths):
+            item.update(path=path, name=path.name)
+        analyse_items(items, config, call, registry, settings, lambda it: reporter.event, reporter, None, label)
+        for item in items:
+            path = item['path']
+            if digest(path) != befores[path]:
+                raise RuntimeError('Evaluation source changed')
+            row = item['row']
+            a = row.get('index') or {}
+            auto, rel, stem = proposed(root, row, config, settings)
+            hindernis = row.get('freigabe') or {}
+            ident = row.get('identitaet') or {}
+            res = dict(datei=path.name, status=row.get('status', ''), modell=row.get('model', ''), automatisch=int(auto),
+                       archivpfad=rel, dateiname=stem, **{k: a.get(k, '') for k in FIELDS},
+                       datumsquelle=a.get('date_source', ''), grund_code='' if auto else (
+                           REASON_CODES.get(row.get('status'), '') if row.get('status') not in core.VALID else '') or hindernis.get('code') or ident.get('code', ''),
+                       eskalation=','.join(row.get('eskalation', [])), eskalation_art=row.get('eskalation_art', ''),
+                       analyse_s=item.get('analyse_s', 0), ocr_verbessert=sum(s == 'tesseract' for s in item.get('ocr_sources', [])),
+                       ocr_abweichungen=len(item.get('ocr_conflicts', [])), ablauf=row.get('ablauf', ''),
+                       datum_grund=a.get('date_grund', ''), textebene_rueckfall=len([x for x in item.get('textebene_hinweise', [])
+                                                                                    if x.get('hinweis') == 'textebene_rueckfall']))
+            details.append({'datei': path.name, 'status': res['status'], 'automatisch': bool(auto), 'herkunft': row.get('herkunft'),
+                            'freigabe_hindernis': hindernis or None, 'identitaet': ident or None, 'index': a,
+                            'pruefprotokoll': row.get('pruefprotokoll', []), 'ocr_feldkonflikte': row.get('ocr_field_conflicts', [])})
+            results.append(res)
+            out(f"{res['datei']}: {res['status']} {'AUTO' if auto else 'PRUEFEN ' + res['grund_code']} {stem}")
+    seconds = round(time.monotonic() - started, 1)
+    stats = model.summary(call.take_stats()) if isinstance(call, model.Model) else {}
+    tag = dt.datetime.now().strftime('%Y%m%d-%H%M%S') + '-' + settings['modell_strategie']
+    report = root / '04_Protokolle' / f'V480-{label}-{tag}.csv'
+    columns = ['datei', 'status', 'automatisch', 'grund_code', 'modell', 'dateiname', 'archivpfad', *FIELDS, 'datumsquelle',
+               'eskalation', 'eskalation_art', 'analyse_s', 'ocr_verbessert', 'ocr_abweichungen', 'ablauf', 'datum_grund', 'textebene_rueckfall']
+    with report.open('x', encoding='utf-8-sig', newline='') as f:
+        w = csv.DictWriter(f, columns, delimiter=';', extrasaction='ignore')
+        w.writeheader()
+        w.writerows(results)
+    with report.with_name(report.stem + '-Details.json').open('x', encoding='utf-8') as f:
+        json.dump(details, f, ensure_ascii=False, indent=2)
+    summary = {'build': base.BUILD, 'strategie': settings['modell_strategie'], 'dokumente': len(results), 'sekunden_gesamt': seconds,
+               'einstellungen': {k: settings.get(k) for k in ('prompt_aufbau', 'feld_eskalation', 'erste_seite_zuerst', 'datum_27b_versuche',
+                                                             'kategorie_wiederverwenden', 'ocr_strategie', 'ocr_sprachen', 'ocr_modelle')},
+               'sekunden_pro_dokument': round(seconds / len(results), 1) if results else 0,
+               'automatisch_abgelegt': sum(r['automatisch'] for r in results), 'schrittzeiten': timer.seconds,
+               **{'KI_' + m: v for m, v in stats.items()}}
+    # K5-05: Anteile je Modell an der KI-Zeit, Zustandsfolgen und verbleibende Pruefgruende (fuer K3/K4/K5-Vergleich)
+    ki_total = sum(v.get('gesamt_s', 0) for v in stats.values())
+    summary['ki_anteile'] = {m: {'sekunden': v.get('gesamt_s', 0), 'anteil': round(v.get('gesamt_s', 0) / ki_total, 3) if ki_total else None,
+                                 'aufrufe': v.get('aufrufe', 0), 'ladezeit_s': v.get('laden_s', 0)} for m, v in stats.items()}
+    summary['ablauf'] = dict(Counter(r.get('ablauf', '') for r in results if r.get('ablauf')))
+    summary['verbleibende_gruende'] = dict(Counter(r.get('grund_code', '') for r in results if r.get('grund_code')))
+    exp = folder / 'erwartet.csv'
+    if exp.exists():
+        summary['fachlich'] = scoring.compare(report, exp, folder / 'v473_ergebnis.csv', root, out=out)
+    elif results:
+        template = folder / 'erwartet_vorlage.csv'
+        if not template.exists():
+            with template.open('x', encoding='utf-8-sig', newline='') as f:
+                w = csv.DictWriter(f, ['datei', *FIELDS, 'archivpfad', 'visuell_bestaetigt'], delimiter=';', extrasaction='ignore')
+                w.writeheader()
+                w.writerows([{**r, 'visuell_bestaetigt': ''} for r in results])
+            out(f'Vorlage geschrieben: {template}. Werte am Dokument pruefen, korrigieren, "visuell_bestaetigt" = ja, als erwartet.csv speichern.')
+    with report.with_name(report.stem + '-Zusammenfassung.json').open('x', encoding='utf-8') as f:
+        json.dump(summary, f, ensure_ascii=False, indent=1)
+    out(json.dumps({k: v for k, v in summary.items() if not k.startswith('KI_')}, ensure_ascii=False))
+    out(f'Bericht: {report}')
+    return report, summary
