@@ -89,8 +89,8 @@ def create_k14_installation(root: Path) -> None:
     config = read_json(program / 'kategorien.json')
     config['routes']['eigene_route'] = {'path': ['Verein', '{entity}'], 'description': 'Eigene Kategorie',
                                         'entity': 'provider'}
-    config['shared_auto_aliases'].update({'Korvi 7X': 'Korvi-7X', 'Korvi 3QX': 'Korvi-3QX',
-                                          'Korvi 3QX Launch Edition': 'Korvi-3QX'})
+    config['shared_auto_aliases'].update({'Korvi 7X': 'Korvi-7X', 'Korvi 4KT': 'Korvi-4KT',
+                                          'Korvi 4KT Launch Edition': 'Korvi-4KT'})
     (program / 'kategorien.json').write_text(json.dumps(config, ensure_ascii=False, indent=1), encoding='utf-8')
     add_documents(root, [
         ('Finanzen/Steuern/Stadt-Ruebendorf/2026-03-01_Stadt-Ruebendorf_Steuerrechnung-2025.pdf', 'Stadt Ruebendorf',
