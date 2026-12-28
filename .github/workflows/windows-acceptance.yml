@@ -51,6 +51,15 @@ jobs:
         run: |
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\kitest\tree\ci\acceptance_windows.ps1 -WorkDirectory C:\kitest -Python C:\kitest\venv\Scripts\python.exe
           exit $LASTEXITCODE
+      - name: Publish the report as annotation
+        if: always()
+        shell: powershell
+        run: |
+          $report = 'C:\kitest\bericht\acceptance_report.txt'
+          if (Test-Path -LiteralPath $report) {
+            $text = [IO.File]::ReadAllText($report).Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::notice title=Acceptance report::$text"
+          }
       - name: Upload reports and logs
         if: always()
         uses: actions/upload-artifact@v4
