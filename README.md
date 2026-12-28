@@ -16,7 +16,14 @@ Version 4.8.0, build K23 (second test candidate). **Not released for production.
 | `ci/` | Windows acceptance test and its helpers |
 | `.github/workflows/` | GitHub Actions workflow running the acceptance test on `windows-latest` |
 
-Earlier builds are available through the tags `v4.7.3`, `k14`, `k22` and `k23-r2`.
+Earlier builds are available as import commits:
+
+| Build | Commit |
+|---|---|
+| V4.7.3 | `ecaacc3` |
+| K14 (production) | `d00c600` |
+| K22 | `359b1da` |
+| K23 R2 | `c85736f` |
 
 The application files must stay together in one folder, because the installer copies them as a set.
 
