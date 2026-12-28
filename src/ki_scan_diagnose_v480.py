@@ -41,7 +41,7 @@ REPLACED = '[entfernt]'
 # ---------------------------------------------------------------- Positivlisten
 MODELS = {'qwen3.5:9b': '9b', 'qwen3.5:27b': '27b', '9b': '9b', '27b': '27b'}
 STATUS = {'IDENTITY_VALID', 'IDENTITY_VALID_DATE_PENDING', 'REVIEW', 'REVIEW_SENDER', 'REVIEW_OCR', 'REVIEW_VISUAL_OCR', 'REVIEW_TECHNICAL',
-          'REVIEW_OCR_CONFLICT'}
+          'REVIEW_OCR_CONFLICT', 'REVIEW_ROLLE'}
 CODES = {'ABSENDER_BESTAETIGEN', 'ANTWORT_UNGUELTIG', 'BESTANDEN', 'FAHRZEUG_NICHT_ZUGEORDNET', 'IDENTITAET_UNGEKLAERT', 'KANDIDATEN_UNEINIG',
          'KATEGORIE_GEGENPRUEFUNG_ABGELEHNT', 'KATEGORIE_NICHT_BESTAETIGT', 'KATEGORIE_OFFEN', 'KEINE_BESTAETIGUNG', 'KEINE_PASSENDE_KATEGORIE',
          'KEIN_TEXT', 'KEIN_VORSCHLAG', 'MEHRDEUTIGER_ARCHIVORDNER', 'NAMENSKONFLIKT_ORDNER', 'OCR_ALTERNATIVE_SICHTPRUEFUNG',
@@ -67,9 +67,24 @@ CAT_FALLBACK = {'pruefen', 'absender_ordner'}
 PHASES = {'category_memory_rejected', 'date_options_prioritized', 'category_valid', 'date_pending', 'date_rule_ambiguous', 'date_rule_candidate', 'date_rule_confirmed', 'identity_attempt',
           'identity_check', 'identity_extract', 'identity_self_correction', 'names_sender_confirmation_required', 'names_type_blocked_by_rule',
           'names_type_change_rejected', 'names_type_change_verified', 'names_type_checked', 'names_type_unavailable',
-          'type_change_check_blocked', 'type_change_check_invalid', 'visual_ocr_retry'}
+          'type_change_check_blocked', 'type_change_check_invalid', 'visual_ocr_retry', 'category_decision'}
+# K15 (B05/B06, Nachtrag 5): Entscheidungswege der Kategorie - nur Codes und Zahlen
+WEGE = {'regel', 'hinweis', 'ki'}
+SPERREN = {'identitaet_unklar', 'dokumentart_strittig', 'ziel_ungueltig', 'fahrzeugroute'}
+GEGENBELEGE = {'dokumentart_nicht_im_hauptdokument', 'fahrzeug_im_text', 'dokumentart_keine_vorsorge', 'kein_vorsorgedokument',
+               'hauptueberschrift'}
+KANDIDATEN_ART = {'alle', 'vorauswahl', 'rueckfall_alle'}
+SCHATTEN = {'bestaetigt', 'abgelehnt'}
+ENTSCHEID_QUELLE = {'regel', 'regel_geprueft', 'hinweis_geprueft', 'ki', 'gedaechtnis_manuell', 'gedaechtnis_automatisch'}
+ENTSCHEID_ERGEBNIS = {'route', 'KEINE_PASSENDE_KATEGORIE', 'UNSICHERE_KATEGORIE', 'KATEGORIE_GEGENBELEG', 'KATEGORIE_REGEL_GEGENBELEG',
+                      'FAHRZEUG_NICHT_ZUGEORDNET', 'TECHNISCHER_FEHLER', 'ANTWORT_UNGUELTIG'}
+ABGLEICH_ARTEN = {'kopie', 'geloescht', 'unbekannter_ordner', 'unbekannte_datei', 'mehrdeutig', 'anderer_aussteller', 'umbenennung_unklar',
+                  'extern_geaendert', 'nachfuehren_fehlgeschlagen', 'bericht_ohne_id', 'bericht_pfad_abweichend', 'bericht_route_fehlt',
+                  'bericht_doppelte_id'}
+ABGLEICH_STATUS = {'offen', 'erledigt', 'ignoriert'}
 ACTIONS = {'Part completed', 'Erneute Analyse', 'OCR-Dokument', 'OCR-Stufe', 'Eskalation', 'Schrittzeiten', 'Part duplicate', 'Wiederaufnahme', 'Analysis', 'Complete', 'KI-Aufruf', 'KI-Messung', 'Names learning skipped', 'Original secured', 'Part finished',
-           'Part indexed review', 'Part review', 'Split', 'Split failed'}
+           'Part indexed review', 'Part review', 'Split', 'Split failed', 'Kategorie automatisch angelegt',
+           'Kategorie nicht automatisch angelegt'}
 RESULTS = {'abgelegt', 'benannt_pruefung', 'pruefung'}
 ZWECKE = {'erkennung', 'auswahl', 'gegenpruefung', 'gegenpruefung_dokumentart', 'namensabgleich', 'datum', 'datum_rolle',
           'datum_gegenpruefung', 'kategorie', 'kategorie_gegenpruefung', 'sonstiges'}
@@ -93,7 +108,15 @@ KAT_QUELLE = {'ki', 'gedaechtnis_manuell', 'gedaechtnis_automatisch', 'manuell',
 STEP_NAMES = set(kbase.STEPS) | {'textebene', 'duplikatpruefung'}
 JOURNAL_STATES = {'laufend', 'abgeschlossen', 'abgebrochen', 'manuell_geklaert'}
 CORR_TYPES = {'pruefung_abgeschlossen', 'datum', 'datum_bewusst_unbekannt', 'dateiname', 'register', 'ordner_zusammenfuehren', 'manueller_split',
-              'einstellungen', 'erneute_analyse_angefordert', 'erneute_analyse_uebernommen'}
+              'einstellungen', 'erneute_analyse_angefordert', 'erneute_analyse_uebernommen',
+              # K15
+              'archivkorrektur', 'sammelkorrektur', 'explorer_abgleich', 'nachtraegliche_ocr', 'kategorie_neu', 'kategorie_umbenannt',
+              'kategorie_aktiv', 'kategorie_zusammengefuehrt', 'kategorie_synonyme', 'regel_widerrufen', 'regel_geaendert', 'kurzname',
+              'kategorievorschlag_offen', 'kategorievorschlag_erledigt',
+              'neuanalyse_angefordert', 'neuanalyse_uebernommen', 'neuanalyse_abgelehnt', 'neuanalyse_geprueft',
+              'neuanalyse_geprueft_aufgehoben',
+              # K22
+              'datum_entscheidung_widerrufen', 'dokument_ids', 'wiederherstellung'}
 REQ_STATES = {'angefordert', 'ergebnis_bereit', 'uebernommen', 'verworfen', 'quelle_geaendert'}
 CORR_STATES = {'vorbereitet', 'laufend', 'abgeschlossen', 'fehlgeschlagen_zurueckgesetzt', 'abgebrochen_zurueckgesetzt', 'rueckgaengig',
                'ruecknahme_laufend', 'ruecknahme_unvollstaendig', 'fehlgeschlagen_rueckstellung_unvollstaendig',
@@ -106,7 +129,10 @@ PROGRAM_FILES = {'archive_v4.py', 'ki_scan_v45.py', 'ki_scan_v46.py', 'ki_scan_v
                  'ki_scan_text_v46.py', 'ki_scan_scoring_v473.py', 'ki_scan_control_v473.py', 'ki_scan_diagnose_v4732.py',
                  'ki_scan_base_v480.py', 'ki_scan_ocr_v480.py', 'ki_scan_model_v480.py', 'ki_scan_rules_v480.py', 'ki_scan_naming_v480.py',
                  'ki_scan_core_v480.py', 'ki_scan_v480.py', 'ki_scan_scoring_v480.py', 'ki_scan_actions_v480.py', 'ki_scan_gui_v480.py',
-                 'ki_scan_control_v480.py', 'ki_scan_diagnose_v480.py', 'ki_scan_benchmark_v480.py', 'ki_scan_ursache_v480.py'}
+                 'ki_scan_control_v480.py', 'ki_scan_diagnose_v480.py', 'ki_scan_benchmark_v480.py', 'ki_scan_ursache_v480.py',
+                 'ki_scan_categories_v480.py', 'ki_scan_learning_v480.py', 'ki_scan_archive_v480.py', 'ki_scan_gui_k15_v480.py',
+                 'ki_scan_db_v480.py', 'ki_scan_bestand_v480.py', 'ki_scan_gui_k16_v480.py',
+                 'ki_scan_temp_v480.py', 'ki_scan_ids_v480.py', 'ki_scan_betrieb_v480.py', 'ki_scan_rollen_v480.py'}
 NON_BATCH = {'steuerung', 'vergleichstest', 'bewertung'}
 NON_BATCH_PREFIX = 'wiederholung-'
 BATCH_STATE = {'abgeschlossen', 'abgebrochen', 'moeglicherweise_laufend', 'unterbrochen_oder_unvollstaendig', 'unvollstaendig_protokolliert'}
@@ -165,7 +191,9 @@ def allowed_strings(routes):
             | ZWECKE | ESC_ART | OCR_SRC | DATE_CODES | LAYER_CODES | PATHS | DOC_VERDICTS | COUNTER_EVIDENCE | DATE_REJECT
             | VEHICLE_CODES | VEHICLE_ART | KAT_QUELLE | STEP_NAMES | JOURNAL_STATES | CORR_TYPES | LANGS | FIELDS_PROV | PROGRAM_FILES
             | {'status_' + x for x in CORR_STATES} | {'status_UNBEKANNT'} | REQ_STATES
-            | {'fast', 'best', 'nicht direkt messbar', 'A', 'B'})
+            | {'fast', 'best', 'nicht direkt messbar', 'A', 'B'} | WEGE | SPERREN | GEGENBELEGE | KANDIDATEN_ART | SCHATTEN
+            | ENTSCHEID_QUELLE | ENTSCHEID_ERGEBNIS | BEFUND_CODES | {'DatabaseError', 'OperationalError', 'ValueError'}
+            | {f'{a}_{b}' for a in ABGLEICH_ARTEN | {'anderes'} for b in ABGLEICH_STATUS | {'anderes'}})
     return base
 
 
@@ -231,7 +259,18 @@ ALLOWED_KEYS = {
     'anzahl_aussteller_kandidaten', 'anzahl_dokumentart_kandidaten', 'ungueltige_antwort', 'feld', 'anzahl', 'zusatz_namensabgleich',
     'validator', 'schluessel_entfernt', 'werte_ersetzt', 'Aussteller', 'Dokumentart/Betreff', 'abgelegt', 'benannt_pruefung', 'pruefung',
     'abgeschlossen', 'abgebrochen', 'moeglicherweise_laufend', 'unterbrochen_oder_unvollstaendig', 'unvollstaendig_protokolliert', '9b', '27b',
-    'anderes', 'stunde'}
+    'anderes', 'stunde',
+    # K15
+    'kategorie_entscheidungen', 'regel', 'hinweis', 'ohne_ki', 'schatten', 'sperren', 'gegenbelege', 'kandidaten_art', 'kandidaten_max',
+    'prioritaet', 'p1', 'p2', 'p3', 'p4', 'ki_aufrufe', 'neuanalyse_konfliktfelder', 'neuanalyse_laufzeit', 'summe_s', 'max_s',
+    'fahrzeug', 'explorer_abgleich', 'lernen', 'regeln_aktiv', 'regeln_inaktiv',
+    'beobachtungen_manuell', 'beobachtungen_automatisch', 'altbestand_ungeklaert', 'benutzerkategorien', 'aktiv', 'inaktiv',
+    'zusammengefuehrt', 'erneute_analyse', 'installation_unterbrochen', 'regeln_direkt', 'unterkategorien_automatisch',
+    'ki_kandidaten_max', 'abgleich_aktiv', 'abgleich_intervall', 'freigegebene_hauptkategorien_anzahl',
+    # K16
+    'datenbank', 'neuanalyse', 'vorhanden', 'fts5', 'integritaet_ok', 'dokumente_indexiert', 'geprueft_markiert', 'konsistenz_codes', 'moeglich_manuell_offen',
+    'sicherung_alter_tage', 'index_alter_tage', 'konsistenz_alter_tage', 'wiederhergestellt', 'sicherungen_anzahl', 'fehler',
+    'angefordert', 'pausiert', 'ergebnis_bereit', 'uebernommen', 'verworfen', 'geprueft', 'quelle_geaendert'}
 
 
 # ---------------------------------------------------------------- Quellen
@@ -256,7 +295,7 @@ def read_logs(root, since, src):
         if day < since:
             continue
         try:
-            lines = log.read_text(encoding='utf-8', errors='strict').splitlines()
+            lines = log.read_text(encoding='utf-8-sig', errors='strict').splitlines()
         except (OSError, UnicodeDecodeError):
             src['tagesprotokolle_unlesbar'] += 1
             continue
@@ -411,7 +450,7 @@ def new_metrics():
     return {'schritt': Counter(), 'zweck': defaultdict(Counter), 'zweck_s': defaultdict(Counter), 'zweck_detail': {}, 'wieder': 0, 'ungueltig': 0, 'antwort_token': Counter(),
             'esc_art': Counter(), 'esc_codes': Counter(), 'uebernommen': 0, 'herkunft': defaultdict(Counter), 'ocr': Counter(),
             'ocr_langs': Counter(), 'ocr_modell': '', 'ocr_seiten_s': [], 'namen': [], 'duplikate': 0, 'wiederaufnahmen': 0,
-            'datensaetze_ungueltig': 0}
+            'datensaetze_ungueltig': 0, 'entscheid': {}, 'ocr_ungueltig': 0}
 
 
 def collect_metrics(m, action, f):
@@ -465,8 +504,27 @@ def collect_metrics(m, action, f):
         m['ocr_seiten_s'] += [x for x in (f.get('seiten_sekunden') or []) if num(x, 0, 10 ** 5) is not None and x > 0] \
             if isinstance(f.get('seiten_sekunden'), list) else []
         m['ocr_modell'] = enum(f.get('modell'), {'fast', 'best', 'fast_statt_best'}, '')
+        m['ocr_ungueltig'] += num(f.get('ungueltig'), 0, 10 ** 5) or 0
         for code in f.get('textebene_gruende') if isinstance(f.get('textebene_gruende'), list) else []:
             m['ocr']['ebene_' + enum(code, LAYER_CODES, 'TEXTEBENE_ANDERER')] += 1  # K5-04: Grundcode je Rueckfall
+    elif action == 'Analysis' and f.get('phase') == 'category_decision':
+        w = enum(f.get('weg'), WEGE, 'anderes')
+        d = m['entscheid'].setdefault(w, {'anzahl': 0, 'ki_aufrufe': 0, 'sekunden': 0.0, 'ohne_ki': 0, 'schatten': Counter(),
+                                         'sperren': Counter(), 'gegenbelege': Counter(), 'kandidaten_art': Counter(),
+                                         'kandidaten_max': 0, 'ergebnis': Counter(), 'quelle': Counter(), 'prioritaet': Counter()})
+        d['anzahl'] += 1
+        calls = num(f.get('ki_aufrufe'), 0, 1000) or 0
+        d['ki_aufrufe'] += calls
+        d['ohne_ki'] += calls == 0
+        d['sekunden'] = round(d['sekunden'] + (num(f.get('sekunden'), 0, 10 ** 6) or 0), 2)
+        d['kandidaten_max'] = max(d['kandidaten_max'], num(f.get('kandidaten'), 0, 10000) or 0)
+        for key, val, allowed in (('schatten', f.get('schatten'), SCHATTEN), ('sperren', f.get('sperre'), SPERREN),
+                                  ('gegenbelege', f.get('gegenbeleg'), GEGENBELEGE), ('kandidaten_art', f.get('kandidaten_art'), KANDIDATEN_ART),
+                                  ('ergebnis', f.get('ergebnis'), ENTSCHEID_ERGEBNIS), ('quelle', f.get('quelle'), ENTSCHEID_QUELLE)):
+            if val:
+                d[key][enum(val, allowed, 'anderes')] += 1
+        if num(f.get('prioritaet'), 1, 4):
+            d['prioritaet']['p' + str(f['prioritaet'])] += 1
     elif action == 'Part duplicate':
         m['duplikate'] += 1
     elif action == 'Wiederaufnahme':
@@ -501,7 +559,10 @@ def finish_metrics(m):
                           'rechtsform': sum(len(n) > 6 and n[6] == 'rechtsform' for n in names),
                           'gekuerzt': sum(n[2] for n in names),
                           'pfadbedingt': sum(n[3] for n in names), 'duplikate': m['duplikate']},
-           'wiederaufnahmen': m['wiederaufnahmen'], 'datensaetze_ungueltig': m['datensaetze_ungueltig']}
+           'wiederaufnahmen': m['wiederaufnahmen'], 'datensaetze_ungueltig': m['datensaetze_ungueltig'],
+           'kategorie_entscheidungen': {w: {k: (dict(v) if isinstance(v, Counter) else v) for k, v in d.items()}
+                                        for w, d in m['entscheid'].items()}}
+    out['ocr']['ungueltig'] = m['ocr_ungueltig']
     return out
 
 
@@ -542,12 +603,115 @@ def processing_state(root, src):
     for p, sc in read_sidecars(root, None, Counter(fehlende_quellen=[])):
         current[enum(sc.get('grund_code'), CODES)] += 1
     inbox = root / '00_Eingang'
-    return {'eingang_wartend': sum(1 for p in inbox.glob('*.pdf')) if inbox.is_dir() else 0,
+    # K15/K16: Explorer-Abgleich, Lernzustand, Datenbank und Neuanalyse - nur Codes und Zahlen, keine Namen
+    queue_items, learn_data, db = _db_state(root)
+    queue = Counter()
+    for v in queue_items:
+        if isinstance(v, dict):
+            queue[enum(v.get('art'), ABGLEICH_ARTEN, 'anderes') + ':' + enum(v.get('status'), ABGLEICH_STATUS, 'anderes')] += 1
+    learn = {'regeln_aktiv': 0, 'regeln_inaktiv': 0, 'beobachtungen_manuell': 0, 'beobachtungen_automatisch': 0, 'altbestand_ungeklaert': 0}
+    lr = learn_data or {}
+    for r in (lr.get('regeln') or {}).values():
+        if isinstance(r, dict):
+            learn['regeln_aktiv' if r.get('aktiv') else 'regeln_inaktiv'] += 1
+    for obs in (lr.get('beobachtungen') or {}).values():
+        for v in (obs.values() if isinstance(obs, dict) else []):
+            if isinstance(v, dict):
+                learn['beobachtungen_manuell' if v.get('quelle') == 'manuell' else 'beobachtungen_automatisch'] += 1
+    learn['altbestand_ungeklaert'] = sum(1 for v in (lr.get('altbestand') or {}).values() if isinstance(v, dict) and v.get('ungeklaert'))
+    neu, konfliktfelder, dauer = Counter(), Counter(), []
+    for p in (prog / 'Wiederholungen').glob('*.json') if (prog / 'Wiederholungen').is_dir() else []:
+        try:
+            d = json.loads(p.read_text(encoding='utf-8'))
+            if isinstance(d, dict) and d.get('art') == 'neuanalyse':
+                neu[enum(d.get('status'), NEU_STATES, 'anderes')] += 1
+                if isinstance(d.get('dauer_s'), (int, float)):
+                    dauer.append(int(d['dauer_s']))
+                for k in (d.get('neu') or {}).get('konflikte') or []:
+                    konfliktfelder[enum(k.get('feld') if isinstance(k, dict) else None,
+                                        {'absender', 'betreff', 'datum', 'fahrzeug'}, 'anderes')] += 1
+                if d.get('status') == 'ergebnis_bereit' and d.get('manuell_unklar'):
+                    neu['moeglich_manuell_offen'] += 1      # K17: nur Anzahl, keine Inhalte
+        except (OSError, ValueError):
+            pass
+    user_routes = {'aktiv': 0, 'inaktiv': 0, 'zusammengefuehrt': 0}
+    try:
+        ur = json.loads((prog / 'kategorien_benutzer_v480.json').read_text(encoding='utf-8'))
+        for r in (ur.get('routen') or {}).values():
+            if isinstance(r, dict):
+                user_routes['zusammengefuehrt' if r.get('ersetzt_durch') else ('inaktiv' if r.get('aktiv') is False else 'aktiv')] += 1
+    except (OSError, ValueError, AttributeError):
+        pass
+    return {'explorer_abgleich': {k.replace(':', '_'): v for k, v in queue.items()}, 'lernen': learn, 'datenbank': db,
+            'neuanalyse': dict(neu), 'neuanalyse_konfliktfelder': dict(konfliktfelder),
+            'neuanalyse_laufzeit': {'anzahl': len(dauer), 'summe_s': sum(dauer), 'max_s': max(dauer, default=0)},
+            'benutzerkategorien': user_routes,'eingang_wartend': sum(1 for p in inbox.glob('*.pdf')) if inbox.is_dir() else 0,
             'stapeljournale': dict(journals), 'korrekturen': dict(corrections), 'erneute_analyse': dict(requests),
             'installation_unterbrochen': (prog / 'installation.state.json').exists(),
             'ergaenzungen_offen': sum(1 for v in entries.values() if isinstance(v, dict) and v.get('status') == 'offen'),
             'bewusst_unbekannt': len(sup.get('bewusst_unbekannt') or {}) if isinstance(sup.get('bewusst_unbekannt'), dict) else 0,
             'aktueller_pruefbestand': {'anzahl': sum(current.values()), 'grundcodes': dict(current)}}
+
+
+NEU_STATES = {'angefordert', 'pausiert', 'ergebnis_bereit', 'uebernommen', 'verworfen', 'geprueft', 'quelle_geaendert'}
+BEFUND_CODES = {'OHNE_ID', 'DOPPELTE_ID', 'NICHT_LESBAR', 'NICHT_ZUORDENBAR', 'PFAD_ABWEICHEND', 'ROUTE_FEHLT', 'ROUTE_INAKTIV',
+                'ORDNER_KATEGORIE_ABWEICHEND', 'ORDNER_UNBEKANNT', 'AUSSTELLER_FEHLT', 'DOKUMENTART_FEHLT', 'BETREFF_FEHLT',
+                'DATUM_FEHLT', 'DATUM_NAME_ABWEICHEND', 'NAME_XMP_ABWEICHEND', 'NAME_REGELN_ABWEICHEND', 'ALTE_VERSION',
+                'OCR_TEXT_FEHLT', 'MANUELL_UNKLAR'}
+
+
+def _db_state(root):
+    """K16: Datenbank nur lesend oeffnen (nie anlegen). Rueckgabe (Pruefliste, Lernzustand, Zustandszahlen).
+    Ohne Datenbank: Rueckfall auf die JSON-Register von K15."""
+    import sqlite3
+    prog = root / 'Programm'
+    f = prog / 'ki_scan_v480.sqlite'
+    db = {'vorhanden': f.exists()}
+    if not f.exists():
+        try:
+            q = json.loads((prog / 'abgleich_offen_v480.json').read_text(encoding='utf-8'))
+            queue = list((q.get('eintraege') or {}).values())
+        except (OSError, ValueError, AttributeError):
+            queue = []
+        try:
+            lr = json.loads((prog / 'ablageregeln_v480.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            lr = {}
+        return queue, lr if isinstance(lr, dict) else {}, db
+    queue, lr = [], {'regeln': {}, 'beobachtungen': {}, 'altbestand': {}}
+    try:
+        con = sqlite3.connect(f'file:{f.as_posix()}?mode=ro', uri=True, timeout=10)
+        try:
+            meta = dict(con.execute('SELECT schluessel, wert FROM meta').fetchall())
+            db['schema'] = num(con.execute('PRAGMA user_version').fetchone()[0], 0, 1000)
+            db['fts5'] = meta.get('fts5') == '1'
+            db['integritaet_ok'] = [r[0] for r in con.execute('PRAGMA quick_check')] == ['ok']
+            db['dokumente_indexiert'] = con.execute('SELECT count(*) FROM dokumente').fetchone()[0]
+            db['geprueft_markiert'] = con.execute("SELECT count(*) FROM kv WHERE bereich='geprueft'").fetchone()[0]
+            db['konsistenz_codes'] = {enum(c, BEFUND_CODES, 'anderes'): n for c, n in
+                             con.execute('SELECT code, count(*) FROM befunde GROUP BY code')}
+            for key, name in (('letzte_sicherung', 'sicherung_alter_tage'), ('index_zeit', 'index_alter_tage'),
+                              ('konsistenz_zeit', 'konsistenz_alter_tage')):
+                try:
+                    db[name] = (dt.datetime.now().astimezone() - dt.datetime.fromisoformat(meta[key])).days
+                except (KeyError, ValueError, TypeError):
+                    db[name] = None
+            db['wiederhergestellt'] = bool(meta.get('wiederhergestellt'))
+            queue = [json.loads(r[0]) for r in con.execute('SELECT info FROM abgleich')]
+            for b, k, v in con.execute("SELECT bereich, schluessel, wert FROM kv WHERE bereich IN ('regeln','beobachtungen','altbestand')"):
+                v = json.loads(v)
+                if b == 'beobachtungen' and '\x1f' in k:
+                    k, doc = k.split('\x1f', 1)
+                    lr['beobachtungen'].setdefault(k, {})[doc] = v
+                else:
+                    lr[b][k] = v
+        finally:
+            con.close()
+    except (sqlite3.DatabaseError, ValueError) as exc:
+        db['fehler'] = enum(type(exc).__name__, {'DatabaseError', 'OperationalError', 'ValueError'}, 'anderes')
+    bdir = root / 'Sicherungen' / 'Datenbank'
+    db['sicherungen_anzahl'] = len(list(bdir.glob('ki_scan_v480-*.sqlite'))) if bdir.is_dir() else 0
+    return queue, lr, db
 
 
 def build_batches(events, today, since, route):
@@ -704,6 +868,12 @@ def environment(root, settings, routes, aliases, route_ids):
     st['dateiname_obergrenze'] = num(settings.get('dateiname_obergrenze'), 50, 160)
     st['rechtsform_entfernen'] = flag(settings.get('rechtsform_entfernen'))
     st['fahrzeug_im_dateinamen'] = enum(settings.get('fahrzeug_im_dateinamen'), {'basismodell', 'vollstaendig'}, '')   # K12
+    for k in ('regeln_direkt', 'unterkategorien_automatisch', 'abgleich_aktiv'):   # K15
+        st[k] = flag(settings.get(k))
+    st['ki_kandidaten_max'] = num(settings.get('ki_kandidaten_max'), 20, 200)
+    st['abgleich_intervall'] = num(settings.get('abgleich_intervall'), 15, 3600)
+    st['freigegebene_hauptkategorien_anzahl'] = len(settings.get('freigegebene_hauptkategorien') or []) \
+        if isinstance(settings.get('freigegebene_hauptkategorien'), list) else 0
     return {'python': 'Python ' + platform.python_version(), 'system': f'{platform.system()} {platform.release()}'[:32],
             'cpu_logisch': os.cpu_count(),
             'programmdateien': sorted(p.name for p in prog.glob('*.py') if p.name in PROGRAM_FILES) if prog.is_dir() else [],

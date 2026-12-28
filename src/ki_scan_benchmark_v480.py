@@ -66,13 +66,17 @@ def ocr_benchmark(folder, root=base.ROOT, out=print, configs=CONFIGS):
             chosen = '\n'.join(p.text for p in res.pages)
             hits = [(f, v, norm(v) in norm(text), norm(v) in norm(scanner), norm(v) in norm(chosen)) for f, v in ref.get(pdf.name, [])]
             errors = sum(bool(p.error) for p in res.pages)
-            if errors:
-                failures.append(f'{label}:{pdf.name}')
+            invalid = res.invalid_pages()
+            if errors or invalid:   # K15 (B03): ungueltige OCR-Ausgabe nie als Messwert 0 werten
+                failures.append(f'{label}:{pdf.name}' + (':ungueltige_ocr' if invalid else ''))
+            recognized = sum(bool(p.ocr_q) for p in res.pages)
             q = [p.ocr_q for p in res.pages if p.ocr_q]
             sq = [p.scanner_q for p in res.pages if p.scanner_q and p.scanner_q['zeichen'] >= 25]
             src = 'brother' if pdf.stem.lower().endswith('_brother') else 'naps2' if pdf.stem.lower().endswith('_naps2') else ''
             rows.append({'einstellung': label, 'datei': pdf.name, 'scansoftware': src, 'seiten': len(res.pages),
-                         'ocr_sekunden': round(sum(p.seconds for p in res.pages), 2),
+                         'ocr_sekunden': round(sum(p.seconds for p in res.pages), 2) if recognized else '',
+                         'scan_seiten': sum(p.kind == 'scan' for p in res.pages), 'ocr_seiten_erkannt': recognized,
+                         'ocr_ungueltig': len(invalid),
                          'ocr_score_mittel': round(sum(x['score'] for x in q) / len(q), 1) if q else '',
                          'scanner_score_mittel': round(sum(x['score'] for x in sq) / len(sq), 1) if sq else '',
                          'konfidenz_mittel': round(sum(x.get('konfidenz_mittel') or 0 for x in q) / len(q), 1) if q else '',
@@ -81,6 +85,10 @@ def ocr_benchmark(folder, root=base.ROOT, out=print, configs=CONFIGS):
                          'treffer_auswahl': sum(h[4] for h in hits), 'ocr_fehler': errors,
                          'auswahl_gruende': ','.join(sorted({p.reason for p in res.pages if p.reason})),
                          'gesamt_sekunden_einstellung': round(seconds, 1)})
+        mine = [r for r in rows if r['einstellung'] == label]
+        if any(r['scan_seiten'] for r in mine) and not any(r['ocr_seiten_erkannt'] for r in mine):
+            out(f'{label}: KEINE Seite neu erkannt - keine Messwerte (nicht als 0 werten).')
+            failures.append(f'{label}:keine_ocr')
         out(f'{label}: {len(pdfs)} Datei(en) in {seconds:.1f} s')
     if any(base.sha256(p) != h for p, h in before.items()):
         raise RuntimeError('Testdatei veraendert')

@@ -17,6 +17,9 @@ from pathlib import Path
 import pymupdf
 import archive_v4 as archive
 import ki_scan_base_v480 as base
+import ki_scan_archive_v480 as arc
+import ki_scan_categories_v480 as cats
+import ki_scan_learning_v480 as learning
 import ki_scan_naming_v480 as naming
 import ki_scan_names_v472 as names
 import ki_scan_rules_v480 as rules
@@ -91,15 +94,22 @@ def review_documents(root):
                     'grund': REASON_TEXT.get(code, data.get('grund') or code),
                     'werte': {k: (felder.get(k) or {}).get('wert', '') for k in ('absender', 'dokumentart', 'betreff', 'datum')},
                     'kategorie': felder.get('kategorie') or {}, 'hindernis': proposal,
-                    'datum_vorschlag': data.get('datum_vorschlag') if isinstance(data.get('datum_vorschlag'), dict) else {}})
+                    'datum_vorschlag': data.get('datum_vorschlag') if isinstance(data.get('datum_vorschlag'), dict) else {},
+                    'kategorie_vorschlag': data.get('kategorie_vorschlag') if isinstance(data.get('kategorie_vorschlag'), dict) else {}})
     return out
 
 
-def route_choices(config):
+def route_choices(config, include_inactive=False):
+    """Auswahlliste der Kategorien (K15: nur aktive; Anzeigename aus den Benutzerkategorien)."""
     out = []
+    inactive = set(config.get('_inaktiv', ()))
     for key, r in config['routes'].items():
+        if key in inactive and not include_inactive:
+            continue
+        name = (config.get('_meta', {}).get(key) or {}).get('name', '')
         out.append({'route': key, 'pfad': '/'.join(r['path']), 'haupt': r['path'][0], 'unter': '/'.join(r['path'][1:]),
-                    'entity': r.get('entity'), 'beschreibung': r.get('description', '')})
+                    'entity': r.get('entity'), 'beschreibung': r.get('description', ''), 'name': name,
+                    'aktiv': key not in inactive})
     return out
 
 
@@ -125,7 +135,8 @@ def target_folder(root, route, entity, config, create=False):
     if create and not current.resolve(strict=True).is_relative_to(base_dir.resolve(strict=True)):
         raise ActionError('Zielordner ausserhalb des Archivs')
     rel = current.relative_to(base_dir).parts
-    return current, {'category': rel[0], 'subcategory': rel[1] if len(rel) > 1 else '', 'entity': entity or '',
+    return current, {'category': rel[0], 'subcategory': base.template_subcategory(config['routes'][route]['path'], rel),
+                     'entity': entity or '',
                      'archivePath': '/'.join(rel), 'archiveRoute': route, 'archiveStatus': 'manual'}
 
 
@@ -142,13 +153,19 @@ def preview_review(root, item, values, config, settings):
     vehicle = ((values.get('fahrzeug_dokument') or values.get('entity'), values.get('entity') or '')
                if config['routes'].get(values.get('route'), {}).get('entity') == 'text' and
                (values.get('fahrzeug_dokument') or values.get('entity')) else None)
-    stem = values.get('dateiname') or naming.stem_for(a, folder, settings, root, vehicle=vehicle)[0]
+    info = {}
+    if values.get('dateiname'):
+        stem = values['dateiname']
+    else:
+        stem, info = naming.stem_for(a, folder, settings, root, vehicle=vehicle)
     if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}_[A-Za-z0-9\-]+_[A-Za-z0-9\-]+', stem):
         raise ActionError('Dateiname: nur Buchstaben, Ziffern und Bindestriche, Teile durch _ getrennt')
     if len(str(folder)) + len(stem) + 5 > naming.WINDOWS_MAX:
         raise ActionError('Pfad zu lang')
     collision = (folder / (stem + '.pdf')).exists()
-    return {'index': a, 'ordner': folder, 'felder': fields, 'stem': stem, 'kollision': collision, 'entity': entity}
+    # K15 (B02): tatsaechlicher Ablagename (Kollisionsnummer) und Ausnahmen der Namensbildung
+    return {'index': a, 'ordner': folder, 'felder': fields, 'stem': stem, 'kollision': collision, 'entity': entity,
+            'ablage_name': naming.free_name(folder, stem), 'ausnahmen': naming.exceptions(info)}
 
 
 # ---------------------------------------------------------------- Fehlerinjektion fuer Tests (R07)
@@ -161,13 +178,6 @@ def _fault(step):
         if FAULT.endswith(':exit'):
             os._exit(9)
         raise RuntimeError('Fehlertest nach Schritt ' + step)
-
-
-def _memory_patch(tx, root, sender, doc_type, route, entity, source):
-    mem = rules.CategoryMemory(root)
-    key = mem.key(sender, doc_type)
-    mem.record(sender, doc_type, route, entity, source)
-    tx.json_set(mem.path, ['eintraege', key], mem.data['eintraege'][key])
 
 
 def _supplement_patch(tx, root, section, key, value):
@@ -193,7 +203,7 @@ def xmp_item(pdf):
             'kategorie': {'route': x.get('archiveRoute', ''), 'entity': x.get('entity', '')}, 'hindernis': {}}
 
 
-def finalize_review(root, item, values, config, settings, kind='pruefung_abgeschlossen'):
+def finalize_review(root, item, values, config, settings, kind='pruefung_abgeschlossen', learn=True, regel=None):
     """AP6.06 als Transaktion (R07): Zielpfad pruefen, Name bilden, Kollision pruefen, XMP schreiben und pruefen,
     ablegen, Quelle entfernen, Pruefstatus schliessen, Lernen. Jeder Schritt ist im Journal, bevor er ausgefuehrt wird;
     bei Fehler oder Abbruch wird der Ausgangszustand wiederhergestellt. Keine KI-Analyse."""
@@ -222,7 +232,11 @@ def finalize_review(root, item, values, config, settings, kind='pruefung_abgesch
                        data.get('part_sha256', ''), row, False,
                        {'reviewSourceSHA256': base.sha256(item['pdf']), 'fileNameSubject': pv['stem'].split('_', 2)[2],
                         'fileNameProvider': pv['stem'].split('_', 2)[1],
-                        'manualCorrection': tx.id, 'sourcePartId': data.get('part_id', '')})
+                        'manualCorrection': tx.id, 'sourcePartId': data.get('part_id', ''),
+                        # K17: in der Pruefung wurden alle fachlichen Felder bestaetigt
+                        'manualFields': 'absender,betreff,datum,dokumentart,kategorie'})
+            if item.get('sidecar') is None and Path(item['pdf']).resolve().is_relative_to((root / '01_Fertig').resolve()):
+                arc.preserve_origin(item['pdf'], tmp)   # K15 (A07): Fremdes und Herkunft des Archivdokuments erhalten
             same = Path(item['pdf']).parent.resolve() == Path(folder).resolve() and Path(item['pdf']).stem == pv['stem']
             if same:
                 # Archivdokument behaelt Ort und Namen (z.B. erneute Analyse ohne Namensaenderung): ersetzen statt _002
@@ -243,10 +257,19 @@ def finalize_review(root, item, values, config, settings, kind='pruefung_abgesch
                 tx.json_file(target, lambda: base.atomic_json(target, closed))
                 tx.json_remove_file(item['sidecar'])
                 _fault('pruefdatei')
-            _memory_patch(tx, root, a['absender'], a['dokumentart'], values['route'],
-                          pv['entity'] if route_entity == 'text' else None, 'manuell')
+            if learn:
+                # K15 (Nachtrag 1): Zustand 2 - manuell bestaetigtes Einzeldokument je Dokument-ID; die fruehere
+                # Beobachtung desselben Dokuments wird ersetzt bzw. unter altem Aussteller/alter Art zurueckgenommen
+                doc = data.get('part_id') or ''
+                old = item.get('werte') or {}
+                if doc and (learning.key(old.get('absender', ''), old.get('dokumentart', '')) != learning.key(a['absender'], a['dokumentart'])):
+                    learning.withdraw(root, doc, old.get('absender', ''), old.get('dokumentart', ''), tx)
+                learning.observe(root, doc, a['absender'], a['dokumentart'], values['route'],
+                                 pv['entity'] if route_entity == 'text' else None, 'manuell', tx=tx, correction=tx.id)
+            if regel:   # Zustand 3: nur ausdruecklich freigegeben
+                learning.create_rule(tx, root, regel, a['absender'], a['dokumentart'], values['route'], None, tx.id)
             _fault('lernregister')
-            if learn_alias:
+            if learn_alias and learn:
                 tx.json_set(cfg_path, ['shared_auto_aliases', values['fahrzeug_dokument']], archive.segment(values['entity']))
                 archive.load(cfg_path)  # Gueltigkeit pruefen; Fehler -> Rueckstellung
                 _fault('fahrzeugalias')
@@ -280,9 +303,66 @@ def doc_key(xmp):
     return (xmp.get('processingId', '') + ':' + part[:16]) if part else ''
 
 
-def supplement_list(root):
+# ---------------------------------------------------------------- Datumsstand (K22-08, F15): eine Logik fuer alle Stellen
+UNKNOWN_DECISION = 'bewusst_unbekannt'
+
+
+def former_names(root):
+    """{heutiger Pfad: fruehere Dateinamen} aus dem Korrekturjournal (Umbenennungen und Verschiebungen)."""
+    out = {}
+    for e in base.CorrectionJournal(root).entries():
+        if e.get('status') != 'abgeschlossen':
+            continue
+        ops = e.get('schritte') or []
+        removed = [o['pfad'] for o in ops if o['art'] == 'entfernen' and o.get('erledigt')]
+        placed = [o['pfad'] for o in ops if o['art'] == 'ablage' and o.get('erledigt') and o.get('pfad')]
+        for old, new in zip(removed, placed):   # je Dokument erst ablegen, dann entfernen
+            key = os.path.normcase(os.path.abspath(new))
+            out[key] = [Path(old).name, *out.get(os.path.normcase(os.path.abspath(old)), [])]
+    return out
+
+
+def date_state(x, name, data, former=()):
+    """'bestaetigt' | 'bewusst_unbekannt' | 'offen'. Die Entscheidung steht im XMP (ueberlebt Umbenennen, ID-Ergaenzung,
+    Neuaufbau des Index); aeltere Entscheidungen nur im Register werden auch unter frueheren Schluesseln gefunden."""
+    value = x.get('documentdate', '')
+    if x.get('documentDateStatus') == 'DATE_VALID' and re.fullmatch(r'\d{4}-\d{2}-\d{2}', value) and not value.startswith('0000'):
+        return 'bestaetigt'
+    if x.get('documentDateDecision') == UNKNOWN_DECISION:
+        return UNKNOWN_DECISION
+    known = data.get('bewusst_unbekannt') or {}
+    if any(k and k in known for k in (doc_key(x), name, *former)):
+        return UNKNOWN_DECISION
+    return 'offen'
+
+
+def revoke_unknown(root, pdf):
+    """Entscheidung 'bewusst unbekannt' widerrufen (XMP und Register, ruecknehmbar)."""
+    _check(root)
+    root, pdf = Path(root), Path(pdf)
+    x = scan.read_xmp(pdf)
+    keys = [k for k in (doc_key(x), pdf.name, *former_names(root).get(os.path.normcase(os.path.abspath(pdf)), [])) if k]
+    tmp = root / '05_Temp' / ('datum-' + uuid.uuid4().hex + '.pdf')
+    try:
+        with base.CorrectionJournal(root).transaction('datum_entscheidung_widerrufen', pdf.name, quelle=str(pdf)) as tx:
+            data = _supplement(root)
+            for k in keys:
+                if k in data['bewusst_unbekannt']:
+                    _supplement_patch(tx, root, 'bewusst_unbekannt', k, base.MISSING)
+            if x.get('documentDateDecision'):
+                tx.keep_file(pdf)
+                tmp.parent.mkdir(exist_ok=True)
+                write_xmp_fields(pdf, tmp, {'documentDateDecision': '', 'manualCorrection': tx.id})
+                tx.replace(tmp, pdf)
+            return tx.id
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def supplement_list(root, include_unknown=False):
     """Archivierte Dokumente mit offenem/unvollstaendigem Datum oder Abweichung Dateiname <-> XMP-Datum."""
     data = _supplement(root)
+    former = former_names(root)
     out = []
     for pdf in sorted((Path(root) / '01_Fertig').rglob('*.pdf')):
         try:
@@ -297,12 +377,14 @@ def supplement_list(root):
         expected_prefix = {'day': xmp_date, 'month': xmp_date + '-00', 'year': xmp_date + '-00-00', 'unknown': '0000-00-00'}.get(precision, '')
         mismatch = bool(expected_prefix) and name_date != expected_prefix[:10]
         open_date = x.get('documentDateStatus') != 'DATE_VALID'
-        if (doc_key(x) or pdf.name) in data['bewusst_unbekannt'] and not mismatch:
+        unknown = date_state(x, pdf.name, data, former.get(os.path.normcase(os.path.abspath(pdf)), [])) == UNKNOWN_DECISION
+        if unknown and not mismatch and not include_unknown:
             continue
         if open_date or mismatch:
             entry = data['eintraege'].get(doc_key(x), {})  # K5-01: Grundcode und Kandidaten als Beleg
             out.append({'pdf': pdf, 'datum_dateiname': name_date, 'datum_xmp': xmp_date, 'genauigkeit': precision,
-                        'grund': 'ABWEICHUNG_DATEINAME_XMP' if mismatch else (entry.get('grund') or 'DATUM_OFFEN'),
+                        'grund': 'ABWEICHUNG_DATEINAME_XMP' if mismatch else ('BEWUSST_UNBEKANNT' if unknown else
+                                                                             (entry.get('grund') or 'DATUM_OFFEN')),
                         'kandidaten': entry.get('kandidaten') or []})
     return out
 
@@ -313,10 +395,24 @@ def set_date(root, pdf, datum, settings, unknown_confirmed=False):
     pdf = Path(pdf)
     journal = base.CorrectionJournal(root)
     if unknown_confirmed:
-        with journal.transaction('datum_bewusst_unbekannt', pdf.name, quelle=str(pdf)) as tx:
-            key = doc_key(scan.read_xmp(pdf)) or pdf.name
-            _supplement_patch(tx, root, 'bewusst_unbekannt', key, dt.datetime.now().astimezone().isoformat(timespec='seconds'))
-            return pdf, tx.id
+        tmp = Path(root) / '05_Temp' / ('datum-' + uuid.uuid4().hex + '.pdf')
+        try:
+            with journal.transaction('datum_bewusst_unbekannt', pdf.name, quelle=str(pdf)) as tx:
+                x0 = scan.read_xmp(pdf)
+                key = doc_key(x0) or pdf.name
+                stamp = dt.datetime.now().astimezone().isoformat(timespec='seconds')
+                _supplement_patch(tx, root, 'bewusst_unbekannt', key, stamp)
+                # K22-08: Entscheidung zusaetzlich im Dokument; nicht beschreibbare (z.B. signierte) PDFs bleiben unveraendert
+                if x0 and not arc.write_check(pdf):
+                    tx.keep_file(pdf)
+                    tmp.parent.mkdir(exist_ok=True)
+                    write_xmp_fields(pdf, tmp, {'documentDateDecision': UNKNOWN_DECISION, 'manualCorrection': tx.id,
+                                                'manualFields': arc.merge_manual(x0.get('manualFields', ''),
+                                                                                 arc.manual_uncertain_base(x0), ('datum',))})
+                    tx.replace(tmp, pdf)
+                return pdf, tx.id
+        finally:
+            tmp.unlink(missing_ok=True)
     precision = date_precision(datum)
     value = v46.date_value({'datum': datum, 'precision': precision})
     new_stem = datum + pdf.stem[10:] if re.match(r'^\d{4}-\d{2}-\d{2}_', pdf.name) else pdf.stem
@@ -324,9 +420,18 @@ def set_date(root, pdf, datum, settings, unknown_confirmed=False):
     try:
         with journal.transaction('datum', f'{pdf.name}: {datum}', quelle=str(pdf)) as tx:
             tx.keep_file(pdf)
+            x0 = scan.read_xmp(pdf)
+            data = _supplement(root)
+            for k in (doc_key(x0), pdf.name, *former_names(root).get(os.path.normcase(os.path.abspath(pdf)), [])):
+                if k and k in data['bewusst_unbekannt']:
+                    _supplement_patch(tx, root, 'bewusst_unbekannt', k, base.MISSING)
             write_xmp_fields(pdf, tmp, {'documentdate': value, 'documentDatePrecision': precision,
+                                        **({'documentDateDecision': ''} if x0.get('documentDateDecision') else {}),
                                         'documentDateStatus': 'DATE_VALID' if precision == 'day' else 'DATE_PENDING',
-                                        'documentDateSource': 'manuell', 'documentDateRole': 'issue', 'manualCorrection': tx.id})
+                                        'documentDateSource': 'manuell', 'documentDateRole': 'issue', 'manualCorrection': tx.id,
+                                        # K17: manuell bestaetigte Felder eindeutig vermerken
+                                        'manualFields': arc.merge_manual(x0.get('manualFields', ''), arc.manual_uncertain_base(x0),
+                                                                         ('datum',))})
             if new_stem != pdf.stem:
                 dest = tx.publish(lambda f, st: publish(tmp, f, st), pdf.parent, new_stem)
                 _fault('ablage')
@@ -386,25 +491,74 @@ def rename_proposals(root, pdfs, settings):
                 fulls = [k for k, v in aliases.items() if v == x['entity'] and naming.fold(' '.join(naming.words(k))) in subj]
                 vehicle = (max(fulls, key=len) if fulls else x['entity'], x['entity'])
             stem, info = naming.stem_for(a, pdf.parent, settings, root, vehicle=vehicle)
-            out.append({'pdf': pdf, 'alt': pdf.name, 'neu': stem + '.pdf', 'aenderung': stem != pdf.stem,
-                        'kollision': stem != pdf.stem and (pdf.parent / (stem + '.pdf')).exists()})
+            coll = stem != pdf.stem and (pdf.parent / (stem + '.pdf')).exists()
+            out.append({'pdf': pdf, 'alt': pdf.name, 'neu': stem + '.pdf', 'aenderung': stem != pdf.stem, 'kollision': coll,
+                        'kollision_name': naming.free_name(pdf.parent, stem, own=pdf) if coll else '',
+                        'ausnahmen': naming.exceptions(info), 'laenge': info.get('dateiname_laenge', len(stem) + 4)})
         except (KeyError, ValueError, RuntimeError) as exc:
             out.append({'pdf': pdf, 'alt': pdf.name, 'neu': '', 'aenderung': False, 'kollision': False, 'fehler': type(exc).__name__})
     return out
 
 
+def apply_renames(root, choices):
+    """K22 (W21): mehrere Umbenennungen als EINE Gruppe (vorab gesichert, gemeinsam ruecknehmbar). choices: (pdf, neuer
+    Stamm). Archivdateien ueber die gemeinsame Aenderungslogik; Pruefdateien einzeln wie bisher.
+    Rueckgabe (Anzahl, Korrektur-IDs)."""
+    _check(root)
+    root = Path(root)
+    fertig = (root / '01_Fertig').resolve()
+    archive_items, singles, ziele = [], [], set()
+    settings = base.load_settings(root)
+    config = cats.load_config(root, settings)
+    for pdf, stem in choices:
+        pdf = Path(pdf)
+        if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}_[A-Za-z0-9\-]+_[A-Za-z0-9\-]+', stem):
+            raise ActionError('Ungueltiger Dateiname')
+        ziel = os.path.normcase(str(pdf.parent / (stem + '.pdf')))
+        if ziel in ziele or (pdf.parent / (stem + '.pdf')).exists():
+            raise ActionError('Dateiname bereits vorhanden')
+        ziele.add(ziel)
+        if not pdf.resolve().is_relative_to(fertig):
+            singles.append((pdf, stem))
+            continue
+        items = arc.plan(root, [arc.rel_of(root, pdf)], {'dateiname': stem}, config, settings)
+        if items[0]['ausgeschlossen']:
+            raise ActionError('Umbenennen nicht moeglich: ' + items[0]['ausgeschlossen'])
+        archive_items += items
+    done, ids = 0, []
+    if archive_items:
+        res, corr = arc.apply(root, archive_items, 'dateiname', f'{len(archive_items)} Datei(en) umbenannt')
+        done, ids = len(res), [corr]
+    for pdf, stem in singles:
+        _dest, corr = apply_rename(root, pdf, stem)
+        done, ids = done + 1, ids + [corr]
+    return done, ids
+
+
 def apply_rename(root, pdf, new_stem):
+    """K15 (A07): Umbenennen ueber die gemeinsame Aenderungslogik - fileNameProvider, fileNameSubject und Korrektur-ID
+    werden nachgefuehrt. Pruefdokumente (ausserhalb 01_Fertig) wie bisher."""
     _check(root)
     pdf = Path(pdf)
     if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}_[A-Za-z0-9\-]+_[A-Za-z0-9\-]+', new_stem):
         raise ActionError('Ungueltiger Dateiname')
     if (pdf.parent / (new_stem + '.pdf')).exists():
         raise ActionError('Dateiname bereits vorhanden')
+    if pdf.resolve().is_relative_to((Path(root) / '01_Fertig').resolve()):
+        settings = base.load_settings(root)
+        items = arc.plan(root, [arc.rel_of(root, pdf)], {'dateiname': new_stem}, cats.load_config(root, settings), settings)
+        if items[0]['ausgeschlossen']:
+            raise ActionError('Umbenennen nicht moeglich: ' + items[0]['ausgeschlossen'])
+        res, corr = arc.apply(root, items, 'dateiname', f'{pdf.name} -> {new_stem}.pdf')
+        return Path(res[0]['pfad']), corr
     tmp = pdf.with_name('.name-' + uuid.uuid4().hex + '.pdf')
     try:
         with base.CorrectionJournal(root).transaction('dateiname', f'{pdf.name} -> {new_stem}.pdf', quelle=str(pdf)) as tx:
             tx.keep_file(pdf)
-            write_xmp_fields(pdf, tmp, {'fileNameSubject': new_stem.split('_', 2)[2], 'manualCorrection': tx.id})
+            parts = new_stem.split('_', 2)
+            x0 = scan.read_xmp(pdf)
+            write_xmp_fields(pdf, tmp, {'fileNameSubject': parts[2], 'fileNameProvider': parts[1], 'manualCorrection': tx.id,
+                                        'manualFields': arc.merge_manual(x0.get('manualFields', ''), arc.manual_uncertain_base(x0), ())})
             dest = tx.publish(lambda f, st: publish(tmp, f, st), pdf.parent, new_stem)
             _fault('ablage')
             tx.remove(pdf)
@@ -479,33 +633,89 @@ def register_action(root, action, *args, override=False):
         return tx.id
 
 
-def merge_folders(root, source, target, apply=False):
-    """Vorschau oder Ausfuehrung (Transaktion): alle PDFs aus `source` nach `target`. Kollisionen erhalten eine Nummer;
-    identische Dateien werden nicht doppelt abgelegt. Leerer Quellordner wird entfernt."""
+class VorschauVeraltet(ActionError):
+    """K18 (P0-01): Der Bestand entspricht nicht mehr der bestaetigten Vorschau; nichts wurde geaendert."""
+
+
+class MergeVorschau(list):
+    """Anzeigezeilen der Vorschau; .auftrag (arc.MergePlan) ist genau das, was nach der Bestaetigung ausgefuehrt wird."""
+
+
+def merge_preview(root, source, target, verschiedene_aussteller=False):
+    """K15 (A07) / K18: Vorschau ueber die gemeinsame Aenderungslogik. Jede PDF erhaelt die XMP-Werte des Zielordners
+    (Kategorie, Unterkategorie, Unterordner, Pfad, Route). Im Ziel identische Dateien werden nicht doppelt abgelegt.
+    Verschiedene Aussteller werden ausgewiesen und nur mit ausdruecklicher Bestaetigung zusammengefuehrt. Der Zielordner
+    muss eindeutig einer Kategorie entsprechen."""
     source, target = Path(source), Path(target)
-    base_dir = Path(root) / '01_Fertig'
+    base_dir = (Path(root) / '01_Fertig').resolve()
     for p in (source, target):
-        if not p.resolve().is_relative_to(base_dir.resolve()) or not p.is_dir():
+        if not p.resolve().is_relative_to(base_dir) or not p.is_dir():
             raise ActionError('Ordner muessen im Archiv liegen')
     if source.resolve() == target.resolve():
         raise ActionError('Quelle und Ziel sind gleich')
-    if [p for p in source.iterdir() if p.suffix.lower() != '.pdf']:
-        raise ActionError('Quellordner enthaelt weitere Dateien oder Unterordner; bitte zuerst pruefen')
-    existing = {base.sha256(p): p for p in target.glob('*.pdf')}
-    plan = [{'datei': pdf, 'identisch_vorhanden': base.sha256(pdf) in existing,
-             'kollision': (target / pdf.name).exists() and base.sha256(pdf) not in existing} for pdf in sorted(source.glob('*.pdf'))]
-    if not apply:
-        return plan
+    settings = base.load_settings(root)
+    cfg = cats.load_config(root, settings)
+    src_rel, dst_rel = source.resolve().relative_to(base_dir).as_posix(), target.resolve().relative_to(base_dir).as_posix()
+    try:
+        items = arc.merge_plan(root, src_rel, dst_rel, cfg, settings, _registry(root), allow_other_sender=verschiedene_aussteller)
+    except arc.ArchiveOpError as exc:
+        raise ActionError(str(exc)) from exc
+    view = MergeVorschau({'datei': Path(it['pdf']), 'identisch_vorhanden': it.get('ausgeschlossen') == 'duplikat_im_ziel',
+                          'kollision': 'kollision' in it['konflikte'], 'aussteller_abweichend': 'anderer_aussteller' in it['konflikte'],
+                          'ausgeschlossen': it['ausgeschlossen'], 'ziel': it.get('ziel_name_vorschau', ''),
+                          'xmp_ziel': sorted(it.get('duplikat_xmp') or {}), 'element': it} for it in items)
+    view.auftrag, view.verschiedene_aussteller = items, verschiedene_aussteller
+    return view
+
+
+def merge_blocked(vorschau):
+    return [p for p in vorschau if p['ausgeschlossen'] and p['ausgeschlossen'] != 'duplikat_im_ziel']
+
+
+def merge_execute(root, vorschau):
+    """K18 (P0-01): Genau die bestaetigte Vorschau ausfuehren. Es wird nicht neu geplant; bei jeder Abweichung des
+    Quell- oder Zielbestands Abbruch (VorschauVeraltet) ohne Aenderung. Rueckgabe: Bericht."""
     _check(root)
-    with base.CorrectionJournal(root).transaction('ordner_zusammenfuehren', f'{source.name} -> {target.name}') as tx:
-        for step in plan:
-            tx.keep_file(step['datei'])
-            if not step['identisch_vorhanden']:
-                tx.publish(lambda f, st, s=step['datei']: publish(s, f, st), target, step['datei'].stem)
-            _fault('ablage')
-            tx.remove(step['datei'])
-        source.rmdir()
-    return plan
+    blocked = merge_blocked(vorschau)
+    if blocked:
+        raise ActionError('Nicht zusammenfuehrbar: ' + ', '.join(f"{p['datei'].name} ({p['ausgeschlossen']})" for p in blocked[:5]))
+    items = vorschau.auftrag
+    try:
+        results, corr = arc.merge_apply(root, items.source_rel, items.target_rel, items)
+    except arc.PlanOutdated as exc:
+        raise VorschauVeraltet(str(exc)) from exc
+    except arc.ArchiveOpError as exc:
+        raise ActionError(str(exc)) from exc
+    # Hinweis (nicht Teil des Vorgangs): weitere Dateien im Zielordner, deren XMP einen anderen Pfad nennt
+    other = 0
+    touched = {Path(r['rel']).name for r in results if r['rel']} | {Path(r['duplikat_ziel']).name for r in results if r.get('duplikat')}
+    for p in (Path(root) / '01_Fertig' / items.target_rel).glob('*.pdf'):
+        if p.name not in touched:
+            try:
+                other += scan.read_xmp(p).get('archivePath', items.target_rel) not in ('', items.target_rel)
+            except Exception:
+                pass
+    return {'korrektur': corr, 'verschoben': sum(1 for r in results if not r.get('duplikat')),
+            'duplikate': sum(1 for r in results if r.get('duplikat')),
+            'xmp_korrigiert': len({r['duplikat_ziel'] for r in results if r.get('duplikat') and r['duplikat_xmp']}),
+            'weitere_abweichend': other}
+
+
+def merge_folders(root, source, target, apply=False, verschiedene_aussteller=False, vorschau=None):
+    """Vorschau (apply=False) oder Ausfuehrung. Mit vorschau wird genau diese ausgefuehrt; ohne vorschau (Aufruf aus
+    einem Skript, ohne Rueckfrage) wird sie im selben Aufruf erstellt. Die Oberflaeche uebergibt immer die bestaetigte."""
+    if vorschau is None:
+        vorschau = merge_preview(root, source, target, verschiedene_aussteller)
+    if apply:
+        merge_execute(root, vorschau)
+    return vorschau
+
+
+def _registry(root):
+    try:
+        return names.Registry.load(Path(root) / 'Programm' / base.NAMES_FILE)
+    except Exception:
+        return None
 
 
 # ---------------------------------------------------------------- Split (AP6.10)
@@ -597,28 +807,35 @@ def request_reanalysis(root, pdf):
         return rid
 
 
+def _request_path(root, rid):
+    return Path(root) / 'Programm' / REQ_DIR / f"{base.kennung_pruefen(rid, 'Auftragskennung')}.json"   # K21
+
+
 def _save_request(root, record):
-    base.atomic_json(Path(root) / 'Programm' / REQ_DIR / f"{record['id']}.json", record)
+    base.atomic_json(_request_path(root, record['id']), record)
 
 
 def reject_reanalysis(root, rid):
     _check(root)
     with base.write_lock(root, base.LOCK_TIMEOUT_UI):  # R13.1: Auftragsstatus nur unter der Schreibsperre aendern
-        rec = base.read_json(Path(root) / 'Programm' / REQ_DIR / f'{rid}.json')
+        rec = base.read_json(_request_path(root, rid))
         if not rec or rec.get('status') not in ('angefordert', 'ergebnis_bereit'):
             raise ActionError('Auftrag ist bereits abgeschlossen')
         rec.update(status='verworfen', beendet=dt.datetime.now().astimezone().isoformat(timespec='seconds'))
         _save_request(root, rec)
 
 
-def apply_reanalysis(root, rid, config, settings, values=None):
-    """Neues Ergebnis erst nach ausdruecklicher Bestaetigung uebernehmen (Transaktion, Lernen erst jetzt)."""
+def apply_reanalysis(root, rid, config, settings, values=None, learn=None, regel=None):
+    """Neues Ergebnis erst nach ausdruecklicher Bestaetigung uebernehmen (Transaktion). K15 (A06): Lernen fuer
+    Bestandsdokumente optional, Standard 'Nur Auswahl aendern'; Pruefdokumente lernen wie bisher."""
     _check(root)
     with base.write_lock(root, base.LOCK_TIMEOUT_UI):  # R13.1: Auftragsstatus nur unter der Schreibsperre aendern
-        rec = base.read_json(Path(root) / 'Programm' / REQ_DIR / f'{rid}.json')
+        rec = base.read_json(_request_path(root, rid))
         if not rec or rec.get('status') != 'ergebnis_bereit':
             raise ActionError('Kein uebernehmbares Ergebnis')
         pdf = Path(rec['quelle'])
+        if not base.gehoert_zu(root, pdf):   # K19: Auftrag aus einem kopierten Bestand - dort liegende Dateien nie anfassen
+            raise ActionError('Der Auftrag stammt aus einer anderen Installation; in diesem Bestand neu anfordern')
         if not pdf.exists() or base.sha256(pdf) != rec['quelle_sha']:
             raise ActionError('Das Dokument wurde seit dem Auftrag veraendert oder verschoben; neu anfordern')
         new = rec['neu']
@@ -630,7 +847,9 @@ def apply_reanalysis(root, rid, config, settings, values=None):
                 raise ActionError('Pruefdokument nicht gefunden')
         else:
             item = xmp_item(pdf)
-        dest, corr = finalize_review(root, item, values, config, settings, kind='erneute_analyse_uebernommen')
+        if learn is None:
+            learn = rec['bereich'] == 'pruefung'
+        dest, corr = finalize_review(root, item, values, config, settings, kind='erneute_analyse_uebernommen', learn=learn, regel=regel)
         rec.update(status='uebernommen', ziel=str(dest), korrektur=corr, beendet=dt.datetime.now().astimezone().isoformat(timespec='seconds'))
         _save_request(root, rec)
         return dest, corr

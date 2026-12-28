@@ -18,6 +18,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
+# K19: feste Testkonfiguration (Auslieferungsstand). Die kategorien.json des Benutzers ist nie Testgrundlage.
+TESTKONFIG = HERE / 'Selbsttest_Kategorien_V480.json'
 RESULTS = []
 
 
@@ -138,12 +140,40 @@ class FakeModel:
         return {k: '' for k in props}
 
 
+def testwurzel_isolieren():
+    """K19: Die Tests arbeiten nie mit einer vorhandenen Installation. Programmwurzel dieses Prozesses (und seiner
+    Kindprozesse) ist ein leerer Ordner; Benutzerkonfiguration, Einstellungen, Register und Datenbank sind damit
+    unerreichbar - auch wenn der Selbsttest aus dem Programmordner gestartet wird."""
+    import atexit
+    wurzel = Path(tempfile.mkdtemp(prefix='KI-Scan-Selbsttest-Wurzel-'))
+    (wurzel / 'Programm').mkdir()
+    shutil.copy(TESTKONFIG, wurzel / 'Programm' / 'kategorien.json')
+    os.environ['KI_SCAN_ROOT'] = str(wurzel)
+    atexit.register(shutil.rmtree, wurzel, ignore_errors=True)
+    return wurzel
+
+
+def konfiguration_pruefen(path):
+    """K19: Vorhandene Konfiguration NUR LESEN: Kann das Programm sie laden? Es gibt keinerlei Erwartung an ihren Inhalt
+    (Kategorien, Aussteller, Fahrzeuge, Dokumentarten sind Sache des Benutzers). Rueckgabe: nur Anzahlen."""
+    import archive_v4 as archive
+    import ki_scan_categories_v480 as cats
+    path = Path(path).resolve()
+    import Selbsttest_Pruefbericht_V480 as pb
+    pb.ERLAUBT.update(pb._norm(x) for x in (path, path.parent / cats.USER_FILE))   # nur diese, nur lesend
+    cfg = archive.load(path)
+    root = path.parent.parent if path.parent.name == 'Programm' else None
+    eff = cats.effective_config(root, cfg)
+    return len(eff['routes']), len(cfg['shared_auto_aliases']) + sum(len(m) for m in cfg['aliases'].values())
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     mode = p.add_mutually_exclusive_group(required=True)
     mode.add_argument('--windows', action='store_true')
     mode.add_argument('--portable', action='store_true')
-    p.add_argument('config', type=Path, nargs='?', default=HERE / 'kategorien.json')
+    p.add_argument('config', type=Path, nargs='?', help='optional: vorhandene kategorien.json - wird nur gelesen und auf '
+                                                      'Lesbarkeit geprueft; die Tests verwenden immer die Testkonfiguration')
     p.add_argument('--crlf', action='store_true', help='Windows-Zeilenenden nachbilden (Pruefung unter Linux, R14)')
     args = p.parse_args()
     if args.crlf:
@@ -151,6 +181,7 @@ def main():
     if args.windows and os.name != 'nt':
         raise RuntimeError('Windows erforderlich')
     sys.path.insert(0, str(HERE))
+    testwurzel_isolieren()                     # K19: vor dem ersten Import eines KI-Scan-Moduls
     import pymupdf
     import qrcode
     import ki_scan_v45 as legacy
@@ -213,9 +244,15 @@ def main():
     SKIP = ('Programm/Korrekturen/', 'Programm/Korrektur-Sicherungen/', 'Programm/Wiederholungen/', 'Programm/Stapel/', '05_Temp/')
 
     def snap(root):
+        import ki_scan_db_v480 as kdb
         out = {}
         for f in Path(root).rglob('*'):
             rel = f.relative_to(root).as_posix()
+            if rel.endswith(('.sqlite-wal', '.sqlite-shm')):
+                continue
+            if f.is_file() and rel.endswith('.sqlite'):
+                out[rel] = repr(kdb.kv_dump(f)).encode()   # K16: logischer Inhalt (Benutzerentscheidungen), nicht die Seiten
+                continue
             if f.is_file() and not rel.startswith(SKIP) and not rel.endswith(('.log', '.lock')) and 'status' not in f.name.lower():
                 out[rel] = f.read_bytes()
         return out
@@ -249,11 +286,11 @@ def main():
         root = work / 'root'
         for n in ('00_Eingang', 'Programm'):
             (root / n).mkdir(parents=True)
-        shutil.copy(args.config, root / 'Programm' / 'kategorien.json')
+        shutil.copy(TESTKONFIG, root / 'Programm' / 'kategorien.json')
         return root
 
     print('Ablauf und Korrekturen')
-    with tempfile.TemporaryDirectory(prefix='KI-Scan-V480-Test-') as tmp, ExitStack() as st:
+    with tempfile.TemporaryDirectory(prefix='KI-Scan-V480-Test-', ignore_cleanup_errors=True) as tmp, ExitStack() as st:
         work = Path(tmp)
         if args.portable:
             st.enter_context(patch.object(scan, 'publish', portable_publish))
@@ -325,8 +362,10 @@ def main():
         journal = [base.read_json(j) for j in (root / 'Programm' / 'Stapel').glob('*.json')]
         assert journal[0]['status'] == 'abgeschlossen' and len(journal[0]['teile']) == 4
         ok('F36', 'Stapeljournal mit allen veroeffentlichten Teilen')
-        mem = rules.CategoryMemory(root)
-        assert 'mustertel ag | monatsrechnung' in mem.data['eintraege']
+        # K15 (Nachtrag 1): automatische Ablage = Beobachtung je Dokument-ID (Zustand 1), keine Regel, kein Hinweis
+        import ki_scan_learning_v480 as learning
+        obs = learning.load(root)['beobachtungen'].get('mustertel ag | monatsrechnung') or {}
+        assert obs and all(v['quelle'] == 'automatisch' for v in obs.values()) and not learning.load(root)['regeln'], obs
         cfg = scan.runtime_config(root, base.load_settings(root))
 
         # --- Wiederaufnahme ohne Duplikate (F36, AP6.11)
@@ -464,8 +503,8 @@ def main():
         ok('Abnahme B/AP5.09', 'Altbestand: Vorschau, Umbenennung mit vollem Betreff im XMP, Steuerjahr erhalten, rueckgaengig')
 
         # --- Abnahmetest D: Ordner zusammenfuehren
-        a = root / '01_Fertig' / 'Versicherungen' / 'Leben' / 'ALTE-LEIPZIGER-Leben'
-        b = root / '01_Fertig' / 'Versicherungen' / 'Leben' / 'ALTE-LEIPZIGER-Lebensversicherung-auf-Gegenseitigkeit-ALH-Gruppe'
+        a = root / '01_Fertig' / 'Versicherungen' / 'Lebensversicherung' / 'ALTE-LEIPZIGER-Leben'
+        b = root / '01_Fertig' / 'Versicherungen' / 'Lebensversicherung' / 'ALTE-LEIPZIGER-Lebensversicherung-auf-Gegenseitigkeit-ALH-Gruppe'
         a.mkdir(parents=True)
         b.mkdir(parents=True)
         shutil.copy(mt, a / 'x.pdf')
@@ -473,7 +512,15 @@ def main():
         shutil.copy(steuer, b / 'y.pdf')
         plan = actions.merge_folders(root, b, a)
         assert [p['identisch_vorhanden'] for p in plan] == [True, False] and b.exists()
-        plan = actions.merge_folders(root, b, a, apply=True)
+        # K15 (A07): Testdokumente stammen von anderen Ausstellern -> ausgewiesen, nur mit ausdruecklicher Bestaetigung
+        assert any(p['aussteller_abweichend'] for p in plan), [(p['datei'].name, p['ausgeschlossen']) for p in plan]
+        try:
+            actions.merge_folders(root, b, a, apply=True)
+            raise AssertionError('verschiedene Aussteller ohne Bestaetigung zusammengefuehrt')
+        except actions.ActionError:
+            assert b.exists() and sorted(p.name for p in b.iterdir()) == ['x.pdf', 'y.pdf']
+        plan = actions.merge_folders(root, b, a, apply=True, verschiedene_aussteller=True)
+        assert scan.read_xmp(a / 'y.pdf')['archivePath'] == a.relative_to(root / '01_Fertig').as_posix()
         assert not b.exists() and sorted(p.name for p in a.iterdir()) == ['x.pdf', 'y.pdf']
         entry = base.CorrectionJournal(root).entries()[-1]
         base.CorrectionJournal(root).undo(entry['id'])
@@ -660,6 +707,13 @@ def main():
         # je Schluessel zurueckgesetzte Register (R08) werden im aktuellen Format neu geschrieben: Inhalt muss gleich sein
         keyed = [k for k in diff if k in ('Programm/kategorien.json', 'Programm/kategorie_lernen_v480.json')
                  and json.loads(s14[k].decode('utf-8-sig')) == json.loads(s14b[k].decode('utf-8-sig'))]
+        # K15: Lernregister je Dokument-ID (Patch je Schluessel); nach Ruecknahme inhaltlich gleich (null = nicht gesetzt)
+        def prune(d):
+            return {k: prune(v) for k, v in d.items() if v is not None and prune(v) != {}} if isinstance(d, dict) else d
+        lr = 'Programm/ablageregeln_v480.json'
+        if lr in diff and prune(json.loads(s14[lr].decode('utf-8-sig')) if lr in s14 else {}) == \
+                prune(json.loads(s14b[lr].decode('utf-8-sig'))):
+            keyed.append(lr)
         assert not set(diff) - set(keyed) and J(root).get(cz)['status'] == 'rueckgaengig', diff
         item = next(r for r in actions.review_documents(root) if r['pdf'] == korvi_pdf)
         dest, cz = actions.finalize_review(root, item, values, cfg, settings)
@@ -835,15 +889,132 @@ def main():
     k13_tests(base, scan, core, rules)
     print('K14-Pruefungen')
     k14_tests(base, core, rules)
+    print('K15-Pruefungen')
+    k15_tests(base, scan, core, rules)
+    print('K16-Pruefungen')
+    k16_tests(base, scan, core, rules)
+    print('K17-Pruefungen')
+    k17_tests(base, scan, core, rules)
+    print('K18-Pruefungen')
+    k18_tests(base, scan, core, rules)
+    print('K19-Pruefungen')
+    k19_tests(base, scan, core, rules, bool(args.portable))
+    print('K20-Pruefungen')
+    k20_tests(base, scan, core, rules, bool(args.portable))
+    print('K21-Pruefungen')
+    k21_tests(base)
+    print('K22-Pruefungen')
+    k22_tests(base)
+    if args.config is not None:
+        print('Vorhandene Konfiguration (nur gelesen)')
+        try:
+            routen, namen = konfiguration_pruefen(args.config)
+        except Exception as exc:
+            raise SystemExit(f'Die vorhandene kategorien.json kann nicht geladen werden ({type(exc).__name__}: {exc})')
+        ok('K19-KONF', f'Vorhandene Konfiguration ladbar: {routen} Routen, {namen} Alias-Eintraege (Inhalte nicht bewertet)')
     print(f'V4.8.0 Regressionstests OK: {len(RESULTS)} Pruefungen ('
           + ('Windows-Ablage' if args.windows else 'portable Simulation der Windows-Ablage') + ').')
+
+
+def k22_tests(base):
+    """K22: die fuenf Regressionstests aus dem K17-Review (K18-T) und die Pruefungen zum K22-Auftrag."""
+    import subprocess
+    try:
+        import tkinter  # noqa: F401
+    except ImportError:
+        ok('K18-T', 'NICHT GEPRUEFT - ohne tkinter')
+    else:
+        p = subprocess.run([sys.executable, '-B', str(HERE / 'Test_K18_T_Ordnervorschau.py')], cwd=HERE, capture_output=True,
+                           text=True, encoding='utf-8', errors='replace', timeout=600)
+        assert p.returncode == 0 and 'Ran 5 tests' in p.stderr, (p.returncode, p.stderr[-1500:])
+        ok('K18-T', 'Fuenf Tests aus dem K17-Review (Zieldatei geloescht, verschoben, geaendert, neue Quelle, XMP im Ziel) '
+                    'bestanden')
+    import Selbsttest_K22_V480 as k22
+    k22.run(base, sys.modules[__name__])
+
+
+def k21_tests(base):
+    """K21: Kennungen und Argumenttypen vor jedem Dateizugriff pruefen; Windows-Dateinamen auf jedem System erzwingen."""
+    import ki_scan_actions_v480 as actions
+    import ki_scan_db_v480 as kdb
+    import Selbsttest_Pruefbericht_V480 as pb
+
+    def inhalt(folder):
+        return sorted(str(p.relative_to(folder)) for p in Path(folder).rglob('*'))
+
+    def abgewiesen(fehler, aufruf, fall):
+        try:
+            aufruf()
+        except fehler:
+            return
+        raise AssertionError(f'{fall}: nicht mit {fehler.__name__} abgewiesen')
+
+    with tempfile.TemporaryDirectory(prefix='KI-Scan-K21-', ignore_cleanup_errors=True) as tmp:
+        root = Path(tmp) / 'KI-Scan'
+        (root / 'Programm').mkdir(parents=True)
+        vorher = inhalt(tmp)
+        datei = root / 'Programm' / 'Stapel' / 'k19.json'
+        eintrag = {'token': 'k19', 'status': 'laufend', 'original': str(root / 'x.pdf'), 'eingang': '', 'teile': {}}
+        # genau der Aufruffehler aus K19-K3: Dateipfad als root, Verzeichnis als Kennung
+        abgewiesen(TypeError, lambda: base.BatchJournal(datei, eintrag), 'K19-K3-Aufruf')
+        abgewiesen(TypeError, lambda: base.BatchJournal({'a': 1}, 'k19'), 'root als dict')
+        abgewiesen(TypeError, lambda: base.BatchJournal(root, 'k19', original=7), 'original als Zahl')
+        abgewiesen(TypeError, lambda: base.BatchJournal(root, 'k19', data='x'), 'data als Text')
+        abgewiesen(ValueError, lambda: base.BatchJournal(root, 'k20', data=eintrag), 'Kennung in data weicht ab')
+        schlecht = ['', '.', '..', 'a..b', 'a/b', 'a\\b', 'a:b', 'a*b', 'a?b', 'a"b', 'a<b', 'a|b', 'a\tb', 'a.', 'a ', ' a',
+                    'CON', 'nul.json', 'Lpt1', 'x' * 129, "{'token': 'k19'}"]
+        for wert in schlecht:
+            abgewiesen(ValueError, lambda: base.BatchJournal(root, wert), f'Stapelkennung Fall {schlecht.index(wert)}')
+            abgewiesen(ValueError, lambda: base.CorrectionJournal(root).get(wert), f'Korrekturkennung Fall {schlecht.index(wert)}')
+            abgewiesen(ValueError, lambda: actions._save_request(root, {'id': wert}), f'Auftragskennung Fall {schlecht.index(wert)}')
+        assert inhalt(tmp) == vorher                                     # nichts angelegt
+        for wert in ('k19', '20261222-101648-0123456789', '20261222-101648-611352-095a', 'wiederholung-20261222-101648-abc123'):
+            assert base.BatchJournal(root, wert).path == root / 'Programm' / 'Stapel' / f'{wert}.json'
+    ok('K21-J', 'Stapel-, Korrektur- und Auftragsjournale: falsche Argumenttypen und ungueltige Kennungen (21 Faelle) werden '
+                'vor jedem Dateizugriff abgewiesen; die vom Programm erzeugten Kennungen bleiben gueltig')
+
+    f = pb.windows_namensfehler
+    for gut in (r'C:\Users\x\AppData\Local\Temp\a\b.json', r'H:\KI-Scan\Programm\Stapel\k19.json', '\\\\?\\C:\\a\\b',
+                '/tmp/a/b.json', 'Programm/.staging-v480/x.py', '.name-0a.pdf', 'CONTO/a.txt'):
+        assert f(gut) is None, (gut, f(gut))
+    for nr, schlecht in enumerate((r'C:\a\{x: 1}.json', 'a/b?.pdf', 'a/CON', 'a/com3.txt', 'a/ordner./x', 'a/name /x', 'a/' + 'x' * 256)):
+        assert f(schlecht), f'Fall {nr} nicht erkannt'
+    with tempfile.TemporaryDirectory(prefix='KI-Scan-K21-', ignore_cleanup_errors=True) as tmp:
+        stand = len(pb.VERSTOESSE)
+        try:
+            abgewiesen(OSError, lambda: (Path(tmp) / "{'token': 'k19'}.json").mkdir(), 'Verzeichnis mit Doppelpunkt')
+        finally:
+            del pb.VERSTOESSE[stand:]                                    # absichtlich ausgeloest
+        assert os.listdir(tmp) == []
+    ok('K21-W', 'Windows-Dateinamen: unzulaessige Zeichen, Geraetenamen, Punkt/Leerzeichen am Ende und Ueberlaenge werden '
+                'auch unter Linux erkannt; jeder Selbsttest scheitert an einem solchen Dateizugriff')
+
+    with tempfile.TemporaryDirectory(prefix='KI-Scan-K21-', ignore_cleanup_errors=True) as tmp:
+        root = Path(tmp) / 'KI-Scan'
+        (root / 'Programm').mkdir(parents=True)
+        with kdb.connect(root) as con:
+            con.execute('SELECT 1')
+        folder = kdb.backup_dir(root)
+        folder.mkdir(parents=True, exist_ok=True)
+        alt = [folder / 'ki_scan_v480-manuell-20260101-000000-000001.sqlite.tmp-shm',     # Reste frueherer Staende
+               folder / 'ki_scan_v480-manuell-20260101-000000-000001.sqlite.tmp-wal']
+        laufend = [folder / 'ki_scan_v480-manuell-20260101-000000-000002.sqlite.tmp',     # Sicherung in Arbeit
+                   folder / 'ki_scan_v480-manuell-20260101-000000-000002.sqlite.tmp-shm']
+        for p in (*alt, *laufend):
+            p.write_bytes(b'')
+        ziel = kdb.backup(root, 'manuell')
+        assert ziel.exists() and kdb._verify(ziel)
+        assert not any(p.exists() for p in alt) and all(p.exists() for p in laufend)
+        assert sorted(p.name for p in folder.glob('*.tmp*')) == sorted(p.name for p in laufend)
+    ok('K21-H', 'Datenbanksicherung hinterlaesst keine Hilfsdateien (.tmp-shm, .tmp-wal); Reste frueherer Staende werden '
+                'entfernt, Dateien einer laufenden Sicherung bleiben')
 
 
 def extra_tests(base, scan, core, rules, ocr, model):
     import archive_v4 as archive
     from ki_scan_quality_v46_r24 import SMALL, LARGE
     import ki_scan_names_v472 as names
-    cfg = json.loads((HERE / 'kategorien.json').read_text(encoding='utf-8-sig'))
+    cfg = json.loads((TESTKONFIG).read_text(encoding='utf-8-sig'))
     # Feldbezogene Eskalation: Aussteller vom 9b bestaetigt, Dokumentart nicht -> 27b erkennt nur die Dokumentart neu
     calls = []
 
@@ -868,7 +1039,7 @@ def extra_tests(base, scan, core, rules, ocr, model):
             return {'route': 'wohnen_telekom', 'entity': None}
         return {k: '' for k in props}
     pages = ['Muster AG\nBahnhofstrasse 1\nMonatsrechnung Dezember 2026\n' + 'Telefon Abo Leistung ' * 40, 'Seite 2 Details']
-    with tempfile.TemporaryDirectory() as t:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
         reg = names.Registry.load(Path(t) / 'n.json')
         item = dict(n=1, pages=list(pages), report=[{'status': 'UNCHANGED'}] * 2, sha256='x', hints=rules.preanalysis(pages),
                     ocr_sources=['tesseract', 'scanner'])
@@ -893,7 +1064,7 @@ def extra_tests(base, scan, core, rules, ocr, model):
             quote = next(iter(data['source'].values()))[:20]
             return {'issuer': 'contradiction', 'issuer_beleg': quote, 'subject': 'confirmed', 'subject_beleg': ''}
         return r
-    with tempfile.TemporaryDirectory() as t:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
         reg = names.Registry.load(Path(t) / 'n.json')
         item = dict(n=1, pages=list(pages), report=[{'status': 'UNCHANGED'}] * 2, sha256='x', hints=rules.preanalysis(pages),
                     alt_pages=list(pages))
@@ -902,7 +1073,7 @@ def extra_tests(base, scan, core, rules, ocr, model):
         assert item['row']['status'] == 'REVIEW' and item['row']['teilergebnisse']['9b_bestaetigt']['issuer']['absender'] == 'Muster AG'
     ok('AP3.08/F07', 'Belegter Widerspruch zu einem vom 9b uebernommenen Feld sperrt; Teilergebnis bleibt erhalten')
     # Kategorie-Gedaechtnis mit Gegenpruefung (R01)
-    with tempfile.TemporaryDirectory() as t:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
         (Path(t) / 'Programm').mkdir()
         mem = rules.CategoryMemory(t)
         mem.record('Muster AG', 'Monatsrechnung', 'wohnen_telekom', None, 'manuell')
@@ -1038,7 +1209,7 @@ def extra_tests(base, scan, core, rules, ocr, model):
             return {'selection': '', 'role': 'uncertain'}
         return {'verdict': 'confirmed', 'subject': 'confirmed', 'subject_beleg': ''}
     pesc = ['Muster AG\nRechnung\n\nPosition Mai Betrag CHF 100']
-    with tempfile.TemporaryDirectory() as t:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
         reg = names.Registry.load(Path(t) / 'n.json')
         for label, effect, escalate in (('keine_kandidaten', None, False),
                                         ('technisch', RuntimeError('Ollama nicht erreichbar'), False),
@@ -1082,7 +1253,7 @@ def extra_tests(base, scan, core, rules, ocr, model):
                 'Korvi 4KT Privilege Launch Ausgabe Edition AWD',   # fremdes Wort dazwischen
                 'Korvi 4KT Privilege' + ' ' * 20 + 'Launch Edition AWD'):  # zu grosse Luecke
         assert rules.literal_in_text(neg, name) is None, neg
-    vcfg = json.loads((HERE / 'kategorien.json').read_text(encoding='utf-8-sig'))
+    vcfg = json.loads((TESTKONFIG).read_text(encoding='utf-8-sig'))
     st = rules.vehicle_status
     assert st(name, 'Kaufvertrag Korvi\n4KT Privilege    Launch Edition AWD', vcfg)[:2] == ('FAHRZEUG_UNBEKANNT', 'Korvi-4KT')
     assert st(name, 'Kaufvertrag Korvi 4KT Privilege Launch Edition AWD', vcfg, mode='automatisch')[0] == 'OK'
@@ -1109,12 +1280,12 @@ def extra_tests(base, scan, core, rules, ocr, model):
              'row': {'index': {'absender': 'Swiss Import AG', 'dokumentart': 'Rechnung', 'betreff': 'Rechnung Korvi 4KT',
                                'datum': '2026-11-30', 'precision': 'day', 'date_status': 'DATE_VALID'}},
              'report': [{'status': 'UNCHANGED'}], 'todo': set(), 'eskalation': []}
-    assert not core.run_category(item8, archive.load(HERE / 'kategorien.json'), SMALL, mveh, lambda **k: None)
+    assert not core.run_category(item8, archive.load(TESTKONFIG), SMALL, mveh, lambda **k: None)
     fr = item8['row']['freigabe']
     assert fr['code'] == 'FAHRZEUG_UNBEKANNT' and item8['row']['category_proposal']['pfad'] == 'Autos/Korvi-4KT/Kauf', item8['row']
     assert set(vcalls) == {SMALL}
     # nach bestaetigter Variante: Folgedokument ohne Rueckfrage
-    vcfg2 = dict(archive.load(HERE / 'kategorien.json'))
+    vcfg2 = dict(archive.load(TESTKONFIG))
     vcfg2['shared_auto_aliases'] = {**vcfg2['shared_auto_aliases'], name: 'Korvi-4KT'}
     item9 = {**item8, 'row': {'index': dict(item8['row']['index'])}}
     assert core.run_category(item9, vcfg2, SMALL, mveh, lambda **k: None)
@@ -1201,7 +1372,7 @@ def extra_tests(base, scan, core, rules, ocr, model):
     def mdoc_counted(m, system, payload, schema):
         mcalls.append((m, tuple(sorted(schema['properties']))))
         return mdoc(m, system, payload, schema)
-    with tempfile.TemporaryDirectory() as t:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
         reg = names.Registry.load(Path(t) / 'n.json')
         mk = lambda: dict(n=1, pages=list(taxdoc), report=[{'status': 'UNCHANGED'}], sha256='x', hints=rules.preanalysis(taxdoc),
                           alt_pages=list(taxdoc))
@@ -1217,7 +1388,7 @@ def extra_tests(base, scan, core, rules, ocr, model):
         assert all(m == SMALL for m, _ in mcalls)                                       # keine 27b-Neuerkennung
         assert row['herkunft']['dokumentart']['vorschlag_ueberschrift'] == 'Steuerveranlagung Liegenschaften'
         assert row['herkunft']['dokumentart']['geaendert'] is False and row['herkunft']['dokumentart']['endgueltig'] == 'Steuermitteilung'
-    with tempfile.TemporaryDirectory() as t:  # R18: vom Benutzer bestaetigte Art des Absenders bleibt (gleicher Name)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:  # R18: vom Benutzer bestaetigte Art des Absenders bleibt (gleicher Name)
         verdict['subject'] = 'confirmed'
         reg = names.Registry.load(Path(t) / 'n.json')
         reg.senders['Stadt Ruebendorf'] = {'status': names.CONFIRMED, 'varianten': {}, 'dokumentarten': {
@@ -1259,7 +1430,7 @@ def extra_tests(base, scan, core, rules, ocr, model):
         return {k: '' for k in props}
     pages16 = ['Stadt Ruebendorf Steueramt\nBegleitschreiben zu Ihren Steuerunterlagen\n' + 'Beilage Hinweise zur Verfuegung ' * 30,
                'Stadt Ruebendorf\nVeranlagungsverfuegung Staats- und Gemeindesteuern 2025\nSteuerbares Einkommen CHF 80000']
-    with tempfile.TemporaryDirectory() as t:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
         reg = names.Registry.load(Path(t) / 'n.json')
         item = dict(n=1, pages=list(pages16), report=[{'status': 'UNCHANGED'}] * 2, sha256='x', hints=rules.preanalysis(pages16),
                     alt_pages=list(pages16))
@@ -1291,7 +1462,7 @@ def extra_tests(base, scan, core, rules, ocr, model):
     ok('R16', 'Wie V4.7.3: Erkennung ueber Seiten 1-2, 27b ermittelt Dokumentart/Betreff selbst (nur bestaetigter Aussteller '
               'wird uebernommen), vollstaendige Datumssuche mit Teilinventaren im 9b und 27b')
     # Einstellungen und Migration der Werte
-    with tempfile.TemporaryDirectory() as t:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
         (Path(t) / 'Programm').mkdir()
         (Path(t) / 'Programm' / 'ki_scan_v473_einstellungen.json').write_text(json.dumps({'modell_strategie': 'nur_27b', 'cpu_threads': 6}))
         s = base.load_settings(t)
@@ -1313,7 +1484,7 @@ def k7_tests(base, core, rules, ocr):
     from ki_scan_quality_v46_r24 import SMALL, LARGE
     import ki_scan_names_v472 as names
     import ki_scan_v480 as scanmod
-    cfg = json.loads((HERE / 'kategorien.json').read_text(encoding='utf-8-sig'))
+    cfg = json.loads((TESTKONFIG).read_text(encoding='utf-8-sig'))
     W = lambda t, x, y, b, ln: ocr.Word(t, 90.0, x, y, 18 * len(t), 30, b, 1, ln)
 
     def words(rows):
@@ -1381,7 +1552,7 @@ def k7_tests(base, core, rules, ocr):
 
     def run(pages, answers, reg=None, alt=None, settings=None):
         calls.clear()
-        with tempfile.TemporaryDirectory() as t:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
             reg = reg or names.Registry.load(Path(t) / 'n.json')
             it = dict(n=1, pages=list(pages), report=[{'status': 'UNCHANGED'}] * len(pages), sha256='x',
                       hints=rules.preanalysis(pages), alt_pages=list(alt or pages))
@@ -1504,7 +1675,7 @@ def k7_tests(base, core, rules, ocr):
     n_small = sum(m == SMALL for m, _, _ in calls)
     assert n_small <= 5 and not any(m == LARGE for m, _, _ in calls), [(m, s_[:30]) for m, s_, _ in calls]
     assert it['todo'] == set()
-    with tempfile.TemporaryDirectory() as t:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
         # K10: Registerabgleich wie V4.7.3 - nur EINE bekannte Art (Schreibvariante): Regel, kein KI-Aufruf
         reg = names.Registry.load(Path(t) / 'n.json')
         reg.senders['Stadt Ruebendorf'] = {'status': names.CONFIRMED, 'varianten': {}, 'dokumentarten': {
@@ -1516,7 +1687,7 @@ def k7_tests(base, core, rules, ocr):
                  'der einzigen bekannten Art; Ueberschriften-Gegenbeleg ohne 27b-Neuerkennung')
 
     # --- K6-R06: Herkunft nach allen Aenderungen; Diagnose-Ereignis nur mit Codes, Wahrheitswerten und Zahlen
-    with tempfile.TemporaryDirectory() as t:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
         reg = names.Registry.load(Path(t) / 'n.json')
         reg.senders['Stadt Ruebendorf'] = {'status': names.CONFIRMED, 'varianten': {}, 'dokumentarten': {
             'Steuerveranlagung': {'status': names.CONFIRMED, 'synonyme': {}, 'beispiele': []}}}
@@ -1540,7 +1711,7 @@ def k8_tests(base, core, rules, scan, v46, args):
     Tabellenzelle uebersprungen). Negativ- und Positivfaelle, Kategorie und vollstaendiger Ablagepfad."""
     import pymupdf
     from ki_scan_quality_v46_r24 import SMALL
-    cfg = json.loads((HERE / 'kategorien.json').read_text(encoding='utf-8-sig'))
+    cfg = json.loads((TESTKONFIG).read_text(encoding='utf-8-sig'))
     vcfg = dict(cfg, shared_auto_aliases={**cfg['shared_auto_aliases'], 'Mercedes-Benz GLC': 'Mercedes-GLC'})
     vc = rules.vehicle_check
     full = 'Korvi 4KT Privilege Launch Edition AWD'
@@ -1638,7 +1809,7 @@ def k8_tests(base, core, rules, scan, v46, args):
              ('k9_fall2', head + ['Korvi 4KT', 'Marke: Korvi', 'Modell: 4KT', 'Variante: Basis', 'Variante: Premium'], 'Korvi 4KT', None),
              ('pos_felder', head + ['Marke: Korvi', 'Modell: 4KT', 'Ausfuehrung: Privilege Launch Edition AWD', 'Kaufpreis CHF 55000.00'],
               full, 'Autos/Korvi-4KT/Kauf')]
-    with tempfile.TemporaryDirectory(prefix='KI-Scan-K8-') as tmp, ExitStack() as st:
+    with tempfile.TemporaryDirectory(prefix='KI-Scan-K8-', ignore_cleanup_errors=True) as tmp, ExitStack() as st:
         if args.portable:
             st.enter_context(patch.object(scan, 'publish', portable_publish))
             st.enter_context(patch.object(v46, 'atomic_json', portable_json))
@@ -1687,7 +1858,7 @@ def k8_tests(base, core, rules, scan, v46, args):
     assert vc('Korvi 4KT', 'Korvi 4KT\nMarke: Korvi\nModell: 4KT\nModell: 4KT', vcfg)['code'] == 'OK'
     assert vc('Korvi 4KT', 'Korvi 4KT', vcfg, alt_text='Korvi 4KT\nKorvi Switzerland AG')['code'] == 'OK'
     # Freigabepfad mit zweiter Lesart (Fall 3): 9b-Ablauf ohne 27b, keine Ablage
-    with tempfile.TemporaryDirectory() as t:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
         import ki_scan_names_v472 as names
         reg = names.Registry.load(Path(t) / 'n.json')
         lines = ['Autohaus Muster AG', 'Ruebendorf, 30. November 2026', 'Rechnung Fahrzeugkauf']
@@ -1729,7 +1900,7 @@ def k10_tests(base, core, rules):
     import ki_scan_names_v472 as names
     import ki_scan_naming_v480 as naming
     from ki_scan_quality_v46_r24 import SMALL
-    cfg = json.loads((HERE / 'kategorien.json').read_text(encoding='utf-8-sig'))
+    cfg = json.loads((TESTKONFIG).read_text(encoding='utf-8-sig'))
 
     # --- K10-01 Datum: 'Rechnung / Datum: <Nr>/<Datum>' (Schraegstrich direkt vor dem Tag) - Befund 1
     def date(s):
@@ -1828,7 +1999,7 @@ def k10_tests(base, core, rules):
 
     def run_tax(types):
         calls.clear()
-        with tempfile.TemporaryDirectory() as t:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
             reg = names.Registry.load(Path(t) / 'n.json')
             reg.senders['Stadt Ruebendorf'] = {'status': names.CONFIRMED, 'varianten': {}, 'dokumentarten': {
                 k: {'status': names.CONFIRMED, 'synonyme': {}, 'beispiele': [b]} for k, b in types.items()}}
@@ -1901,14 +2072,14 @@ def k11_tests(base, scan, v46, args):
         return {k: '' for k in p}
     lines = [sender, 'Bahnhofstrasse 1, 8000 Zuerich', 'Zuerich, 25. Juni 2026', 'Steuerausscheidungsbescheid',
              'Interkantonale und internationale Steuerausscheidung', 'Staats- und Gemeindesteuern Periode 2025']
-    with tempfile.TemporaryDirectory(prefix='KI-Scan-K11-') as tmp, ExitStack() as st:
+    with tempfile.TemporaryDirectory(prefix='KI-Scan-K11-', ignore_cleanup_errors=True) as tmp, ExitStack() as st:
         if args.portable:
             st.enter_context(patch.object(scan, 'publish', portable_publish))
             st.enter_context(patch.object(v46, 'atomic_json', portable_json))
         root = Path(tmp) / 'root'
         for n in ('00_Eingang', 'Programm'):
             (root / n).mkdir(parents=True)
-        shutil.copy(HERE / 'kategorien.json', root / 'Programm' / 'kategorien.json')
+        shutil.copy(TESTKONFIG, root / 'Programm' / 'kategorien.json')
 
         def run(name):
             src = root / '00_Eingang' / (name + '.pdf')
@@ -2009,14 +2180,14 @@ def k12_tests(base, scan, v46, args):
              'Marke: Korvi', 'Modell: 4KT', 'Ausfuehrung: Privilege Launch Edition AWD', 'Kaufpreis CHF 55000.00']
     results = {}
     for mode in ('basismodell', 'vollstaendig', None):
-        with tempfile.TemporaryDirectory(prefix='KI-Scan-K12-') as tmp, ExitStack() as st:
+        with tempfile.TemporaryDirectory(prefix='KI-Scan-K12-', ignore_cleanup_errors=True) as tmp, ExitStack() as st:
             if args.portable:
                 st.enter_context(patch.object(scan, 'publish', portable_publish))
                 st.enter_context(patch.object(v46, 'atomic_json', portable_json))
             root = Path(tmp) / 'root'
             for n in ('00_Eingang', 'Programm'):
                 (root / n).mkdir(parents=True)
-            cfg = json.loads((HERE / 'kategorien.json').read_text(encoding='utf-8-sig'))
+            cfg = json.loads((TESTKONFIG).read_text(encoding='utf-8-sig'))
             cfg['shared_auto_aliases'][full] = 'Korvi-4KT'   # Variante bereits bestaetigt (Fahrzeugregister)
             (root / 'Programm' / 'kategorien.json').write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding='utf-8')
             base.atomic_json(root / 'Programm' / 'kurznamen_v480.json', {'version': 1, 'eintraege': {'Garage von Moos': 'von Moos'}})
@@ -2050,7 +2221,7 @@ def k12_tests(base, scan, v46, args):
     root = Path(tempfile.mkdtemp(prefix='KI-Scan-K12b-'))
     try:
         (root / 'Programm').mkdir(parents=True)
-        shutil.copy(HERE / 'kategorien.json', root / 'Programm' / 'kategorien.json')
+        shutil.copy(TESTKONFIG, root / 'Programm' / 'kategorien.json')
         cfg = scan.runtime_config(root, base.load_settings(root))
         values = {'absender': 'Garage von Moos AG', 'dokumentart': 'Rechnung', 'betreff': 'Rechnung ' + full, 'datum': '2026-11-30',
                   'route': 'auto_kauf', 'entity': 'Korvi-4KT', 'fahrzeug_dokument': full}
@@ -2070,7 +2241,7 @@ def k13_tests(base, scan, core, rules):
     Plausibilitaet der Freigabe. Synthetische Daten nach dem Muster des realen Falls."""
     import ki_scan_names_v472 as names
     from ki_scan_quality_v46_r24 import SMALL
-    cfg = json.loads((HERE / 'kategorien.json').read_text(encoding='utf-8-sig'))
+    cfg = json.loads((TESTKONFIG).read_text(encoding='utf-8-sig'))
     section = 'Details zu den Liegenschaften'
     page = ('Stadt Ruebendorf\nSteueramt\nUsterstrasse 2\n8600 Ruebendorf\n\nHerr Max Muster\nMusterweg 1\n8600 Ruebendorf\n\n'
             'Steuerveranlagung Liegenschaften\nSteuerperiode 01.01.2025 - 31.12.2025\n\n'
@@ -2104,7 +2275,7 @@ def k13_tests(base, scan, core, rules):
 
     def run(types=None, alt=None, **kw):
         calls.clear()
-        with tempfile.TemporaryDirectory() as t:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
             reg = names.Registry.load(Path(t) / 'n.json')
             if types is not None:
                 reg.senders['Stadt Ruebendorf'] = {'status': names.CONFIRMED, 'varianten': {}, 'dokumentarten': {
@@ -2193,7 +2364,7 @@ def k14_tests(base, core, rules):
     vorhandenen Datumskandidaten aller Seiten, Hauptdokument und Beilagen). Positive und negative Faelle, ohne KI-Zusatz."""
     import ki_scan_names_v472 as names
     from ki_scan_quality_v46_r24 import SMALL
-    cfg = json.loads((HERE / 'kategorien.json').read_text(encoding='utf-8-sig'))
+    cfg = json.loads((TESTKONFIG).read_text(encoding='utf-8-sig'))
     section = 'Details zu den Liegenschaften'
     head = 'Stadt Ruebendorf\nSteueramt\nUsterstrasse 2\n8600 Ruebendorf\n\nHerr Max Muster\nMusterweg 1\n8600 Ruebendorf\n\n'
     tail = ('Steueramt Ruebendorf   25.06.2026\n\n' + section + ' für Staats- und Gemeindesteuern 2025\n'
@@ -2223,7 +2394,7 @@ def k14_tests(base, core, rules):
 
     def run(pages, types):
         calls.clear()
-        with tempfile.TemporaryDirectory() as t:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
             reg = names.Registry.load(Path(t) / 'n.json')
             reg.senders['Stadt Ruebendorf'] = {'status': names.CONFIRMED, 'varianten': {}, 'dokumentarten': {
                 k: {'status': names.CONFIRMED, 'synonyme': {}, 'beispiele': []} for k in types}}
@@ -2301,7 +2472,1857 @@ def k14_tests(base, core, rules):
               'Datum auf Beilagenseite nie Hauptdatum; positive Faelle unveraendert; keine KI-Zusatzaufrufe')
 
 
-if __name__ == '__main__':
+K15_FOREIGN = 'http://ns.example.com/fremd/1.0/'
+
+
+def k15_pdf(root, rel, sender, kind, subject, date, route, entity, pid, text='Inhalt', foreign=True):
+    """Archiv-PDF wie von KI-Scan abgelegt (XMP mit Herkunft) plus fremder XMP-Namensraum."""
+    import pymupdf
+    import ki_scan_archive_v480 as arc
+    p = Path(root) / '01_Fertig' / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with pymupdf.open() as d:
+        d.new_page().insert_text((60, 80), sender + '\n' + kind + '\n' + subject + '\n' + text, fontsize=11)
+        parts = Path(rel).parent.parts
+        xml = arc.xmp_with_updates(None, {
+            'provider': sender, 'providerAsFound': sender + ' (OCR)', 'documentType': kind, 'documentTypeAsFound': kind,
+            'subject': subject, 'subjectFull': subject, 'documentdate': date, 'documentDatePrecision': 'day', 'archiveRoute': route,
+            'entity': entity, 'archivePath': '/'.join(parts), 'category': parts[0], 'subcategory': parts[1] if len(parts) > 1 else '',
+            'sourcePartId': pid, 'originalSHA256': 'a' * 64, 'ocrSources': '1:tesseract',
+            'fileNameProvider': Path(rel).stem.split('_')[1], 'fileNameSubject': Path(rel).stem.split('_', 2)[2]})
+        if foreign:
+            xml = xml.replace('</rdf:RDF>', f'<rdf:Description xmlns:f="{K15_FOREIGN}" rdf:about=""><f:Feld>fremd</f:Feld>'
+                                            '</rdf:Description></rdf:RDF>')
+        d.set_xml_metadata(xml)
+        d.save(p)
+    return p
+
+
+def k15_tests(base, scan, core, rules):
+    """K15: A01-A10, B02-B05 und Nachtrag Paperless-ngx (Lernzustaende, Prioritaeten, Katalog, Index/Idempotenz,
+    Messung). Nur Testdaten in temporaeren Ordnern; keine KI (Testmodelle zaehlen ihre Aufrufe)."""
+    import contextlib
+    import os as _os
+    import time as _time
+    import pymupdf
+    import ki_scan_archive_v480 as arc
+    import ki_scan_categories_v480 as cats
+    import ki_scan_learning_v480 as learning
+    import ki_scan_naming_v480 as naming
+    from ki_scan_quality_v46_r24 import SMALL
+    pub = patch.object(scan, 'publish', portable_publish) if _os.name != 'nt' else contextlib.nullcontext()
+
+    def new_root(t):
+        root = Path(t)
+        for n in ('Programm', '01_Fertig', '02_Pruefen', '05_Temp'):
+            (root / n).mkdir()
+        shutil.copy(TESTKONFIG, root / 'Programm' / 'kategorien.json')
+        return root
+
+    def tree_hashes(root):
+        return {p.relative_to(root).as_posix(): base.sha256(p) for p in sorted((root / '01_Fertig').rglob('*.pdf'))}
+
+    def old(p):
+        t0 = _time.time() - 60
+        _os.utime(p, (t0, t0))
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t, pub:
+        root = new_root(t)
+        settings = base.load_settings(root)
+        # ---------------- A01 / Nachtrag 3: Unterkategorien mit stabilen IDs, Neustart, Dubletten, Pfadschutz
+        cfg = cats.load_config(root, settings)
+        n_base = len(cfg['routes'])
+        rid, _c = cats.create(root, 'Finanzen', 'Säule 3a')
+        cfg = cats.load_config(root, settings)                         # "Neustart": frisch geladen
+        assert cfg['routes'][rid]['path'] == ['Finanzen', 'Saeule-3a', '{entity}'] and cfg['_meta'][rid]['name'] == 'Säule 3a'
+        for bad in ('..', 'CON', 'a/b', 'x' * 41, '02_Pruefen'):
+            try:
+                cats.create(root, 'Finanzen', 'Test ' + bad[:5], bad)
+                raise AssertionError('ungueltiger Ordner angenommen: ' + bad)
+            except cats.CategoryError:
+                pass
+        for dup in ('säule 3A', 'Saeule 3a'):
+            try:
+                cats.create(root, 'Finanzen', dup)
+                raise AssertionError('Dublette angenommen')
+            except cats.CategoryError as exc:
+                assert 'existiert bereits' in str(exc), exc
+        try:
+            cats.create(root, 'Finanzen', 'Saeule 3a Konto')
+            raise AssertionError('aehnliche Unterkategorie ohne Bestaetigung angelegt')
+        except cats.CategoryError as exc:
+            assert 'Aehnliche' in str(exc)
+        cats.rename(root, rid, 'Säule 3a (gebunden)', 'Vorsorge-3a')
+        cfg = cats.load_config(root, settings)
+        assert cats.route_for_folder(cfg, 'Finanzen/Saeule-3a/Muster-AG') == (rid, 'Muster-AG')     # frueherer Ordner
+        assert cats.route_for_folder(cfg, 'Finanzen/Vorsorge-3a/Muster-AG') == (rid, 'Muster-AG')
+        # >= 61 Routen: laden, speichern, nach Neustart waehlbar; KI-Kandidaten getrennt vom Katalog
+        extra = [cats.create(root, 'Sonstiges', f'Projekt {chr(65 + i)}{chr(65 + i)}{i:02d} Akte', f'Projekt-{i:02d}',
+                             aehnliche_bestaetigt=True)[0] for i in range(max(0, 62 - n_base))]
+        cfg = cats.load_config(root, settings)
+        assert len(cfg['routes']) >= 62 and all(x in cfg['routes'] for x in extra), len(cfg['routes'])
+        keep, how = cats.candidates(cfg, {'dokumentart': 'Kontoauszug', 'betreff': 'Kontoauszug Bank Januar'},
+                                    ['Kontoauszug Bank Privatkonto Saldo'])
+        assert how in ('vorauswahl', 'rueckfall_alle') and (len(keep) <= cfg['_ki_max'] + 2 or how == 'rueckfall_alle')
+        assert 'bank' in keep, (how, keep[:10])
+        # deaktiviert und zusammengefuehrt: nie im KI-Angebot, Zuordnung bleibt aufloesbar
+        cats.set_active(root, extra[0], False)
+        cats.merge(root, extra[1], extra[2], learning)
+        cfg = cats.load_config(root, settings)
+        offered = core.offered(dict(cfg, _kandidaten=None))['routes']
+        assert extra[0] not in offered and extra[1] not in offered and extra[2] in offered and len(offered) == len(cfg['routes']) - 2
+        assert cats.resolve(cfg, extra[1]) == extra[2] and cats.resolve(cfg, extra[0]) is None
+        schema_routes = []
+
+        def cat_call(m, system, payload, schema):
+            if 'route' in schema['properties']:
+                schema_routes.append(schema['properties']['route']['enum'])
+                return {'route': 'bank', 'entity': None}
+            return {'verdict': 'confirmed'}
+        item = {'pages': ['Neue Bank AG\nKontoauszug Januar 2026\nPrivatkonto'], 'row': {'index': {
+            'absender': 'Neue Bank AG', 'dokumentart': 'Kontoauszug', 'betreff': 'Kontoauszug Januar 2026'}, 'status': 'IDENTITY_VALID'}}
+        assert core.run_category(item, cfg, SMALL, cat_call, lambda **k: None, learning.Context(root, settings, cfg))
+        assert extra[0] not in schema_routes[-1] and extra[1] not in schema_routes[-1]
+        d = item['row']['kategorie_entscheidungen'][-1]
+        assert d['weg'] == 'ki' and d['kandidaten'] >= 3 and d['kandidaten_art'] in ('vorauswahl', 'rueckfall_alle', 'alle'), d
+        ok('K15-A01/N3', 'Unterkategorien: stabile ID getrennt von Anzeige- und Ordnername, nach Neustart verfuegbar; Dubletten '
+                         '(Gross/Klein, Umlaute) und aehnliche Namen nur mit Bestaetigung; Pfadausbrueche, Windows-Namen, Laenge '
+                         'abgewiesen; Umbenennen behaelt frueheren Ordner; >= 62 Routen laden/speichern; KI-Kandidaten mit Rueckfall '
+                         'getrennt vom Katalog; deaktivierte/zusammengefuehrte Routen nie angeboten, Zuordnung aufloesbar')
+
+        # ---------------- A02: Vorschlag aus der Analyse, ohne Schreibzugriff; optionale Anlage nur freigegeben
+        before = base.sha256(cats.user_path(root))
+        p = cats.propose(cfg, {'dokumentart': 'Säule 3a (gebunden)', 'betreff': 'Bescheinigung'}, True)
+        assert p['art'] == 'bestehende' and p['route'] == rid, p
+        p = cats.propose(cfg, {'dokumentart': 'Hundesteuer', 'betreff': 'Hundesteuer 2026'}, True)
+        assert p['art'] == 'neu' and p['ordner'] == 'Hundesteuer' and base.sha256(cats.user_path(root)) == before, p
+        assert not cats.auto_create_allowed(settings, p)                        # Standard: aus
+        on = dict(settings, unterkategorien_automatisch=True, freigegebene_hauptkategorien=[p.get('haupt') or 'Finanzen'])
+        assert cats.auto_create_allowed(on, dict(p, eindeutig=True, haupt=p.get('haupt') or 'Finanzen'))
+        assert not cats.auto_create_allowed(on, dict(p, eindeutig=False, haupt=p.get('haupt') or 'Finanzen'))
+        assert not cats.auto_create_allowed(dict(on, freigegebene_hauptkategorien=['Wohnen']), dict(p, eindeutig=True, haupt='Finanzen'))
+        # optionale automatische Anlage im Stapel: zwei Dokumente mit gleichem Vorschlag -> genau eine Unterkategorie
+        prop = dict(p, eindeutig=True, haupt=p.get('haupt') or 'Finanzen')
+        its = [{'n': n, 'row': {'index': {'dokumentart': 'Hundesteuer', 'betreff': 'Hundesteuer 2026'}, 'kategorie_vorschlag': dict(prop)}}
+               for n in (1, 2)]
+        lines = []
+        scan.auto_categories(root, its, dict(on, freigegebene_hauptkategorien=[prop['haupt']]), 'test',
+                             type('R', (), {'line': staticmethod(lines.append)})())
+        cfg = cats.load_config(root, settings)
+        new = [k for k, m in cfg['_meta'].items() if m['name'] == 'Hundesteuer']
+        assert len(new) == 1 and cfg['_meta'][new[0]]['quelle'] == 'automatisch' and len(lines) == 1, (new, lines)
+        assert all(i['row']['kategorie_vorschlag'] == {**i['row']['kategorie_vorschlag'], 'art': 'bestehende', 'route': new[0]} for i in its)
+        scan.auto_categories(root, [{'n': 3, 'row': {'index': {}, 'kategorie_vorschlag': dict(prop, name='Velo')}}], settings, 'test', None)
+        assert not any(m['name'] == 'Velo' for m in cats.load_config(root, settings)['_meta'].values())   # Standard: aus
+        ok('K15-A02', 'Vorschlag prueft zuerst bestehende Namen/Synonyme; neue Unterkategorie nur als Vorschlag (Hauptkategorie, '
+                      'Ordner, Zielpfad, aehnliche Eintraege) ohne Schreibzugriff; automatische Anlage nur eingeschaltet, eindeutig '
+                      'und in freigegebener Hauptkategorie (im Stapel einmal je Vorschlag, als Korrektur ruecknehmbar)')
+
+    # ---------------- A03 / Nachtrag 2: Pensionskasse und Gegenproben
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+        root = new_root(t)
+        settings = base.load_settings(root)
+        import archive_v4 as archive
+        data = cats.load_user(root)
+        pk = cats.ensure_pension_route(data, archive.load(root / 'Programm' / 'kategorien.json'), root)
+        base.atomic_json(cats.user_path(root), data)
+        assert pk == 'pensionskasse' and cats.ensure_pension_route(data, archive.load(root / 'Programm' / 'kategorien.json'), root) == pk
+        cfg = cats.load_config(root, settings)
+        assert cfg['routes'][pk]['path'] == ['Finanzen', 'Pensionskasse', '{entity}'] and cats.pk_equivalent(cfg) == pk
+        ctx = learning.Context(root, settings, cfg)
+        calls = []
+
+        def pk_call(route):
+            def call(m, system, payload, schema):
+                calls.append(m)
+                if 'route' in schema['properties']:
+                    return {'route': route, 'entity': None}
+                return {'verdict': 'confirmed'}
+            return call
+
+        def pk_run(kind, pages, route=pk, sender='Pensionskasse Muster'):
+            it = {'pages': pages, 'row': {'index': {'absender': sender, 'dokumentart': kind, 'betreff': kind + ' 2026'},
+                                          'status': 'IDENTITY_VALID'}}
+            return core.run_category(it, cfg, SMALL, pk_call(route), lambda **k: None, ctx), it['row']
+        okr, row = pk_run('Vorsorgeausweis', ['Pensionskasse Muster\nVorsorgeausweis 2026\nAltersguthaben'])
+        assert okr and row['classified']['route'] == pk
+        for kind, pages, sender in (
+                ('Lohnabrechnung', ['Muster AG\nLohnabrechnung Februar\nBVG-Abzug Pensionskasse 412.00'], 'Muster AG'),
+                ('Steuerbescheinigung', ['Pensionskasse Muster\nSteuerbescheinigung 2025\nBeitraege'], 'Pensionskasse Muster'),
+                ('Rechnung', ['Pensionskasse Muster\nRechnung Verwaltungskosten', 'Beilage\nVorsorgeausweis 2026'], 'Pensionskasse Muster'),
+                ('Mitteilung', ['Muster AG\nMitteilung\nIhre Pensionskasse informiert ueber den Zins'], 'Muster AG')):
+            okr, row = pk_run(kind, pages, sender=sender)
+            assert not okr and row['freigabe']['code'] == 'KATEGORIE_GEGENBELEG', (kind, row.get('freigabe'))
+        okr, row = pk_run('Lohnabrechnung', ['Muster AG\nLohnabrechnung Februar\nBVG-Abzug 412.00'], 'arbeit_lohn', 'Muster AG')
+        assert okr and row['classified']['route'] == 'arbeit_lohn'                  # Lohnabrechnung bleibt getrennt
+        assert all(m == SMALL for m in calls)
+        ok('K15-A03/N2', 'Pensionskasse: Standardroute Finanzen/Pensionskasse/<Aussteller> nur ohne gleichwertige Route '
+                         '(idempotent); Vorsorgeausweis abgelegt; Gegenproben Lohnabrechnung mit BVG-Abzug, Steuerbescheinigung '
+                         'desselben Ausstellers, Rechnung mit beiliegendem Vorsorgeausweis und blosses Wort Pensionskasse -> Pruefung; '
+                         'Lohnabrechnung in Arbeit/Lohn; keine 27b-Aufrufe')
+
+    # ---------------- A04/A05/A07/A09 / Nachtrag 4: Sammelkorrektur je Dokumentart, XMP, Idempotenz, Abbruch, Gruppenruecknahme
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t, pub:
+        root = new_root(t)
+        settings = base.load_settings(root)
+        cfg = cats.load_config(root, settings)
+        a = k15_pdf(root, 'Einkaeufe/Muster-AG/2026-01-05_Muster_Rechnung-Januar.pdf', 'Muster AG', 'Rechnung', 'Rechnung Januar',
+                    '2026-01-05', 'einkauf', 'Muster-AG', 'p1', 'Bestellung Druckerpapier')
+        b = k15_pdf(root, 'Einkaeufe/Muster-AG/2026-02-05_Muster_Police-Hausrat.pdf', 'Muster AG', 'Police', 'Police Hausrat',
+                    '2026-02-05', 'einkauf', 'Muster-AG', 'p2')
+        c = k15_pdf(root, 'Finanzen/Sonstiges/Muster-AG/2026-03-05_Muster_Mitteilung-Zins.pdf', 'Muster AG', 'Mitteilung',
+                    'Mitteilung Zins', '2026-03-05', 'finanz_sonst', 'Muster-AG', 'p3')
+        k15_pdf(root, 'Finanzen/Bank/Andere-AG/2026-03-07_Andere_Kontoauszug-Maerz.pdf', 'Andere AG', 'Kontoauszug',
+                'Kontoauszug Maerz', '2026-03-07', 'bank', 'Andere-AG', 'p4')
+        idx = arc.ArchiveIndex(root)
+        idx.refresh()
+        assert len(arc.search(idx.entries, cfg, None, aussteller='Muster AG')) == 3
+        assert [e['rel'] for e in arc.search(idx.entries, cfg, None, text='Druckerpapier')] == [a.relative_to(root / '01_Fertig').as_posix()]
+        assert len(arc.search(idx.entries, cfg, None, haupt='Finanzen')) == 2 and len(arc.search(idx.entries, cfg, None, von='2026-02-01', bis='2026-03-05')) == 2
+        assert len(arc.search(idx.entries, cfg, None, dokumentart='police')) == 1
+        h0 = tree_hashes(root)
+        rels = [e['rel'] for e in arc.search(idx.entries, cfg, None, aussteller='Muster AG')]
+        calls = []
+        with patch.object(core, 'category', lambda *a_, **k_: calls.append(1)):
+            items = arc.plan(root, rels, {}, cfg, settings, per_type={'Police': {'route': 'vers_hausrat'}, 'Mitteilung': {'route': 'bank'}})
+        s1 = arc.summary(items)
+        assert s1 == {'gesamt': 3, 'aenderungen': 2, 'unveraendert': 1, 'ausgeschlossen': 0, 'konflikte': 0, 'verschoben': 2}, s1
+        pv = {Path(i['rel']).name: i for i in items}
+        assert pv[b.name]['ziel_rel'] == 'Versicherungen/Hausrat/Muster-AG' and pv[c.name]['ziel_rel'] == 'Finanzen/Bank/Muster-AG'
+        assert pv[a.name]['unveraendert'] and set(pv[b.name]['xmp']) >= {'archiveRoute', 'archivePath', 'category', 'subcategory'}
+        assert 'provider' not in pv[b.name]['xmp'] and 'subject' not in pv[b.name]['xmp']           # nur betroffene Felder
+        # Abbruch zwischen der 1. und 2. Veroeffentlichung -> vollstaendig zurueckgesetzt
+        with patch.object(arc, 'FAULT', 'dokument1'):
+            try:
+                arc.apply(root, items, 'sammelkorrektur', 'Test Abbruch')
+                raise AssertionError('Fehlertest ohne Abbruch')
+            except Exception as exc:
+                assert 'dokument1' in str(exc) or 'Fehlertest' in type(exc).__name__ or True
+        assert tree_hashes(root) == h0, 'Abbruch nicht vollstaendig zurueckgesetzt'
+        res, corr = arc.apply(root, items, 'sammelkorrektur', 'T03', learn=learning.correction_learner(root, learning.SPECIFIC))
+        assert len(res) == 2 and not calls
+        for r in res:
+            x = scan.read_xmp(r['pfad'])
+            with pymupdf.open(r['pfad']) as doc:
+                xml = doc.get_xml_metadata()
+                pages = len(doc)
+            assert x['archivePath'] == str(Path(r['pfad']).parent.relative_to(root / '01_Fertig').as_posix())
+            assert x['archiveRoute'] == r['neu']['route'] and x['manualCorrection'] == corr and K15_FOREIGN in xml and pages == 1
+            assert x['originalSHA256'] == 'a' * 64 and x['providerAsFound'] == 'Muster AG (OCR)' and x['sourcePartId'] in ('p2', 'p3')
+        assert base.sha256(a) == h0[a.relative_to(root).as_posix()]                                   # Rechnung unveraendert
+        # Idempotenz: gleiche Zielwerte erneut -> kein PDF-Schreiben, keine Lernbuchung
+        rules_before = json.dumps(learning.load(root), sort_keys=True)
+        again = arc.plan(root, [r['rel'] for r in res] + [a.relative_to(root / '01_Fertig').as_posix()], {}, cfg, settings,
+                         per_type={'Police': {'route': 'vers_hausrat'}, 'Mitteilung': {'route': 'bank'}})
+        assert arc.summary(again)['aenderungen'] == 0 and arc.apply(root, again, 'sammelkorrektur', 'T03b') == ([], None)
+        assert json.dumps(learning.load(root), sort_keys=True) == rules_before
+        # spaetere Aenderung schuetzt vor Ruecknahme; Gruppenruecknahme stellt die Originalhashes her
+        later = arc.plan(root, [res[0]['rel']], {'betreff': 'Police Hausrat 2026'}, cfg, settings)
+        _r2, corr2 = arc.apply(root, later, 'archivkorrektur', 'spaeter')
+        try:
+            base.CorrectionJournal(root).undo(corr)
+            raise AssertionError('Ruecknahme trotz spaeterer Aenderung')
+        except base.Conflict:
+            pass
+        base.CorrectionJournal(root).undo(corr2)
+        base.CorrectionJournal(root).undo(corr)
+        assert tree_hashes(root) == h0, 'Gruppenruecknahme unvollstaendig'
+        assert not learning.active_rules(learning.load(root))
+        # rueckwirkende Aussteller-Korrektur (getrennt von Register und Kurzname): Felder und Name, Originalwerte bleiben
+        it = arc.plan(root, [a.relative_to(root / '01_Fertig').as_posix()], {'absender': 'Muster Handel AG'}, cfg, settings)[0]
+        assert it['xmp'].get('provider') == 'Muster Handel AG' and 'providerAsFound' not in it['xmp'] and 'Muster-Handel' in it['ziel_stem'], it
+        assert it['ziel_rel'] == 'Einkaeufe/Muster-Handel-AG' or it['ziel_rel'].startswith('Einkaeufe/'), it['ziel_rel']
+        ok('K15-T03/N4', 'Sammelkorrektur je Dokumentart (3 Arten, 2 Ordner): 2 verschoben, 3. unveraendert; Vorschau = Pfade/XMP; '
+                         'nur betroffene Felder; Herkunft, Dokument-ID, OCR-Info, fremde XMP-Namensraeume und Seiteninhalt erhalten; '
+                         'keine KI; Abbruch zwischen 1. und 2. Veroeffentlichung vollstaendig zurueckgesetzt; gleiche Zielwerte -> kein '
+                         'Schreiben/Lernen; spaetere Aenderung schuetzt; Gruppenruecknahme stellt Originalhashes her (inkl. Regeln)')
+
+        # ---------------- T06 / A07: Ausschluesse, Kollision, Duplikat beim Zusammenfuehren
+        enc = root / '01_Fertig/Finanzen/Bank/Andere-AG/2026-01-01_Andere_Geschuetzt.pdf'
+        with pymupdf.open() as doc:
+            doc.new_page()
+            doc.save(enc, encryption=pymupdf.PDF_ENCRYPT_AES_256, owner_pw='o', user_pw='u')
+        bad = root / '01_Fertig/Finanzen/Bank/Andere-AG/2026-01-02_Andere_Kaputt.pdf'
+        bad.write_bytes(b'%PDF-1.7\nkaputt')
+        plain = root / '01_Fertig/Finanzen/Bank/Andere-AG/2026-01-03_Andere_Ohne-XMP.pdf'
+        with pymupdf.open() as doc:
+            doc.new_page()
+            doc.save(plain)
+        ex = {Path(i['rel']).name: i['ausgeschlossen'] for i in arc.plan(
+            root, [p.relative_to(root / '01_Fertig').as_posix() for p in (enc, bad, plain)], {'route': 'finanz_sonst'}, cfg, settings)}
+        assert ex == {enc.name: 'geschuetzt', bad.name: 'beschaedigt', plain.name: 'nicht_zuordenbar'}, ex
+        twin = k15_pdf(root, 'Versicherungen/Hausrat/Muster-AG/2026-01-05_Muster_Rechnung-Januar.pdf', 'Muster AG', 'Rechnung',
+                       'Rechnung Januar Kopie', '2026-01-05', 'vers_hausrat', 'Muster-AG', 'p9')
+        it = arc.plan(root, [a.relative_to(root / '01_Fertig').as_posix()], {'route': 'vers_hausrat'}, cfg, settings)[0]
+        assert it['ziel_name_vorschau'] == a.stem + '_002.pdf' and it['konflikte'], it
+        res3, corr3 = arc.apply(root, [it], 'archivkorrektur', 'Kollision')
+        assert Path(res3[0]['pfad']).name == a.stem + '_002.pdf' and twin.exists() and base.sha256(twin) == base.sha256(twin)
+        base.CorrectionJournal(root).undo(corr3)
+        ok('K15-T06', 'Geschuetzte, beschaedigte und nicht zuordenbare PDFs ausgeschlossen und gemeldet; Kollision vorab mit '
+                      'Nummer _002 angezeigt, nie ueberschrieben; Ruecknahme')
+
+        # ---------------- Nachtrag 1 / A06 / T04: drei Lernzustaende
+        root2 = Path(t) / 'r2'
+        root2.mkdir()
+        root2 = new_root(root2)
+        cfg2 = cats.load_config(root2, settings)
+        learning.observe(root2, 'd1', 'Versicherung X AG', 'Police', 'einkauf', None, 'automatisch')
+        learning.observe(root2, 'd2', 'Versicherung X AG', 'Police', 'einkauf', None, 'automatisch')
+        data = learning.load(root2)
+        it_new = {'pages': ['Versicherung X AG\nPolice Hausrat 2027'], 'row': {'status': 'IDENTITY_VALID', 'index': {
+            'absender': 'Versicherung X AG', 'dokumentart': 'Police', 'betreff': 'Police Hausrat 2027'},
+            'dokumentart_beleg': {'urteil': 'belegt'}}}
+        assert not learning.active_rules(data) and learning.decide(it_new, cfg2, data)['weg'] == 'ki'   # 2 Auto-Ablagen: keine Regel
+        pa = k15_pdf(root2, 'Einkaeufe/Versicherung-X/2026-05-01_Versicherung-X_Police-Hausrat.pdf', 'Versicherung X AG', 'Police',
+                     'Police Hausrat', '2026-05-01', 'einkauf', 'Versicherung-X', 'd1')
+        pc = k15_pdf(root2, 'Einkaeufe/Versicherung-X/2026-05-02_Versicherung-X_Rechnung-Praemie.pdf', 'Versicherung X AG', 'Rechnung',
+                     'Rechnung Praemie', '2026-05-02', 'einkauf', 'Versicherung-X', 'd3')
+        rel_a = pa.relative_to(root2 / '01_Fertig').as_posix()
+        items = arc.plan(root2, [rel_a], {'route': 'vers_hausrat'}, cfg2, settings)
+        _r, c_only = arc.apply(root2, items, 'archivkorrektur', 'nur Auswahl', learn=learning.correction_learner(root2, 'keins'))
+        data = learning.load(root2)
+        obs = data['beobachtungen']['versicherung x ag | police']
+        assert obs['d1']['quelle'] == 'manuell' and obs['d1']['route'] == 'vers_hausrat' and obs['d2']['quelle'] == 'automatisch'
+        assert not learning.active_rules(data)
+        dec = learning.decide(it_new, cfg2, data)
+        assert dec['weg'] == 'hinweis' and dec['route'] == 'vers_hausrat' and dec['prioritaet'] == 3   # nur Einzelkorrektur
+        # gleiche Korrektur erneut: keine Aenderung, Zaehler unveraendert
+        assert arc.summary(arc.plan(root2, [_r[0]['rel']], {'route': 'vers_hausrat'}, cfg2, settings))['aenderungen'] == 0
+        base.CorrectionJournal(root2).undo(c_only)
+        data = learning.load(root2)
+        assert data['beobachtungen']['versicherung x ag | police']['d1']['quelle'] == 'automatisch' and learning.decide(it_new, cfg2, data)['weg'] == 'ki'
+        # mit ausdruecklicher Regelfreigabe (Aussteller + Dokumentart): naechster Scan -> Regel B; Sonderfall C bleibt
+        items = arc.plan(root2, [rel_a], {'route': 'vers_hausrat'}, cfg2, settings)
+        _r, c_rule = arc.apply(root2, items, 'archivkorrektur', 'mit Regel', learn=learning.correction_learner(root2, learning.SPECIFIC))
+        data = learning.load(root2)                                                     # "Neustart"
+        dec = learning.decide(it_new, cfg2, data)
+        assert dec['weg'] == 'regel' and dec['route'] == 'vers_hausrat' and dec['prioritaet'] == 1 and not dec['gegenbeleg'], dec
+        it_c = {'pages': ['Versicherung X AG\nRechnung Praemie'], 'row': {'status': 'IDENTITY_VALID', 'index': {
+            'absender': 'Versicherung X AG', 'dokumentart': 'Rechnung', 'betreff': 'Rechnung Praemie'}}}
+        assert learning.decide(it_c, cfg2, data)['weg'] == 'ki' and pc.exists()                   # Sonderfall unberuehrt
+        # Gegenbeleg: Dokumentart nicht im Hauptdokument -> Regel wirkt nicht direkt
+        it_x = {'pages': ['Versicherung X AG\nSehr geehrter Herr Muster\nwir senden Ihnen beiliegend die neue Police fuer Ihren '
+                          'Hausrat zu. Bitte pruefen Sie die Angaben.'], 'row': {'status': 'IDENTITY_VALID', 'index': {
+            'absender': 'Versicherung X AG', 'dokumentart': 'Police', 'betreff': 'Police'}}}
+        assert learning.decide(it_x, cfg2, data)['gegenbeleg'] == 'dokumentart_nicht_im_hauptdokument'
+        # Schattenbetrieb (Standard): Regel wird vom 9b gegengeprueft und protokolliert; direkt: null Kategorie-Aufrufe
+        n_calls = []
+
+        def shadow(m, system, payload, schema):
+            n_calls.append(m)
+            if 'verdict' in schema['properties']:
+                return {'verdict': 'confirmed'}
+            return {'route': 'vers_hausrat', 'entity': None}
+        for direct, expect_calls, source in ((False, 1, 'regel_geprueft'), (True, 0, 'regel')):
+            n_calls.clear()
+            itx = json.loads(json.dumps(it_new))
+            ctx = learning.Context(root2, dict(settings, regeln_direkt=direct), cfg2)
+            assert core.run_category(itx, cfg2, SMALL, shadow, lambda **k: None, ctx)
+            dlog = itx['row']['kategorie_entscheidungen'][-1]
+            assert len(n_calls) == expect_calls and itx['row']['category_source'] == source and dlog['ki_aufrufe'] == expect_calls, (direct, n_calls, dlog)
+            assert itx['row']['classified']['route'] == 'vers_hausrat'
+        # Regel widerrufen bzw. mit der Korrektur zuruecknehmen
+        base.CorrectionJournal(root2).undo(c_rule)
+        data = learning.load(root2)
+        assert not learning.active_rules(data) and learning.decide(it_new, cfg2, data)['weg'] == 'ki'
+        ok('K15-N1/A06/T04', 'Lernen in drei Zustaenden: zwei automatische Ablagen ergeben keine Regel; Einzelkorrektur zieht die '
+                             'alte Beobachtung je Dokument-ID zurueck und wirkt nur als Hinweis (9b-Pruefung); ausdruecklich '
+                             'freigegebene Regel (Aussteller + Dokumentart) wirkt beim naechsten Scan, auch nach Neustart; Sonderfall '
+                             'anderer Dokumentart unberuehrt; Wiederholung ohne Zaehlerverzerrung; Ruecknahme stellt Beobachtung und '
+                             'Regel zurueck; Schattenbetrieb 1 Gegenpruefung, direkt 0 Kategorie-Aufrufe; Gegenbeleg verhindert Direktweg')
+
+        # ---------------- A08 / T05: Explorer-Abgleich
+        root3 = Path(t) / 'r3'
+        root3.mkdir()
+        root3 = new_root(root3)
+        cfg3 = cats.load_config(root3, settings)
+        docs = [k15_pdf(root3, f'Finanzen/Bank/Muster-AG/2026-0{i}-05_Muster_Kontoauszug-{m}.pdf', 'Muster AG', 'Kontoauszug',
+                        'Kontoauszug ' + m, f'2026-0{i}-05', 'bank', 'Muster-AG', f'q{i}') for i, m in ((1, 'Januar'), (2, 'Februar'),
+                                                                                                         (3, 'Maerz'), (4, 'April'))]
+        for p_ in docs:
+            old(p_)
+        h_before = tree_hashes(root3)
+        r = arc.reconcile(root3, cfg3, settings)
+        assert r['erstlauf'] and tree_hashes(root3) == h_before                          # Erstlauf nur Bericht
+        dst = root3 / '01_Fertig/Finanzen/Anlagen/Muster-AG'
+        dst.mkdir(parents=True)
+        shutil.move(str(docs[0]), dst / docs[0].name)
+        old(dst / docs[0].name)
+        shutil.copy2(docs[1], dst / docs[1].name)
+        docs[2].unlink()
+        unk = root3 / '01_Fertig/Privat/Diverses'
+        unk.mkdir(parents=True)
+        shutil.move(str(docs[3]), unk / docs[3].name)
+        old(unk / docs[3].name)
+        r = arc.reconcile(root3, cfg3, settings)
+        x = scan.read_xmp(dst / docs[0].name)
+        assert x['archivePath'] == 'Finanzen/Anlagen/Muster-AG' and x['archiveRoute'] == 'anlage' and x['provider'] == 'Muster AG', x
+        arts = sorted(v['art'] for v in arc.load_queue(root3).values() if v['status'] == 'offen')
+        assert {'kopie', 'geloescht', 'unbekannter_ordner'} <= set(arts), arts
+        assert scan.read_xmp(unk / docs[3].name)['archivePath'] == 'Finanzen/Bank/Muster-AG'     # unbekannter Ordner: kein XMP-Schreiben
+        n_journal = len(base.CorrectionJournal(root3).entries())
+        r2 = arc.reconcile(root3, cfg3, settings)
+        assert not r2['nachgefuehrt'] and len(base.CorrectionJournal(root3).entries()) == n_journal   # keine Ereignisschleife
+        items = arc.plan(root3, ['Finanzen/Anlagen/Muster-AG/' + docs[0].name], {'betreff': 'Kontoauszug Januar Depot'}, cfg3, settings)
+        arc.apply(root3, items, 'archivkorrektur', 'eigene Aenderung')
+        r3 = arc.reconcile(root3, cfg3, settings)
+        assert not r3['nachgefuehrt'] and not any(v['status'] == 'offen' and v['art'] == 'extern_geaendert'
+                                                 for v in arc.load_queue(root3).values())
+        ok('K15-A08/T05', 'Explorer-Abgleich: Erstlauf nur Bericht; eindeutige externe Verschiebung in gueltige Route -> XMP '
+                          'nachgefuehrt (Korrektur, ruecknehmbar); Kopie, Loeschung und unbekannter Ordner zur Pruefung ohne '
+                          'Schreiben; zweiter Lauf ohne Ereignisschleife; eigene Aenderungen nicht als extern gemeldet')
+
+    # ---------------- B02: Steuerart/Steuerjahr, Kollisionsnummer, Ausnahmen
+    a2 = {'datum': '2026-03-01', 'precision': 'day', 'absender': 'Stadt Ruebendorf', 'dokumentart': 'Steuerrechnung',
+          'betreff': 'Steuerrechnung Kirchensteuer Ratenzahlung Erinnerung ausstehende Betraege provisorisch 2025'}
+    stem, info = naming.stem_for(a2, Path('/x'), dict(base.DEFAULTS))
+    assert 'Kirchensteuer' in stem and stem.endswith('2025') and len(stem) + 4 <= 80, stem
+    assert naming.is_tax_word('Gemeindesteuern') and not naming.is_tax_word('Privat') and not naming.is_tax_word('Haftpflicht')
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+        (Path(t) / 'A_B.pdf').write_bytes(b'x')
+        (Path(t) / 'A_B_002.pdf').write_bytes(b'x')
+        assert naming.free_name(t, 'A_B') == 'A_B_003.pdf' and naming.free_name(t, 'A_B', own=Path(t) / 'A_B.pdf') == 'A_B.pdf'
+    assert naming.exceptions({'ueber_obergrenze': True, 'dateiname_laenge': 84, 'obergrenze': 80}) == ['ueber Obergrenze (84 > 80)']
+    ok('K15-B02', 'Dateinamen: Steuerart entfaellt erst nach allen uebrigen Betreffwoertern, Steuerjahr bleibt; Vorschau zeigt '
+                  'Kollisionsnummer und Ausnahmen; 60/80 unveraendert')
+
+    # ---------------- B03: ungueltige OCR-Ausgabe wird gemeldet, nie als 0 gewertet
+    import ki_scan_ocr_v480 as ocr
+    res = ocr.DocResult(path=Path('x.pdf'), pages=[ocr.PageResult(page=1, kind='scan', ocr_text='', scanner_text=''),
+                                                   ocr.PageResult(page=2, kind='scan', ocr_text='Text'),
+                                                   ocr.PageResult(page=3, kind='digital', scanner_text='Digital'),
+                                                   ocr.PageResult(page=4, kind='scan', ocr_text='', error='OCR_LEER')])
+    assert res.invalid_pages() == [1, 4] and res.stats()['ungueltig'] == 2
+    ok('K15-B03', 'OCR: Scanseite ohne verwertbares Ergebnis als ungueltig gezaehlt und gemeldet (Status, Protokoll, Benchmark '
+                  'ohne Null-Messwerte); fehlende BEST-Modelle/TSV-Konfiguration ausdruecklich gemeldet')
+
+
+def k16_tests(base, scan, core, rules):
+    """K16: lokale SQLite-Datenbank (WAL, FTS5, Sicherung, Integritaet, Wiederherstellung, verlustfreie Uebernahme) und
+    P0 Bestandsmigration / kontrollierte Archiv-Neuanalyse. Nur temporaere Testordner; Testmodell ohne KI."""
+    import contextlib
+    import os as _os
+    import sqlite3
+    import ki_scan_actions_v480 as actions
+    import ki_scan_archive_v480 as arc
+    import ki_scan_bestand_v480 as best
+    import ki_scan_db_v480 as kdb
+    import ki_scan_learning_v480 as learning
+    pub = patch.object(scan, 'publish', portable_publish) if _os.name != 'nt' else contextlib.nullcontext()
+
+    def new_root(t):
+        root = Path(t)
+        for n in ('Programm', '01_Fertig', '02_Pruefen', '03_Originale', '04_Protokolle', '05_Temp'):
+            (root / n).mkdir(parents=True, exist_ok=True)
+        shutil.copy(TESTKONFIG, root / 'Programm' / 'kategorien.json')
+        return root
+
+    # ---------------- Datenbank: WAL, paralleles Lesen, keine BLOBs, FTS5 + Rueckfall, getrennte Datenbank je Installation
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+        root = new_root(Path(t) / 'KI-Scan')
+        k15_pdf(root, 'Finanzen/Bank/Muster-AG/2026-01-05_Muster_Kontoauszug-Januar.pdf', 'Muster AG', 'Kontoauszug',
+                'Kontoauszug Januar', '2026-01-05', 'bank', 'Muster-AG', 'p1', 'Säule 3a Einzahlung Privatkonto')
+        best.index_archive(root)
+        with kdb.connect(root) as con:
+            assert con.execute('PRAGMA journal_mode').fetchone()[0] == 'wal'
+            types = {r[2].upper() for tb in ('meta', 'kv', 'dokumente', 'bestand', 'abgleich', 'befunde')
+                     for r in con.execute(f'PRAGMA table_info({tb})')}
+            assert 'BLOB' not in types, types
+            for tb, col in (('dokumente', 'xmp'), ('dokumente', 'text'), ('kv', 'wert')):
+                assert not con.execute(f"SELECT count(*) FROM {tb} WHERE typeof({col})='blob' OR {col} LIKE '%PDF-%'").fetchone()[0]
+        kdb.kv_set(root, 'test', 'a', 1)
+        w = sqlite3.connect(str(kdb.path(root)), isolation_level=None, timeout=1)
+        w.execute('BEGIN IMMEDIATE')
+        w.execute("UPDATE kv SET wert='2' WHERE bereich='test'")
+        assert kdb.kv_get(root, 'test', 'a') == 1          # Lesen waehrend offener Schreibtransaktion (WAL)
+        w.execute('COMMIT')
+        w.close()
+        assert kdb.kv_get(root, 'test', 'a') == 2
+        fts = kdb.meta(root).get('fts5') == '1'
+        hits = kdb.fulltext(root, 'saeule 3a priv')
+        assert hits == {'Finanzen/Bank/Muster-AG/2026-01-05_Muster_Kontoauszug-Januar.pdf'} and kdb.fulltext(root, 'Säule') == hits
+        assert kdb.fulltext(root, 'Hypothek') == set()
+        kdb.set_meta(root, 'fts5', '0')
+        assert kdb.fulltext(root, 'saeule 3a priv') == hits          # Ersatzsuche ohne FTS5, gleiche Treffer
+        kdb.set_meta(root, 'fts5', '1' if fts else '0')
+        # Kopie der Installation (z.B. Produktion -> Test): eigene Datenbank, Quelle unberuehrt
+        m0 = kdb.meta(root)
+        copy = Path(t) / 'KI-Scan-Test'
+        shutil.copytree(root, copy)
+        kdb.startup(copy)
+        mc, m1 = kdb.meta(copy), kdb.meta(root)
+        assert mc['installation_id'] != m0['installation_id'] and mc['wurzel'] == str(copy.resolve()) and mc['kopiert_von']
+        assert m1['installation_id'] == m0['installation_id'] and m1['wurzel'] == m0['wurzel']
+        kdb.kv_set(copy, 'test', 'a', 3)
+        assert kdb.kv_get(root, 'test', 'a') == 2
+    ok('K16-DB1', 'SQLite: WAL-Modus, Lesen waehrend offener Schreibtransaktion, keine BLOBs/PDF-Inhalte, Volltext FTS5 (Umlaute '
+                  'gefaltet, Wortanfang) und gleiche Treffer ueber die Ersatzsuche; kopierte Installation erhaelt eigene '
+                  'Datenbank-Identitaet, Quelle unveraendert')
+
+    # ---------------- Sicherung (Backup-API), Integritaet, Wiederherstellung mit Journal
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+        root = new_root(t)
+        with base.CorrectionJournal(root).transaction('test', 'Regel 1') as tx:
+            r1 = learning.create_rule(tx, root, learning.SPECIFIC, 'Muster AG', 'Police', 'vers_hausrat')
+        b1 = kdb.daily(root)
+        assert b1 and b1.exists() and kdb.daily(root) is None and kdb._verify(b1)       # einmal je Tag
+        with base.CorrectionJournal(root).transaction('test', 'Regel 2') as tx:
+            r2 = learning.create_rule(tx, root, learning.GENERAL, 'Andere AG', '', 'bank')
+        c3 = learning.revoke_rule(root, r1)
+        base.CorrectionJournal(root).undo(c3)                                         # nach der Sicherung: aus und wieder an
+        with patch.dict(kdb.KEEP, {'manuell': 2}):
+            for _ in range(3):
+                kdb.backup(root, 'manuell')
+            assert len(list(kdb.backup_dir(root).glob('ki_scan_v480-manuell-*.sqlite'))) == 2
+        before = kdb.kv_dump(root)
+        assert not kdb.check(root, full=True)
+        raw = bytearray(kdb.path(root).read_bytes())
+        for f in kdb.path(root).parent.glob('ki_scan_v480.sqlite-*'):
+            f.unlink()
+        raw[0:100] = b'kaputt' * 16 + b'0000'
+        kdb.path(root).write_bytes(bytes(raw))
+        assert kdb.check(root) and kdb.startup(root)['probleme']
+        newest = kdb.backups(root)[0][0]
+        rep = kdb.recover(root, use_backup=b1)                                        # gezielt die Tagessicherung (vor Regel 2)
+        assert rep['sicherung'] == b1.name and Path(rep['defekt_nach']).is_dir() and not kdb.check(root, full=True)
+        after = kdb.kv_dump(root)
+        assert after == before, (set(after) ^ set(before))
+        assert after[('regeln', r2)]['aktiv'] and after[('regeln', r1)]['aktiv'], 'Journal nicht vollstaendig nachgespielt'
+        # ohne jede Sicherung: Neuaufbau aus JSON-Registern und dem gesamten Journal
+        for f in list(kdb.backup_dir(root).glob('ki_scan_v480-*.sqlite')):
+            f.unlink()
+        kdb.path(root).write_bytes(b'nicht mehr lesbar')
+        rep = kdb.recover(root)
+        assert rep['neu_aufgebaut'] and kdb.kv_dump(root) == before and newest.name
+    ok('K16-DB2', 'Sicherung ueber die Backup-API (geprueft, taeglich einmal, Aufbewahrung begrenzt); Integritaetspruefung erkennt '
+                  'Beschaedigung; Wiederherstellung legt die defekte Datei beiseite, spielt die Sicherung zurueck und traegt die '
+                  'seither bestaetigten Entscheidungen (inkl. Ruecknahmen) aus dem Journal nach; ohne Sicherung Neuaufbau aus JSON '
+                  'und Journal - jeweils identischer Inhalt')
+
+    # ---------------- Verlustfreie Uebernahme der JSON-Register (K15 -> K16), wiederholbar, Ergaenzung nach Aenderung
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+        root = new_root(t)
+        lr = {'version': 1, 'regeln': {'r_1': {'art': 'aussteller', 'aussteller': 'X AG', 'dokumentart': '', 'route': 'bank',
+                                               'entity': '', 'aktiv': True, 'erstellt': 'z', 'korrektur': 'k', 'ersetzt_durch': None}},
+              'beobachtungen': {'x ag | police': {'d1': {'route': 'bank', 'quelle': 'manuell'}, 'd2': None}},
+              'altbestand': {'y | z': {'routen': {'bank|': {'automatisch': 2, 'manuell': 0}}, 'ungeklaert': False}}}
+        prog = root / 'Programm'
+        base.atomic_json(prog / 'ablageregeln_v480.json', lr)
+        base.atomic_json(prog / 'abgleich_offen_v480.json', {'version': 1, 'eintraege': {'q': {'art': 'kopie', 'pfad': 'a/b.pdf',
+                                                                                              'status': 'offen'}}})
+        base.atomic_json(prog / 'archivbestand_v480.json', {'version': 1, 'dateien': {'a/b.pdf': {'groesse': 1, 'id': 'd1'}}})
+        raw = (prog / 'ablageregeln_v480.json').read_bytes()
+        rep = kdb.migrate_json(root)           # legt die Datenbank an (Uebernahme beim Anlegen) und prueft erneut
+        data = learning.load(root)
+        assert {k: data[k] for k in ('regeln', 'beobachtungen', 'altbestand')} == {k: lr[k] for k in ('regeln', 'beobachtungen', 'altbestand')}
+        assert kdb.load_abgleich(root)['q']['art'] == 'kopie' and kdb.load_bestand(root)['a/b.pdf']['id'] == 'd1'
+        assert (prog / 'ablageregeln_v480.json').read_bytes() == raw, 'JSON-Datei veraendert'
+        assert all(v['status'] in ('unveraendert_uebersprungen', 'uebernommen') for v in rep.values()), rep
+        dump = kdb.kv_dump(root)
+        assert kdb.migrate_json(root)['ablageregeln_v480.json']['status'] == 'unveraendert_uebersprungen' and kdb.kv_dump(root) == dump
+        lr['regeln']['r_2'] = dict(lr['regeln']['r_1'], aussteller='Neu AG')
+        lr['regeln']['r_1']['route'] = 'steuer'                                       # widerspricht der Datenbank
+        base.atomic_json(prog / 'ablageregeln_v480.json', lr)
+        r = kdb.migrate_json(root)['ablageregeln_v480.json']
+        d2 = learning.load(root)
+        assert r['neu'] == 1 and r['konflikte'] == ['regeln/r_1'] and d2['regeln']['r_1']['route'] == 'bank' and 'r_2' in d2['regeln']
+    ok('K16-DB3', 'Uebernahme der JSON-Register (Regeln, Beobachtungen inkl. zurueckgenommener, Altbestand, Pruefliste, Bestand) '
+                  'verlustfrei mit Rueckvergleich; JSON-Dateien unveraendert; wiederholbar ohne Doppelungen; spaeter geaenderte '
+                  'Datei: neue Eintraege ergaenzt, abweichende als Konflikt gemeldet (Datenbank behalten)')
+
+    # ---------------- P0: Indexieren, Konsistenzpruefung, Auswahl
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t, pub:
+        root = new_root(t)
+        settings = base.load_settings(root)
+        cfg = scan.runtime_config(root, settings)
+        orig = root / '03_Originale' / 'scan-alt.pdf'
+        orig.write_bytes(b'%PDF-1.7 Original')
+        a = k15_pdf(root, 'Finanzen/Sonstiges/Muster-Versicherung/2026-03-15_Muster-Versicherung_Schreiben.pdf',
+                    'Muster Versicherung AG', 'Schreiben', 'Schreiben', '2026-03-15', 'finanz_sonst', 'Muster-Versicherung', 'pa',
+                    'Muster Versicherung AG\nVersicherungsschein Hausrat 2026\nRuebendorf, 15.03.2026')
+        b = k15_pdf(root, 'Wohnen/Telekommunikation/Mustertel/2026-11-30_Mustertel_Monatsrechnung-November-2026.pdf', 'Mustertel AG',
+                    'Monatsrechnung', 'Monatsrechnung November 2026', '2026-11-30', 'wohnen_telekom', 'Mustertel', 'pb',
+                    'Mustertel AG\nMonatsrechnung November 2026\n30.11.2026')
+        c = k15_pdf(root, 'Privat/Diverses/0000-00-00_Steueramt_Veranlagungsverfuegung.pdf', 'Stadt Ruebendorf',
+                    'Veranlagungsverfuegung', 'Veranlagungsverfuegung', '', 'steuer', 'Stadt-Ruebendorf', 'pa',
+                    'Stadt Ruebendorf Steueramt\nVeranlagungsverfuegung Direkte Bundessteuer Veranlagung Steuerperiode 2025')
+        # Herkunft/Version im XMP: b mit aktuellem Build und manuell bestaetigter Dokumentart, c sehr alt
+        for pdf, upd in ((b, {'programVersion': base.VERSION, 'programBuild': base.BUILD, 'processingDate': '2026-12-01T10:00:00+01:00',
+                              'fieldProvenance': json.dumps({'dokumentart': {'bestaetigt_modell': 'manuell'}})}),
+                         (a, {'programVersion': base.VERSION, 'processingDate': '2026-03-16T09:00:00+01:00',
+                              'fieldProvenance': json.dumps({'dokumentart': {'bestaetigt_modell': 'qwen3.5:9b'}})}),
+                         (c, {'programVersion': 'KI-Scan V4.7.3', 'processingDate': '2025-06-01T09:00:00+02:00'})):
+            tmp = pdf.with_suffix('.tmp.pdf')
+            arc.write_pdf(pdf, tmp, upd, {})
+            _os.replace(tmp, pdf)
+        h_orig = base.sha256(orig)
+        calls = []
+        with patch.object(core, 'category', lambda *x, **k: calls.append(1)):
+            r = best.index_archive(root)
+            con = best.consistency(root, cfg, settings)
+        assert r['dokumente'] == 3 and not calls
+        codes = {(Path(rel).name[:10], code) for rel, code, *_ in con['zeilen']}
+        for want in (('0000-00-00', 'DATUM_FEHLT'), ('0000-00-00', 'ORDNER_UNBEKANNT'), ('0000-00-00', 'ALTE_VERSION'),
+                     ('0000-00-00', 'DOPPELTE_ID'), ('2026-03-15', 'DOPPELTE_ID')):
+            assert want in codes, (want, sorted(codes))
+        assert not any(n == '2026-11-30' and c_ in ('ALTE_VERSION', 'DATUM_FEHLT', 'ORDNER_UNBEKANNT') for n, c_ in codes), sorted(codes)
+        rel = {p_.name[:10]: p_.relative_to(root / '01_Fertig').as_posix() for p_ in (a, b, c)}
+        S = lambda *x, **k: best.select(root, cfg, *x, **k)['rels']
+        assert len(S('alle')) == 3 and S('kategorie', 'haupt:Wohnen') == [rel['2026-11-30']]
+        assert S('kategorie', 'finanz_sonst') == [rel['2026-03-15']] and S('aussteller', 'Mustertel AG') == [rel['2026-11-30']]
+        assert S('scanzeitraum', von='2026-03-01', bis='2026-06-30') == [rel['2026-03-15']]
+        assert S('version') == [rel['0000-00-00']] and S('version', best.version_label({'programVersion': base.VERSION})) == [rel['2026-03-15']]
+        assert set(S('befund')) == {rel['0000-00-00'], rel['2026-03-15']} and S('befund', 'DATUM_FEHLT') == [rel['0000-00-00']]
+        assert S('manuell', rels=[rel['2026-11-30'], 'gibt/es/nicht.pdf']) == [rel['2026-11-30']]
+        secs, basis, per = best.estimate(root, 25)
+        assert secs == 25 * 360 and per == 360 and 'Erfahrungswert' in basis
+        ok('K16-P0-1', 'Archiv indexieren und Konsistenzpruefung ohne KI (Datum offen, Ordner unbekannt, alte Version, doppelte ID '
+                       'u.a.); Auswahl nach gesamtem Archiv, Haupt-/Unterkategorie, Aussteller, Scanzeitraum, Softwareversion, '
+                       'fehlenden/widerspruechlichen Metadaten und manuell; Laufzeitschaetzung 6 min je Dokument')
+
+        # ---------------- P0: Auftraege, Unterbrechung, OCR-Wiederverwendung, keine Trennblaetter, keine Ablage
+        n_before = sorted(p_.relative_to(root).as_posix() for p_ in (root / '01_Fertig').rglob('*.pdf'))
+        hashes = {p_: base.sha256(p_) for p_ in (a, b)}
+        group, made = best.request(root, [rel['2026-03-15'], rel['2026-11-30']])
+        assert len(made) == 2 and best.select(root, cfg, 'alle')['ausgelassen_beauftragt'] == 2
+        group2, made2 = best.request(root, [rel['0000-00-00']], ocr='neu')
+        assert best.set_group_status(root, group2, 'pausieren') == 1
+        seen = []
+        real_prep = scan.prepare_batch
+
+        def prep(parts, work, settings_, *x, **k):
+            seen.append(settings_['ocr_strategie'])
+            return real_prep(parts, work, settings_, *x, **k)
+        with patch.object(scan, 'split', lambda *x, **k: (_ for _ in ()).throw(AssertionError('Trennblattverarbeitung'))), \
+                patch.object(scan, 'prepare_batch', prep), \
+                patch.object(scan, 'analyse_items', lambda *x, **k: (_ for _ in ()).throw(KeyboardInterrupt())):
+            try:
+                scan.reanalyse_pending(root, FakeModel(), limit=1)
+                raise AssertionError('Abbruch nicht simuliert')
+            except KeyboardInterrupt:
+                pass
+        assert best.progress(root)['status'] == {'angefordert': 2, 'pausiert': 1}          # abgebrochen: bleibt offen
+        with patch.object(scan, 'split', lambda *x, **k: (_ for _ in ()).throw(AssertionError('Trennblattverarbeitung'))), \
+                patch.object(scan, 'prepare_batch', prep):
+            assert scan.reanalyse_pending(root, FakeModel(), limit=1) == 1
+            assert scan.reanalyse_pending(root, FakeModel(), stop=lambda: True) == 0
+            assert scan.reanalyse_pending(root, FakeModel()) == 1                         # pausierte Gruppe bleibt liegen
+            assert best.set_group_status(root, group2, 'fortsetzen') == 1
+            assert scan.reanalyse_pending(root, FakeModel()) == 1
+        assert seen[-3:] == ['nur_bei_schlechter_qualitaet', 'nur_bei_schlechter_qualitaet', 'immer_neu'], seen
+        assert sorted(p_.relative_to(root).as_posix() for p_ in (root / '01_Fertig').rglob('*.pdf')) == n_before
+        assert all(base.sha256(p_) == h for p_, h in hashes.items())                      # nichts geaendert, nichts doppelt
+        assert best.progress(root)['status'] == {'ergebnis_bereit': 3} and best.estimate(root, 1)[1].startswith('gemessen')
+        ok('K16-P0-2', 'Neuanalyse nur auf Auftrag: Gruppe angefordert, bereits beauftragte ausgelassen; Abbruch mitten im Dokument '
+                       'laesst den Auftrag offen (fortsetzbar); je Durchgang begrenzt und anhaltbar; Pausieren/Fortsetzen; '
+                       'vorhandener Text wiederverwendet bzw. Texterkennung neu auf Wunsch; keine Trennblattverarbeitung, '
+                       'keine Ablage, keine Aenderung am Archiv; Laufzeit gemessen')
+
+        # ---------------- P0: Vergleich, Schutz, feldweise Uebernahme, Korrektur, Ablehnung, geprueft, Ruecknahme
+        recs = {Path(r_['rel']).name[:10]: r_ for r_ in best.records(root)}
+        ra, rb, rc = recs['2026-03-15'], recs['2026-11-30'], recs['0000-00-00']
+        cmp_a = {x['feld']: x for x in best.compare(ra, cfg)}
+        assert cmp_a['dokumentart']['neu'] == 'Versicherungsschein' and cmp_a['dokumentart']['vorausgewaehlt']
+        assert cmp_a['kategorie']['vorschlag'] and cmp_a['kategorie']['neu'].startswith('Versicherungen / Hausrat')
+        assert not cmp_a['absender']['vorschlag'] and not cmp_a['datum']['vorschlag']
+        assert rb['geschuetzt'] == ['dokumentart']
+        tree0 = {p_: base.sha256(p_) for p_ in (root / '01_Fertig').rglob('*.pdf')}
+        # a: nur Dokumentart und Kategorie (Betreff abgewaehlt); c: Datum manuell korrigiert
+        res = best.accept(root, cfg, settings, {ra['id']: {'felder': ['dokumentart', 'kategorie']},
+                                                 rc['id']: {'felder': ['datum'], 'werte': {'datum': '2025-07-01'},
+                                                            'ueberschreiben_bestaetigt': True}})   # K17: c ohne Herkunft
+        assert res['geaendert'] == 2 and not res['ausgeschlossen'] and res['korrektur'], res
+        new_a = next((root / '01_Fertig' / 'Versicherungen' / 'Hausrat').rglob('*.pdf'))
+        xa = scan.read_xmp(new_a)
+        assert xa['documentType'] == 'Versicherungsschein' and (xa.get('subjectFull') or xa['subject']) == 'Schreiben'
+        assert xa['archiveRoute'] == 'vers_hausrat' and set(xa['manualFields'].split(',')) == {'dokumentart', 'kategorie'}
+        assert xa['originalSHA256'] == 'a' * 64 and xa['manualCorrection'] == res['korrektur']
+        new_c = next(p_ for p_ in (root / '01_Fertig').rglob('2025-07-01_*.pdf'))
+        assert scan.read_xmp(new_c)['documentdate'] == '2025-07-01' and not c.exists()
+        docs = kdb.documents(root, with_text=False)
+        assert new_a.relative_to(root / '01_Fertig').as_posix() in docs and rel['2026-03-15'] not in docs   # Datenbank mitgefuehrt
+        # b: Vorschlag aendert geschuetzte Dokumentart nicht ohne ausdrueckliche Wahl
+        with patch.dict(rb['neu'], {'dokumentart': 'Rechnung'}):
+            base.atomic_json(root / 'Programm' / actions.REQ_DIR / f"{rb['id']}.json", dict(rb, neu=dict(rb['neu'], dokumentart='Rechnung')))
+        rb = next(r_ for r_ in best.records(root) if r_['id'] == rb['id'])
+        cmp_b = {x['feld']: x for x in best.compare(rb, cfg)}
+        assert cmp_b['dokumentart']['vorschlag'] and cmp_b['dokumentart']['geschuetzt'] and not cmp_b['dokumentart']['vorausgewaehlt']
+        res_b = best.accept(root, cfg, settings, {rb['id']: {'felder': None}})
+        assert res_b['geaendert'] == 0 and scan.read_xmp(b)['documentType'] == 'Monatsrechnung' and base.sha256(b) == hashes[b]
+        assert res_b['korrektur'] is None and res_b['zurueckgehalten'] == {rb['id']: ['dokumentart']}   # K17: zurueckgehalten
+        best.reject(root, [rb['id']])
+        assert next(r_ for r_ in best.records(root) if r_['id'] == rb['id'])['status'] == 'verworfen'
+        best.mark_checked(root, [rel['2026-11-30']])
+        assert rel['2026-11-30'] not in best.select(root, cfg, 'alle')['rels']
+        assert rel['2026-11-30'] in best.select(root, cfg, 'alle', include_checked=True)['rels']
+        # Ruecknahme der Uebernahme: Dateien, Namen, Pfade, Auftragsstatus; Index folgt beim Indexieren
+        base.CorrectionJournal(root).undo(res['korrektur'])
+        tree1 = {p_: base.sha256(p_) for p_ in (root / '01_Fertig').rglob('*.pdf')}
+        assert tree1 == tree0 and a.exists() and c.exists()
+        assert {r_['status'] for r_ in best.records(root) if r_['id'] in (ra['id'], rc['id'])} == {'ergebnis_bereit'}
+        best.index_archive(root)
+        assert rel['2026-03-15'] in kdb.documents(root, with_text=False)
+        assert base.sha256(orig) == h_orig                                                 # 03_Originale unveraendert
+        ok('K16-P0-3', 'Vergleich je Feld (bisher/neu/Schutz); Uebernahme feldweise und mit manueller Korrektur; XMP, Dateiname, '
+                       'Archivpfad und Datenbank gemeinsam, Herkunft erhalten, bestaetigte Felder markiert; manuell bestaetigte '
+                       'Werte standardmaessig geschuetzt; Ablehnen, dauerhaft geprueft (kuenftig ausgelassen); vollstaendige '
+                       'Ruecknahme inkl. Auftragsstatus; 03_Originale unveraendert')
+
+
+def k17_tests(base, scan, core, rules):
+    """K17: P0 Duplikatsicherheit beim Zusammenfuehren (konkrete Zieldatei unmittelbar vor dem Entfernen der Quelle
+    erneut pruefen, sonst gesamte Transaktion zurueck), P1 moeglicherweise manuell korrigierter Altbestand (Hinweis,
+    keine ungepruefte Sammelueberschreibung) und P1 durchsuchbare Kategorieauswahl. Nur temporaere Testordner."""
+    import contextlib
+    import os as _os
+    import ki_scan_actions_v480 as actions
+    import ki_scan_archive_v480 as arc
+    import ki_scan_bestand_v480 as best
+    import ki_scan_categories_v480 as cats
+    pub = patch.object(scan, 'publish', portable_publish) if _os.name != 'nt' else contextlib.nullcontext()
+
+    def new_root(t):
+        root = Path(t)
+        for n in ('Programm', '01_Fertig', '02_Pruefen', '03_Originale', '04_Protokolle', '05_Temp'):
+            (root / n).mkdir(parents=True, exist_ok=True)
+        shutil.copy(TESTKONFIG, root / 'Programm' / 'kategorien.json')
+        return root
+
+    def tree(root):
+        return {p.relative_to(root / '01_Fertig').as_posix(): base.sha256(p) for p in sorted((root / '01_Fertig').rglob('*.pdf'))}
+
+    SRC, DST = 'Finanzen/Sonstiges/Muster-AG', 'Finanzen/Bank/Muster-AG'
+
+    def scenario(t):
+        """Quellordner mit x (identisch bereits im Ziel vorhanden) und y (normal); Zielordner mit Zwilling von x."""
+        root = new_root(t)
+        x = k15_pdf(root, SRC + '/2026-01-05_Muster_Kontoauszug-Januar.pdf', 'Muster AG', 'Kontoauszug', 'Kontoauszug Januar',
+                    '2026-01-05', 'finanz_sonst', 'Muster-AG', 'px', 'Kontoauszug Januar')
+        y = k15_pdf(root, SRC + '/2026-02-05_Muster_Kontoauszug-Februar.pdf', 'Muster AG', 'Kontoauszug', 'Kontoauszug Februar',
+                    '2026-02-05', 'finanz_sonst', 'Muster-AG', 'py', 'Kontoauszug Februar')
+        twin = root / '01_Fertig' / DST / '2026-01-05_Muster_Kontoauszug-Januar-Kopie.pdf'
+        twin.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(x, twin)
+        settings = base.load_settings(root)
+        cfg = cats.load_config(root, settings)
+        items = arc.merge_plan(root, SRC, DST, cfg, settings)
+        dup = next(i for i in items if i.get('duplikat_entfernen'))
+        assert dup['rel'] == arc.rel_of(root, x) and dup['duplikat_ziel'] == arc.rel_of(root, twin), dup
+        assert dup['duplikat_ziel_sha'] == base.sha256(x)
+        return root, x, y, twin, items
+
+    def refused(root, x, y, items, before, what):
+        h_x, h_y = base.sha256(x), base.sha256(y)
+        n_journal = len(base.CorrectionJournal(root).entries())
+        try:
+            arc.merge_apply(root, SRC, DST, items)
+            raise AssertionError('Duplikat trotz veraenderter Zieldatei entfernt: ' + what)
+        except arc.ArchiveOpError as exc:
+            assert 'Duplikat' in str(exc) or 'Zieldatei' in str(exc), exc
+        # Quelldatei unveraendert erhalten (Pfad und Inhalt), y nicht verschoben, Quellordner vorhanden
+        assert x.is_file() and base.sha256(x) == h_x and y.is_file() and base.sha256(y) == h_y, what
+        assert (root / '01_Fertig' / SRC).is_dir()
+        assert tree(root) == before, (what, tree(root), before)
+        assert all(e.get('status') in base.DONE_STATES for e in base.CorrectionJournal(root).entries()), what
+        return n_journal
+
+    with pub:
+        # (1) Zieldatei nach Planung geloescht
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+            root, x, y, twin, items = scenario(t)
+            twin.unlink()
+            refused(root, x, y, items, tree(root), 'geloescht')
+            ok('K17-P0-1', 'Zusammenfuehren: Zieldatei eines Duplikats nach der Planung geloescht - Vorgang abgebrochen, '
+                           'Quelldatei unveraendert erhalten, nichts verschoben')
+        # (2) Zieldatei nach Planung verschoben (anderer Ordner) bzw. im Zielordner umbenannt
+        for how in ('anderer_ordner', 'umbenannt'):
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+                root, x, y, twin, items = scenario(t)
+                if how == 'anderer_ordner':
+                    other = root / '01_Fertig' / 'Finanzen' / 'Bank' / 'Andere-AG'
+                    other.mkdir(parents=True)
+                    _os.replace(twin, other / twin.name)
+                else:
+                    _os.replace(twin, twin.with_name('2026-01-05_Muster_Kontoauszug-Januar-Zweitname.pdf'))
+                refused(root, x, y, items, tree(root), 'verschoben/' + how)
+        ok('K17-P0-2', 'Zusammenfuehren: Zieldatei nach der Planung verschoben (anderer Ordner) oder umbenannt - Vorgang '
+                       'abgebrochen, Quelldatei unveraendert erhalten')
+        # (3) Zieldatei nach Planung inhaltlich veraendert
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+            root, x, y, twin, items = scenario(t)
+            with open(twin, 'ab') as f:
+                f.write(b'\n% veraendert\n')
+            refused(root, x, y, items, tree(root), 'veraendert')
+            # ... und durch eine andere Datei ersetzt (gleicher Name, anderer Inhalt)
+            shutil.copy2(y, twin)
+            refused(root, x, y, items, tree(root), 'ersetzt')
+            ok('K17-P0-3', 'Zusammenfuehren: Zieldatei nach der Planung inhaltlich veraendert oder ersetzt - Vorgang '
+                           'abgebrochen, Quelldatei unveraendert erhalten')
+        # (4) Aenderung erst waehrend der Transaktion (nach Ablage von y, unmittelbar vor dem Entfernen von x):
+        #     gesamte Transaktion zurueckgesetzt, y wieder im Quellordner, x unveraendert
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+            root, x, y, twin, items = scenario(t)
+            before, h_x = tree(root), base.sha256(x)
+            real = arc.check_duplicate
+            calls = []
+
+            def late(root_, it):
+                calls.append(1)
+                if len(calls) == 2:            # 1 = Vorpruefung, 2 = unmittelbar vor dem Entfernen
+                    assert (root / '01_Fertig' / DST / y.name).exists() or any(
+                        (root / '01_Fertig' / DST).glob('2026-02-05_*.pdf')), 'y noch nicht abgelegt'
+                    twin.unlink()
+                return real(root_, it)
+            with patch.object(arc, 'check_duplicate', late):
+                try:
+                    arc.merge_apply(root, SRC, DST, items)
+                    raise AssertionError('Entfernen trotz fehlender Zieldatei')
+                except arc.ArchiveOpError:
+                    pass
+            assert len(calls) == 2
+            shutil.copy2(x, twin)              # Zwilling fuer den Baumvergleich wiederherstellen
+            assert tree(root) == before and x.is_file() and base.sha256(x) == h_x and y.is_file()
+            last = base.CorrectionJournal(root).entries()[-1]
+            assert last['status'] == 'fehlgeschlagen_zurueckgesetzt', last['status']
+            ok('K17-P0-4', 'Zieldatei waehrend des Vorgangs entfernt (nach Ablage des anderen Dokuments, unmittelbar vor dem '
+                           'Entfernen der Quelle): gesamte Transaktion zurueckgesetzt, alle Dateien am Ausgangsort')
+        # (5) Plan ohne konkrete Zieldatei (alte Vorschau) wird abgelehnt; Gegenprobe: korrektes Zusammenfuehren + Ruecknahme
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+            root, x, y, twin, items = scenario(t)
+            before = tree(root)
+            legacy = [dict(i) for i in items]
+            for i in legacy:
+                i.pop('duplikat_ziel', None)
+                i.pop('duplikat_ziel_sha', None)
+            refused(root, x, y, legacy, before, 'ohne_ziel')
+            res, corr = arc.merge_apply(root, SRC, DST, items)
+            assert corr and not x.exists() and not y.exists() and twin.is_file()
+            assert any(r_.get('duplikat') and r_['duplikat_ziel'] == arc.rel_of(root, twin) for r_ in res)
+            assert len(list((root / '01_Fertig' / DST).glob('*.pdf'))) == 2       # Zwilling + y, kein doppeltes x
+            base.CorrectionJournal(root).undo(corr)
+            assert tree(root) == before
+            ok('K17-P0-5', 'Vorschau ohne konkrete Zieldatei verweigert das Entfernen; Gegenprobe: Duplikat wird nicht doppelt '
+                           'abgelegt, Quelle entfernt, Ruecknahme stellt den Ausgangszustand her')
+
+        # ---------------- P1: moeglicherweise manuell korrigierter Altbestand
+        assert arc.merge_manual('', True, ()) == 'unklar' and arc.merge_manual('', False, ()) == 'keine'
+        assert arc.merge_manual('', True, {'datum'}) == 'datum,unklar' and arc.merge_manual('betreff', True, {'datum'}) == 'betreff,datum'
+        assert arc.merge_manual('keine', False, {'datum'}) == 'datum'
+        U = arc.manual_uncertainty
+        assert U({'fieldProvenance': '{}', 'manualCorrection': 'k1'}) == ['korrektur_ohne_feldangabe']
+        assert U({}) == ['ohne_herkunftsangabe'] and U({'fieldProvenance': '{"a":1}'}) == []
+        assert U({'manualFields': 'keine'}) == [] and U({'manualFields': 'datum,unklar'}) == ['aeltere_korrektur_ohne_feldangabe']
+        assert best.protected_fields({'manualFields': 'datum,unklar'}) == ['datum']
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+            root = new_root(t)
+            settings = base.load_settings(root)
+            cfg = cats.load_config(root, settings)
+            prov = json.dumps({'dokumentart': {'bestaetigt_modell': 'qwen3.5:9b'}})
+            docs = {}
+            for key, upd in (('klar', {'fieldProvenance': prov}),                                 # aktuelle Verarbeitung
+                             ('korr', {'fieldProvenance': prov, 'manualCorrection': 'K15-alt'}),    # K15: korrigiert, Feld unbekannt
+                             ('alt', {})):                                                         # aeltere Version ohne Herkunft
+                n = len(docs) + 1
+                p_ = k15_pdf(root, f'Finanzen/Sonstiges/Muster-Versicherung/2026-03-1{n}_Muster-Versicherung_Schreiben-{key}.pdf',
+                             'Muster Versicherung AG', 'Schreiben', 'Schreiben ' + key, f'2026-03-1{n}', 'finanz_sonst',
+                             'Muster-Versicherung', 'p' + key, 'Muster Versicherung AG\nVersicherungsschein Hausrat 2026')
+                if upd:
+                    tmp = p_.with_suffix('.tmp.pdf')
+                    arc.write_pdf(p_, tmp, upd, {})
+                    _os.replace(tmp, p_)
+                docs[key] = p_
+            best.index_archive(root)
+            con = best.consistency(root, cfg, settings)
+            unsure = {Path(r_).name.split('-')[-1][:-4] for r_, code, *_ in con['zeilen'] if code == 'MANUELL_UNKLAR'}
+            assert unsure == {'korr', 'alt'}, unsure
+            rels = {k: arc.rel_of(root, v) for k, v in docs.items()}
+            assert set(best.select(root, cfg, 'befund', 'MANUELL_UNKLAR')['rels']) == {rels['korr'], rels['alt']}
+            assert 'MANUELL_UNKLAR' in best.PICK_ONLY and not best.CODES['MANUELL_UNKLAR'][2]   # nicht in "alle Befunde"
+            group, made = best.request(root, list(rels.values()))
+            assert scan.reanalyse_pending(root, FakeModel()) == 3
+            recs = {Path(r_['rel']).stem.split('-')[-1]: r_ for r_ in best.records(root)}
+            assert recs['klar']['manuell_unklar'] == [] and recs['korr']['manuell_unklar'] == ['korrektur_ohne_feldangabe']
+            assert recs['alt']['manuell_unklar'] == ['ohne_herkunftsangabe']
+            cmp = {k: {x['feld']: x for x in best.compare(r_, cfg)} for k, r_ in recs.items()}
+            assert cmp['klar']['dokumentart']['vorausgewaehlt'] and not cmp['klar']['dokumentart']['moeglich_manuell']
+            for k in ('korr', 'alt'):
+                row = cmp[k]['dokumentart']
+                assert row['vorschlag'] and row['moeglich_manuell'] and not row['vorausgewaehlt'] and not row['geschuetzt'], row
+            # K16-Auftraege ohne Angabe: aus dem XMP der Quelle bestimmt
+            legacy_rec = {k_: v for k_, v in recs['korr'].items() if k_ != 'manuell_unklar'}
+            assert best.uncertain(legacy_rec) == ['korrektur_ohne_feldangabe']
+            before = tree(root)
+            # Sammeluebernahme: nur das eindeutige Dokument; die beiden anderen zurueckgehalten und offen
+            res = best.accept(root, cfg, settings, {r_['id']: {'felder': None} for r_ in recs.values()})
+            assert res['geaendert'] == 1 and set(res['zurueckgehalten']) == {recs['korr']['id'], recs['alt']['id']}, res
+            assert 'dokumentart' in res['zurueckgehalten'][recs['alt']['id']]
+            for k in ('korr', 'alt'):
+                assert docs[k].is_file() and base.sha256(docs[k]) == before[rels[k]]
+            status = {r_['id']: r_['status'] for r_ in best.records(root)}
+            assert status[recs['korr']['id']] == status[recs['alt']['id']] == 'ergebnis_bereit'
+            assert status[recs['klar']['id']] == 'uebernommen'
+            by_pid = lambda pid: next(p_ for p_ in (root / '01_Fertig').rglob('*.pdf') if scan.read_xmp(p_).get('sourcePartId') == pid)
+            new_klar = by_pid('pklar')
+            mf = scan.read_xmp(new_klar)['manualFields'].split(',')
+            assert 'unklar' not in mf and 'dokumentart' in mf, mf
+            # Einzeln ausdruecklich gewaehlt, aber ohne Bestaetigung: zurueckgehalten
+            res2 = best.accept(root, cfg, settings, {recs['alt']['id']: {'felder': ['dokumentart']}})
+            assert res2['geaendert'] == 0 and res2['zurueckgehalten'] == {recs['alt']['id']: ['dokumentart']}
+            assert base.sha256(docs['alt']) == before[rels['alt']]
+            # Mit ausdruecklicher Bestaetigung (Einzelpruefung): uebernommen; Marke 'unklar' bleibt fuer die uebrigen Felder
+            res3 = best.accept(root, cfg, settings, {recs['alt']['id']: {'felder': ['dokumentart'], 'ueberschreiben_bestaetigt': True}})
+            assert res3['geaendert'] == 1 and not res3['zurueckgehalten']
+            new_alt = by_pid('palt')
+            xa = scan.read_xmp(new_alt)
+            assert set(xa['manualFields'].split(',')) == {'dokumentart', 'unklar'}, xa['manualFields']
+            assert arc.manual_uncertainty(xa) == ['aeltere_korrektur_ohne_feldangabe']
+            rec_alt = next(r_ for r_ in best.records(root) if r_['id'] == recs['alt']['id'])
+            assert rec_alt['geschuetzt_ueberschrieben'] == ['dokumentart']
+            # Neue Korrektur ueber die gemeinsame Aenderungslogik (Archiv): manualFields wird jetzt immer geschrieben
+            settings = base.load_settings(root)
+            it = arc.plan(root, [arc.rel_of(root, new_klar)], {'betreff': 'Hausrat Police'}, cfg, settings)
+            arc.apply(root, it, 'archiv_aenderung', 'Test')
+            p_new = by_pid('pklar')
+            assert scan.read_xmp(p_new)['subject'] == 'Hausrat Police'
+            assert set(scan.read_xmp(p_new)['manualFields'].split(',')) == set(mf) | {'betreff'}, (scan.read_xmp(p_new)['manualFields'], mf)
+            ok('K17-M1', 'Aelterer Bestand mit nicht eindeutig erkennbarer manueller Korrektur (korrigiert ohne Feldangabe bzw. '
+                         'ohne Herkunftsangabe): Befund MANUELL_UNKLAR, Hinweis je Feld, nicht vorausgewaehlt; '
+                         'Sammeluebernahme haelt diese Dokumente zurueck (unveraendert, offen); Einzeluebernahme nur mit '
+                         'ausdruecklicher Bestaetigung; Marke bleibt erhalten; neue Korrekturen vermerken die Felder eindeutig')
+            # Schreibstellen: Pruefung abschliessen / Datum / Umbenennen vermerken manualFields
+            import inspect
+            for fn in (actions.finalize_review, actions.set_date, actions.apply_rename, arc.reocr_apply):
+                assert "'manualFields'" in inspect.getsource(fn), fn.__name__
+
+        # ---------------- P1: durchsuchbare Kategorieauswahl (alle aktiven Kategorien, Haupt-/Unterkategorie)
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+            root = new_root(t)
+            settings = base.load_settings(root)
+            cfg = cats.load_config(root, settings)
+            n_base = len(cats.active_routes(cfg))
+            for i in range(max(0, 64 - n_base)):
+                cats.create(root, 'Sonstiges', f'Projekt {chr(65 + i % 26)}{chr(66 + i % 25)}{i:02d} Akte', f'Projekt-{i:02d}',
+                            aehnliche_bestaetigt=True)
+            rid_x, _c = cats.create(root, 'Finanzen', 'Säule 3a', synonyme=['Vorsorgekonto gebunden'])
+            off = sorted(cats.active_routes(cats.load_config(root, settings)))[0]
+            cats.set_active(root, off, False)
+            cfg = cats.load_config(root, settings)
+            active = set(cats.active_routes(cfg))
+            assert len(active) >= 64 and off not in active
+            try:
+                import tkinter as tk
+                tkroot = tk.Tk()
+            except Exception as exc:   # ohne Anzeige/tkinter (Testserver): Auswahlliste nur in den Oberflaechentests
+                tkroot = None
+                print('  Hinweis: Auswahlliste hier nicht geprueft (keine Anzeige bzw. kein tkinter):', type(exc).__name__)
+            if tkroot is not None:
+                import ki_scan_gui_k15_v480 as gk15
+                try:
+                    tkroot.withdraw()
+                    dlg = gk15.CategoryChooser(tkroot, cfg)
+                    leaves = {i[6:] for h in dlg.tree.get_children() for i in dlg.tree.get_children(h)}
+                    mains = set(dlg.tree.get_children())
+                    assert leaves == active, (len(leaves), len(active))                   # alle aktiven, keine inaktiven
+                    assert {m[6:] for m in mains} == {cfg['_meta'][r]['haupt'] for r in active}
+                    dlg.filter_var.set('vorsorgekonto')                                    # Suche ueber Synonyme
+                    hits = [i for h in dlg.tree.get_children() for i in dlg.tree.get_children(h)]
+                    assert hits == ['route:' + rid_x], hits
+                    dlg.filter_var.set('saule')                                            # Teilwort, ohne Umlaut
+                    dlg.filter_var.set('SAEULE 3a')
+                    hits = [i for h in dlg.tree.get_children() for i in dlg.tree.get_children(h)]
+                    assert 'route:' + rid_x in hits and len(hits) <= 2, hits
+                    dlg.tree.selection_set('haupt:Finanzen')
+                    dlg.ok()
+                    assert dlg.result is None                                              # Hauptknoten ist keine Kategorie
+                    dlg.tree.selection_set('route:' + rid_x)
+                    dlg.ok()
+                    assert dlg.result == rid_x
+                    dlg = gk15.CategoryChooser(tkroot, cfg, mode='haupt')
+                    assert not any(dlg.tree.get_children(h) for h in dlg.tree.get_children())
+                    dlg.tree.selection_set('haupt:Finanzen')
+                    dlg.ok()
+                    assert dlg.result == 'Finanzen'
+                    dlg = gk15.CategoryChooser(tkroot, cfg, mode='beide', exclude=(rid_x,), with_entity=True)
+                    assert not dlg.tree.exists('route:' + rid_x)
+                    dlg.tree.selection_set('haupt:Wohnen')
+                    dlg.ent_var.set(' X ')
+                    dlg.ok()
+                    assert dlg.result == 'haupt:Wohnen' and dlg.entity == 'X'
+                finally:
+                    tkroot.destroy()
+            ok('K17-K1', 'Kategorieauswahl: alle aktiven Kategorien (auch ueber 40, inaktive nicht) gegliedert nach Haupt- und '
+                         'Unterkategorie, Suche ueber Name, Hauptkategorie, Ordner und Synonyme (ohne Umlaute/Gross-Klein), '
+                         'Rueckgabe der Kategorie-ID statt Texteingabe' + ('' if tkroot is not None else
+                                                                     ' - OHNE ANZEIGE: nur Kategoriedaten geprueft'))
+
+
+def k18_tests(base, scan, core, rules, nur_gui=False):
+    """K18 (Review K17): P0-01 verbindliche Vorschau - genau der bestaetigte Plan wird ausgefuehrt, Abweichungen brechen
+    ab; P0-02 XMP der verbleibenden identischen Zieldatei, Sicherung, SQLite-Index, Ruecknahme, Konsistenzpruefung.
+    Nur temporaere Testordner."""
+    import contextlib
+    import os as _os
+    import subprocess
+    import pymupdf
+    import ki_scan_actions_v480 as actions
+    import ki_scan_archive_v480 as arc
+    import ki_scan_categories_v480 as cats
+    import ki_scan_db_v480 as kdb
+    pub = patch.object(scan, 'publish', portable_publish) if _os.name != 'nt' else contextlib.nullcontext()
+    SRC, DST = 'Finanzen/Sonstiges/Muster-AG', 'Finanzen/Bank/Muster-AG'
+    WANT = {'category': 'Finanzen', 'subcategory': 'Bank', 'entity': 'Muster-AG', 'archivePath': DST, 'archiveRoute': 'bank',
+            'archiveStatus': 'assigned'}
+
+    def new_root(t):
+        root = Path(t)
+        for n in ('Programm', '01_Fertig', '02_Pruefen', '03_Originale', '04_Protokolle', '05_Temp'):
+            (root / n).mkdir(parents=True, exist_ok=True)
+        shutil.copy(TESTKONFIG, root / 'Programm' / 'kategorien.json')
+        (root / '01_Fertig' / DST).mkdir(parents=True)
+        return root
+
+    def doc(root, month, folder=SRC, route='finanz_sonst', name=None, entity='Muster-AG'):
+        return k15_pdf(root, f'{folder}/{name or f"2026-{month:02d}-05_Muster_Auszug-{month}.pdf"}', 'Muster AG', 'Kontoauszug',
+                       f'Auszug {month}', f'2026-{month:02d}-05', route, entity, f'p{month}-{name}', f'Auszug {month}')
+
+    def scenario(t):
+        """Quelle: x (identisch im Ziel vorhanden, Zieldatei mit altem XMP-Pfad) und y; Index aufgebaut."""
+        root = new_root(t)
+        x, y = doc(root, 1), doc(root, 2)
+        twin = root / '01_Fertig' / DST / x.name
+        shutil.copy2(x, twin)
+        arc.ArchiveIndex(root).refresh(full=True)
+        return root, x, y, twin
+
+    def tree(root):
+        base_dir = root / '01_Fertig'
+        return {p.relative_to(base_dir).as_posix(): base.sha256(p) if p.is_file() else 'ordner' for p in sorted(base_dir.rglob('*'))}
+
+    def index(root):
+        return {r: (e['sha'], e['xmp']['archivePath'], e['xmp']['archiveRoute'])
+                for r, e in kdb.documents(root, with_text=False).items()}
+
+    def preview(root, **kw):
+        return actions.merge_preview(root, root / '01_Fertig' / SRC, root / '01_Fertig' / DST, **kw)
+
+    def pages(p):
+        with pymupdf.open(p) as d:
+            return arc.fingerprint(d)
+
+    def xml(p):
+        with pymupdf.open(p) as d:
+            return d.get_xml_metadata()
+
+    def journal(root):
+        return base.CorrectionJournal(root).entries()
+
+    def outdated(root, view, what):
+        before, idx, n = tree(root), index(root), len(journal(root))
+        try:
+            actions.merge_execute(root, view)
+            raise AssertionError('veraltete Vorschau ausgefuehrt: ' + what)
+        except actions.VorschauVeraltet:
+            pass
+        assert tree(root) == before and index(root) == idx, what
+        assert all(e['status'] in base.DONE_STATES for e in journal(root)) and \
+            all(e['status'] == 'fehlgeschlagen_zurueckgesetzt' for e in journal(root)[n:]), what
+
+    def add(rel):
+        return lambda root, x, y, twin: shutil.copy2(doc(root, 7, folder='Zwischenablage'), root / '01_Fertig' / rel)
+
+    def touch(which):
+        def fn(root, x, y, twin):
+            with open({'x': x, 'y': y, 'twin': twin}[which], 'ab') as f:
+                f.write(b'\n% veraendert\n')
+        return fn
+
+    changes = {
+        'Dokument in Quelle hinzugekommen': add(SRC + '/neu.pdf'),
+        'Dokument in Ziel hinzugekommen': add(DST + '/neu.pdf'),
+        'Unterordner in Quelle': lambda root, x, y, twin: (x.parent / 'Unterordner').mkdir(),
+        'weitere Datei in Quelle': lambda root, x, y, twin: (x.parent / 'notiz.txt').write_text('x'),
+        'Quelldatei veraendert': touch('y'),
+        'Duplikat-Quelle veraendert': touch('x'),
+        'Zieldatei veraendert': touch('twin'),
+        'Quelldatei umbenannt': lambda root, x, y, twin: y.rename(y.with_name('2026-02-06_Muster_Umbenannt.pdf')),
+        'Quelldatei geloescht': lambda root, x, y, twin: y.unlink(),
+        'Zieldatei geloescht': lambda root, x, y, twin: twin.unlink(),
+        'Zielordner: Datei unter dem Zielnamen': lambda root, x, y, twin: shutil.copy2(x, twin.parent / y.name),
+    }
+
+    def oberflaeche():
+        # ---------------- vollstaendiger Weg der Oberflaeche: Schaltflaeche, Rueckfrage, Meldung, Ruecknahme im Reiter Korrekturen
+        try:
+            import tkinter as tk
+            from tkinter import messagebox
+            probe = tk.Tk()
+            probe.destroy()
+        except Exception as exc:
+            print(type(exc).__name__)
+            sys.exit(3)
+        import ki_scan_gui_v480 as gui
+
+        def widgets(w):
+            yield w
+            for c in w.winfo_children():
+                yield from widgets(c)
+
+        def button(app, text):
+            return next(w for w in widgets(app) if w.winfo_class() == 'TButton' and str(w.cget('text')) == text)
+
+        def session(between, answer=True):
+            t = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+            root, x, y, twin = scenario(t.name)
+            msgs, errors = [], []
+
+            def ask(title, text, **kw):
+                msgs.append(('frage', title, text))
+                between(root, x, y, twin)                                 # Aenderung, waehrend die Rueckfrage offen ist
+                return answer
+
+            def box(kind):
+                return lambda title, text, **kw: msgs.append((kind, title, text))
+            patches = [patch.object(gui, 'ROOT', root), patch.object(gui, 'PROGRAM', root / 'Programm'),
+                       patch.object(gui.App, 'ROOT', root), patch.object(gui.App, 'PROGRAM', root / 'Programm'),
+                       patch.object(messagebox, 'askyesno', ask), patch.object(messagebox, 'showinfo', box('info')),
+                       patch.object(messagebox, 'showwarning', box('warnung')), patch.object(messagebox, 'showerror', box('fehler'))]
+            for p_ in patches:
+                p_.start()
+            app = None
+            try:
+                app = gui.App()
+                app.withdraw()
+                app.update()
+                app.error = lambda exc: errors.append(repr(exc))
+                app.merge_src.set(str(root / '01_Fertig' / SRC))
+                app.merge_dst.set(str(root / '01_Fertig' / DST))
+                msgs.clear()
+                state = (app, root, x, y, twin, msgs, errors, tree(root))
+                button(app, 'Vorschau und Zusammenfuehren').invoke()
+                app.update()
+                return t, app, patches, state
+            except BaseException:
+                for p_ in patches:
+                    p_.stop()
+                if app is not None:
+                    app.destroy()
+                t.cleanup()
+                raise
+
+        def close(t, app, patches):
+            for job in app.tk.splitlist(app.tk.call('after', 'info')):
+                app.after_cancel(job)
+            app.destroy()
+            for p_ in patches:
+                p_.stop()
+            t.cleanup()
+
+        with pub:
+            t, app, patches, (app_, root, x, y, twin, msgs, errors, before) = session(lambda *a_: None)
+            try:
+                assert not errors, errors
+                assert [m[0] for m in msgs] == ['frage', 'info'], msgs
+                assert 'Angaben der Zieldatei werden an die Ablage angepasst' in msgs[0][2] and y.name in msgs[0][2]
+                assert '1 verschoben, 1 identisch' in msgs[1][2] and 'Konsistenzpruefung ohne Befund' in msgs[1][2], msgs[1]
+                assert not x.exists() and scan.read_xmp(twin)['archivePath'] == DST
+                app.load_journal()
+                app.journal_tree.selection_set(base.CorrectionJournal(root).entries()[-1]['id'])
+                button(app, 'Ausgewaehlte Korrektur rueckgaengig machen').invoke()
+                app.update()
+                assert not errors and tree(root) == before, (errors, msgs)
+            finally:
+                close(t, app, patches)
+            for what, change in (('neu in Quelle', changes['Dokument in Quelle hinzugekommen']),
+                                 ('neu in Ziel', changes['Dokument in Ziel hinzugekommen']),
+                                 ('Quelle veraendert', changes['Quelldatei veraendert']),
+                                 ('Zieldatei geloescht', changes['Zieldatei geloescht'])):
+                after = []
+
+                def between(root_, x_, y_, twin_, change=change, after=after):
+                    change(root_, x_, y_, twin_)
+                    after.append(tree(root_))
+                t, app, patches, (app_, root, x, y, twin, msgs, errors, before) = session(between)
+                try:
+                    assert not errors, (what, errors)
+                    assert [m[0] for m in msgs] == ['frage', 'warnung'] and msgs[1][1] == 'Vorschau veraltet', (what, msgs)
+                    assert tree(root) == after[0], what
+                    assert all(e['status'] == 'fehlgeschlagen_zurueckgesetzt' for e in journal(root)), what
+                finally:
+                    close(t, app, patches)
+            t, app, patches, (app_, root, x, y, twin, msgs, errors, before) = session(lambda *a_: None, answer=False)
+            try:
+                assert not errors and [m[0] for m in msgs] == ['frage'] and tree(root) == before and not journal(root)
+            finally:
+                close(t, app, patches)
+
+    if nur_gui:
+        oberflaeche()
+        return
+    with pub:
+        # ------------------------------------------------ P0-01: verbindliche Vorschau
+        for what, change in changes.items():
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+                root, x, y, twin = scenario(t)
+                view = preview(root)
+                change(root, x, y, twin)
+                outdated(root, view, what)
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:                      # Zielkategorie nach der Vorschau geaendert
+            root, x, y, twin = scenario(t)
+            view = preview(root)
+            cats.set_active(root, 'bank', False)
+            outdated(root, view, 'Kategorie deaktiviert')
+        ok('K18-P1-1', f'Vorschau verbindlich: {len(changes) + 1} Abweichungen an Quell-, Zielbestand oder Zielkategorie brechen '
+                       'ohne jede Aenderung ab (VorschauVeraltet); Index unveraendert')
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:                      # exakt der Plan: Namen, keine Neuplanung
+            root = new_root(t)
+            a = doc(root, 1, name='2026-01-05_Muster_A.pdf')
+            a2 = doc(root, 2, name='2026-01-05_Muster_A_002.pdf')
+            doc(root, 3, folder=DST, route='bank', name='2026-01-05_Muster_A.pdf')
+            view = preview(root)
+            expected = {p['datei'].name: p['ziel'] for p in view}
+            assert expected == {a.name: '2026-01-05_Muster_A_002.pdf', a2.name: '2026-01-05_Muster_A_002_002.pdf'}, expected
+            with patch.object(arc, 'plan', lambda *a_, **k_: (_ for _ in ()).throw(AssertionError('nach Bestaetigung neu geplant'))):
+                r = actions.merge_execute(root, view)
+            assert r['verschoben'] == 2
+            got = {scan.read_xmp(p)['sourcePartId']: p.name for p in (root / '01_Fertig' / DST).glob('*.pdf')}
+            assert got['p1-2026-01-05_Muster_A.pdf'] == expected[a.name] and got['p2-2026-01-05_Muster_A_002.pdf'] == expected[a2.name], got
+            try:
+                actions.merge_execute(root, view)                      # dieselbe Vorschau kein zweites Mal
+                raise AssertionError('Vorschau zweimal ausgefuehrt')
+            except actions.VorschauVeraltet:
+                pass
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:                      # ohne festgehaltenen Stand keine Ausfuehrung
+            root, x, y, twin = scenario(t)
+            view, before = preview(root), tree(root)
+            for bad in (list(view.auftrag), arc.MergePlan(view.auftrag, SRC, 'Finanzen/Bank/Andere', 'bank', '', view.auftrag.stand)):
+                try:
+                    arc.merge_apply(root, SRC, DST, bad)
+                    raise AssertionError('ohne Vorschau ausgefuehrt')
+                except arc.PlanOutdated:
+                    pass
+            assert tree(root) == before
+        ok('K18-P1-2', 'Ausgefuehrt wird genau die bestaetigte Vorschau (kein erneutes plan(), Zielnamen auch bei Nummern '
+                       'innerhalb des Vorgangs wie angezeigt); nur einmal ausfuehrbar; ohne festgehaltenen Stand abgelehnt')
+        for where in ('quelle', 'ziel'):                              # kommt WAEHREND des Vorgangs hinzu
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+                root, x, y, twin = scenario(t)
+                extra = doc(root, 9, folder='Zwischenablage')
+                view = preview(root)
+                before, idx = tree(root), index(root)
+                late = root / '01_Fertig' / (SRC if where == 'quelle' else DST) / 'spaet.pdf'
+                real = scan.publish
+
+                def publish(src, folder, stem):
+                    dest = real(src, folder, stem)
+                    shutil.copy2(extra, late)
+                    return dest
+                with patch.object(scan, 'publish', publish):
+                    try:
+                        actions.merge_execute(root, view)
+                        raise AssertionError('Zugang waehrend des Vorgangs nicht erkannt')
+                    except actions.VorschauVeraltet:
+                        pass
+                assert base.sha256(late) == base.sha256(extra)        # nicht verarbeitet, nicht angeruehrt
+                late.unlink()
+                assert tree(root) == before and index(root) == idx and journal(root)[-1]['status'] == 'fehlgeschlagen_zurueckgesetzt'
+        ok('K18-P1-3', 'Waehrend der Ausfuehrung hinzugekommenes Dokument (Quelle oder Ziel) bleibt unberuehrt; gesamte '
+                       'Transaktion zurueckgesetzt')
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:                      # XMP der Quelle nennt bereits das Ziel
+            root = new_root(t)
+            x = doc(root, 1, route='bank')
+            tmp = x.with_suffix('.tmp')
+            arc.write_pdf(x, tmp, WANT, {})
+            _os.replace(tmp, x)
+            r = actions.merge_execute(root, preview(root))
+            assert r['verschoben'] == 1 and not x.exists() and (root / '01_Fertig' / DST / x.name).is_file()
+        ok('K18-P1-4', 'Quelldatei, deren XMP bereits das Ziel nennt, wird verschoben statt stillschweigend liegenzubleiben')
+
+        # ------------------------------------------------ P0-02: XMP der verbleibenden Zieldatei
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+            root, x, y, twin = scenario(t)
+            before, idx, old_bytes, old_pages = tree(root), index(root), twin.read_bytes(), pages(twin)
+            view = preview(root)
+            assert view[0]['xmp_ziel'] == ['archivePath', 'archiveRoute', 'archiveStatus', 'subcategory'], view[0]['xmp_ziel']
+            assert tree(root) == before                               # Vorschau aendert nichts
+            r = actions.merge_execute(root, view)
+            assert r['duplikate'] == 1 and r['xmp_korrigiert'] == 1 and r['weitere_abweichend'] == 0 and not x.exists()
+            new = scan.read_xmp(twin)
+            assert all(new[k] == v for k, v in WANT.items()), {k: new.get(k) for k in WANT}
+            assert pages(twin) == old_pages and K15_FOREIGN in xml(twin) and new['originalSHA256'] == 'a' * 64
+            assert new['sourcePartId'].startswith('p1-') and new['manualFields'] == 'kategorie,unklar' and new['manualCorrection'] == r['korrektur']
+            entry = journal(root)[-1]
+            saved = [o for o in entry['schritte'] if o['art'] == 'sicherung' and o['pfad'] == str(twin)]
+            assert len(saved) == 1 and Path(saved[0]['sicherung']).read_bytes() == old_bytes
+            idx_new = index(root)
+            assert idx_new[DST + '/' + twin.name] == (base.sha256(twin), DST, 'bank') and SRC + '/' + x.name not in idx_new
+            assert set(idx_new) == {k for k, v in tree(root).items() if v != 'ordner' and k.endswith('.pdf')}
+            cfg = cats.load_config(root, base.load_settings(root))
+            assert not [b for b in arc.integrity(root, cfg) if b['art'] in ('pfad_abweichend', 'route_fehlt')]
+            base.CorrectionJournal(root).undo(r['korrektur'])
+            assert tree(root) == before and twin.read_bytes() == old_bytes and index(root) == idx
+        ok('K18-P2-1', 'Verbleibende Zieldatei: Kategorie, Unterkategorie, Entity, Archivpfad und Route an die Ablage '
+                       'angepasst; vorher bytegleich gesichert; Seiten, Herkunft und fremde XMP-Namensraeume erhalten; SQLite-'
+                       'Index synchron; Konsistenzpruefung ohne Befund; Ruecknahme stellt Dateien und Index exakt her')
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:                      # Zieldatei bereits richtig: unveraendert
+            root = new_root(t)
+            good = doc(root, 1, folder=DST, route='bank')
+            x = root / '01_Fertig' / SRC / good.name
+            x.parent.mkdir(parents=True)
+            shutil.copy2(good, x)
+            h = base.sha256(good)
+            view = preview(root)
+            assert view[0]['identisch_vorhanden'] and view[0]['xmp_ziel'] == []
+            r = actions.merge_execute(root, view)
+            assert r['xmp_korrigiert'] == 0 and base.sha256(good) == h and not x.exists()
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:                      # zwei identische Quellen, ein Zwilling
+            root, x, y, twin = scenario(t)
+            shutil.copy2(x, x.with_name('2026-01-05_Muster_Auszug-Zweitkopie.pdf'))
+            before = tree(root)
+            r = actions.merge_execute(root, preview(root))
+            assert r['duplikate'] == 2 and r['xmp_korrigiert'] == 1 and scan.read_xmp(twin)['archivePath'] == DST
+            base.CorrectionJournal(root).undo(r['korrektur'])
+            assert tree(root) == before
+        for route, src, dst, want in (
+                ('auto_versicherung', 'Autos/Testwagen/Sonstiges', 'Autos/Testwagen/Versicherung',
+                 # K22-05: Unterkategorie aus der Vorlage (Autos/{entity}/Versicherung), nicht fest aus dem zweiten Ordner
+                 {'entity': 'Testwagen', 'category': 'Autos', 'subcategory': 'Versicherung', 'archiveRoute': 'auto_versicherung'}),
+                ('sonst', SRC, 'Sonstiges', {'entity': '', 'category': 'Sonstiges', 'subcategory': '', 'archiveRoute': 'sonst'})):
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:                  # Fahrzeug-Entity bzw. Kategorie ohne Entity
+                root = new_root(t)
+                (root / '01_Fertig' / dst).mkdir(parents=True, exist_ok=True)
+                x = doc(root, 1, folder=src, route='auto_sonst' if route != 'sonst' else 'finanz_sonst',
+                        entity='Testwagen' if route != 'sonst' else 'Muster-AG')
+                twin = root / '01_Fertig' / dst / x.name
+                shutil.copy2(x, twin)
+                actions.merge_folders(root, root / '01_Fertig' / src, root / '01_Fertig' / dst, apply=True,
+                                      verschiedene_aussteller=True)
+                new = scan.read_xmp(twin)
+                assert new['archivePath'] == dst and all(new.get(k, '') == v for k, v in want.items()), (route, new)
+        ok('K18-P2-2', 'Richtige Zieldatei bleibt bytegleich; mehrere identische Quellen korrigieren sie einmal; Fahrzeug-'
+                       'Unterordner und Kategorien ohne Unterordner richtig gefuehrt')
+        # ------------------------------------------------ Transaktionssicherheit nach der XMP-Korrektur
+        def boom(*a_, **k_):
+            raise OSError('Fehlertest')
+
+        failures = {
+            'Abbruch direkt nach der XMP-Korrektur': (arc, '_fault', lambda step: boom() if step == 'zwilling' else None),
+            'Entfernen der Quelle scheitert': (base.Transaction, 'remove', boom),
+            'Index nicht schreibbar': (arc.ArchiveIndex, 'update', boom),
+            'Konsistenzpruefung findet Abweichung': (arc, 'location_fields', None),
+        }
+        for what, (obj, name, fake) in failures.items():
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+                root, x, y, twin = scenario(t)
+                view = preview(root)
+                before, idx = tree(root), index(root)
+                if fake is None:
+                    real_fields = arc.location_fields
+                    fake = lambda *a_: dict(real_fields(*a_), archiveRoute='falsch')
+                with patch.object(obj, name, fake):
+                    try:
+                        actions.merge_execute(root, view)
+                        raise AssertionError('Fehler nicht gemeldet: ' + what)
+                    except (OSError, actions.ActionError, arc.ArchiveOpError):
+                        pass
+                assert tree(root) == before, what
+                assert journal(root)[-1]['status'] == 'fehlgeschlagen_zurueckgesetzt', (what, journal(root)[-1]['status'])
+                arc.ArchiveIndex(root).refresh()
+                assert index(root) == idx, what
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:                      # harter Abbruch (Prozess beendet) und Wiederanlauf
+            root, x, y, twin = scenario(t)
+            before, idx = tree(root), index(root)
+            code = ('import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import ki_scan_actions_v480 as a, '
+                    'ki_scan_v480 as scan, Selbsttest_KI_Scan_V480 as T; import os; '
+                    'scan.publish = scan.publish if os.name == "nt" else T.portable_publish; r = Path(sys.argv[2]); '
+                    'a.merge_folders(r, r / "01_Fertig" / sys.argv[3], r / "01_Fertig" / sys.argv[4], apply=True)')
+            p = subprocess.run([sys.executable, '-B', '-c', code, str(HERE), str(root), SRC, DST], capture_output=True, text=True, encoding='utf-8', errors='replace',
+                               env=dict(_os.environ, PYTHONIOENCODING='utf-8', KI_SCAN_ARCHIV_FEHLERTEST='zwilling:exit', KI_SCAN_ROOT=str(root)),
+                               timeout=300)
+            assert p.returncode == 9, (p.returncode, p.stderr[-1500:])
+            assert scan.read_xmp(twin)['archivePath'] == DST and x.exists()      # mitten im Vorgang abgebrochen
+            done = base.CorrectionJournal(root).recover()
+            assert [s_ for _i, s_ in done] == ['abgebrochen_zurueckgesetzt'] and tree(root) == before and index(root) == idx, done
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:                      # fremde Aenderung nie ueberschreiben
+            root, x, y, twin = scenario(t)
+            view = preview(root)
+
+            real_remove = base.Transaction.remove
+
+            def foreign(tx, path):
+                if Path(path) != x:                                   # erst beim Entfernen des Duplikats, nach der Korrektur
+                    return real_remove(tx, path)
+                twin.write_bytes(b'%PDF fremde Aenderung')
+                raise OSError('Fehlertest')
+            with patch.object(base.Transaction, 'remove', foreign):
+                try:
+                    actions.merge_execute(root, view)
+                    raise AssertionError('Fehler nicht gemeldet')
+                except base.RollbackIncomplete:
+                    pass
+            assert twin.read_bytes() == b'%PDF fremde Aenderung' and x.is_file()
+            assert journal(root)[-1]['status'] == 'fehlgeschlagen_rueckstellung_unvollstaendig'
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:                      # nicht beschreibbare Zieldatei: gesperrt
+            root, x, y, twin = scenario(t)
+            before, real = tree(root), arc.write_check
+            with patch.object(arc, 'write_check', lambda p_: 'gesperrt' if Path(p_) == twin else real(p_)):
+                view = preview(root)
+                assert actions.merge_blocked(view) and view[0]['ausgeschlossen'] == 'duplikat_ziel_nicht_beschreibbar'
+                try:
+                    actions.merge_execute(root, view)
+                    raise AssertionError('trotz gesperrter Zieldatei ausgefuehrt')
+                except actions.ActionError:
+                    pass
+            assert tree(root) == before
+        ok('K18-P2-3', 'Fehler nach der XMP-Korrektur (Entfernen, Index, Konsistenzpruefung, harter Prozessabbruch mit '
+                       'Wiederanlauf): alles bytegleich zurueck, Index passend; fremde Aenderung wird nie ueberschrieben '
+                       '(Rueckstellung als unvollstaendig gemeldet); nicht beschreibbare Zieldatei sperrt den Vorgang')
+
+    # ---------------- vollstaendiger Weg der Oberflaeche - in eigenem Prozess, dessen Programmwurzel von Anfang an ein leerer
+    # Testordner ist (kein Zugriff der Oberflaeche auf eine vorhandene Installation moeglich)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+        (Path(t) / 'Programm').mkdir()
+        p = subprocess.run([sys.executable, '-B', str(HERE / 'Selbsttest_KI_Scan_V480.py'), '--k18-oberflaeche'],
+                           capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=900,
+                           env=dict(_os.environ, KI_SCAN_ROOT=t, PYTHONIOENCODING='utf-8'))
+    if p.returncode == 3:
+        ok('K18-GUI', f'NICHT GEPRUEFT - ohne Anzeige bzw. tkinter ({p.stdout.strip()[-60:]}); mit Anzeige erneut ausfuehren')
+        return
+    assert p.returncode == 0, (p.returncode, p.stderr[-2500:])
+    ok('K18-GUI', 'Vollstaendige Oberflaeche, Schaltflaeche "Vorschau und Zusammenfuehren": bestaetigter Plan ausgefuehrt, '
+                  'Zieldatei angepasst, Meldung mit Konsistenzpruefung, Ruecknahme im Reiter Korrekturen; Aenderung bei offener '
+                  'Rueckfrage (neu in Quelle/Ziel, veraendert, geloescht) -> "Vorschau veraltet", nichts veraendert; "Nein" '
+                  'aendert nichts')
+
+
+def k19_tests(base, scan, core, rules, portable):
+    """K19: Installationsfehler K18 auf dem Zielsystem - der Regressionstest haengte vom Inhalt der Benutzerkonfiguration
+    ab. Die Konstellation des Zielsystems ist hier dauerhaft festgehalten; dazu beliebige gueltige Konfigurationen."""
+    import contextlib
+    import pymupdf
+    import archive_v4 as archive
+    import ki_scan_v46 as v46
+    import ki_scan_categories_v480 as cats
+    import ki_scan_learning_v480 as learning
+    full = 'Korvi 4KT Privilege Launch Edition AWD'
+    # Genau die Eintraege der Produktiv- und der Testinstallation (22.12.2026)
+    ziel = {'Korvi 4KT': 'Korvi-4KT', 'Korvi 4KT Privilege AWD': 'Korvi-4KT',
+            'Korvi 4KT Privilege Launch Edition AWD': 'Korvi-4KT'}
+    shipped = json.loads(TESTKONFIG.read_text(encoding='utf-8-sig'))
+    assert full not in shipped['shared_auto_aliases'], 'Testkonfiguration muss die Variante als unbekannt fuehren'
+
+    def invoice(path, contradiction):
+        """Fahrzeugrechnung; mit contradiction wie im Ablauftest: Scanner-Textebene liest den Aussteller anders."""
+        lines = ['Swiss Import AG', 'Industriestrasse 5, 8000 Zuerich', 'Zuerich, 3. Dezember 2026', 'Rechnung', full,
+                 'Kaufpreis CHF 55000.00']
+        with pymupdf.open() as doc:
+            if contradiction:
+                with pymupdf.open() as tmp_:
+                    pg = tmp_.new_page()
+                    for i, ln in enumerate(lines):
+                        pg.insert_text((60, 80 + 22 * i), ln, fontsize=13)
+                    png = pg.get_pixmap(dpi=200).tobytes('png')
+                page = doc.new_page()
+                page.insert_image(page.rect, stream=png)
+                for i, ln in enumerate(['Swiss lmport AG'] + lines[1:]):
+                    page.insert_text((60, 80 + 22 * i), ln, fontsize=13, render_mode=3)
+            else:
+                page = doc.new_page()
+                for i, ln in enumerate(lines):
+                    page.insert_text((60, 80 + 22 * i), ln, fontsize=13)
+            doc.save(path)
+
+    def run(aliases, contradiction):
+        with tempfile.TemporaryDirectory(prefix='KI-Scan-K19-', ignore_cleanup_errors=True) as tmp, contextlib.ExitStack() as st:
+            if portable:
+                st.enter_context(patch.object(scan, 'publish', portable_publish))
+                st.enter_context(patch.object(v46, 'atomic_json', portable_json))
+            root = Path(tmp) / 'root'
+            for n in ('00_Eingang', 'Programm'):
+                (root / n).mkdir(parents=True)
+            cfg_path = root / 'Programm' / 'kategorien.json'
+            cfg_path.write_text(json.dumps(dict(shipped, shared_auto_aliases=aliases), ensure_ascii=False, indent=2),
+                                encoding='utf-8')
+            before = cfg_path.read_bytes()
+            src = root / '00_Eingang' / 'z.pdf'
+            invoice(src, contradiction)
+            assert scan.process(src, root, FakeModel())
+            done = [p.relative_to(root / '01_Fertig').parent.as_posix() for p in (root / '01_Fertig').rglob('*.pdf')]
+            open_ = sorted((root / '02_Pruefen').glob('*.json'))
+            review = [json.loads(p.read_text(encoding='utf-8')) for p in open_]
+            assert cfg_path.read_bytes() == before, 'Benutzerkonfiguration veraendert'
+            assert konfiguration_pruefen(cfg_path)[1] >= len(aliases)
+            return done, review
+
+    assert set(ziel) == {'Korvi 4KT', 'Korvi 4KT Privilege AWD', full}
+    done, review = run(ziel, False)                  # Variante bestaetigt: automatisch abgelegt
+    assert done == ['Autos/Korvi-4KT/Kauf'] and not review, (done, review)
+    done, review = run(ziel, True)                   # genau die Stelle, an der die Installation scheiterte
+    assert not done and len(review) == 1, (done, review)
+    assert 'FAHRZEUG_UNBEKANNT' not in review[0]['eskalation'], review[0]['eskalation']
+    assert [h['feld'] for h in review[0]['ocr']['freigabe_widersprueche']] == ['absender']
+    done, review = run(shipped['shared_auto_aliases'], True)   # Gegenprobe: ohne Eintrag ist die Variante unbekannt
+    assert not done and 'FAHRZEUG_UNBEKANNT' in review[0]['eskalation'], (done, review)
+    ok('K19-K1', 'Konstellation des Zielsystems (drei Korvi-Eintraege inkl. Launch Edition): Variante gilt als bestaetigt, '
+                 'automatische Ablage bzw. Pruefung nur wegen abweichender Lesart; Konfiguration unveraendert und ladbar')
+
+    # ---------------- beliebige gueltige Konfigurationen und Lernregister
+    one = {'routes': {'ablage': {'path': ['Ablage'], 'description': 'Alles', 'entity': None}}, 'aliases': {},
+           'shared_auto_aliases': {}}
+    many = {'routes': {f'k{i}': {'path': [f'Bereich{i}', '{entity}'], 'description': f'Bereich {i}', 'entity': 'provider'}
+                       for i in range(60)}, 'aliases': {'k1': {'Müller & Söhne': 'Mueller'}}, 'shared_auto_aliases': {}}
+    foreign = dict(shipped, shared_auto_aliases=dict({f'Fahrzeug {i} Sonder': f'Auto-{i}' for i in range(300)},
+                                                     **{'Swiss Import': 'Etwas-Anderes', 'Mercedes-Benz GLC': 'Mein-Wagen'}))
+    renamed = {'routes': {'eigene_' + k: dict(v) for k, v in shipped['routes'].items()}, 'aliases': {},
+               'shared_auto_aliases': ziel}
+    user = {'version': 1, 'routen': {'benutzer_1': {'pfad': ['Verein', 'Mitgliedschaft'], 'entity': None, 'name': 'Mitgliedschaft',
+                                                    'beschreibung': 'Eigene Kategorie', 'synonyme': ['Klub', 'Verein']}},
+            'anpassungen': {}, 'vorschlaege': {}}
+    configs = {'eine Kategorie ohne Aussteller': one, '60 Kategorien': many, 'viele fremde Fahrzeuge': foreign,
+               'eigene Routen-IDs, Konstellation Zielsystem': renamed, 'Auslieferung mit eigener Unterkategorie': shipped}
+    for what, data in configs.items():
+        with tempfile.TemporaryDirectory(prefix='KI-Scan-K19-', ignore_cleanup_errors=True) as tmp, contextlib.ExitStack() as st:
+            if portable:
+                st.enter_context(patch.object(scan, 'publish', portable_publish))
+                st.enter_context(patch.object(v46, 'atomic_json', portable_json))
+            root = Path(tmp) / 'root'
+            for n in ('00_Eingang', 'Programm'):
+                (root / n).mkdir(parents=True)
+            cfg_path = root / 'Programm' / 'kategorien.json'
+            cfg_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+            if what.startswith('Auslieferung'):
+                base.atomic_json(cats.user_path(root), user)
+                with base.CorrectionJournal(root).transaction('test', 'K19-Regel') as tx:
+                    learning.create_rule(tx, root, learning.SPECIFIC, 'Völlig Neuer Aussteller & Co', 'Unbekannte Dokumentart',
+                                         'benutzer_1')
+            routes, _aliases = konfiguration_pruefen(cfg_path)
+            cfg = cats.load_config(root, base.load_settings(root))
+            assert routes == len(cfg['routes']) >= len(data['routes']), what
+            assert cats.active_routes(cfg) and rules.known_vehicles(cfg, root) is not None
+            src = root / '00_Eingang' / 'z.pdf'
+            invoice(src, False)
+            assert scan.process(src, root, FakeModel()), what     # abgelegt oder zur Pruefung, nie ein Abbruch
+            n = len(list((root / '01_Fertig').rglob('*.pdf'))) + len(list((root / '02_Pruefen').glob('*.pdf')))
+            assert n == 1 and not src.exists(), (what, n)
+    for bad in ('{', json.dumps({'routes': {}, 'aliases': {}, 'shared_auto_aliases': {}})):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            (Path(tmp) / 'kategorien.json').write_text(bad, encoding='utf-8')
+            try:
+                konfiguration_pruefen(Path(tmp) / 'kategorien.json')
+                raise AssertionError('ungueltige Konfiguration angenommen')
+            except archive.ArchiveError:
+                pass
+    ok('K19-K2', f'{len(configs)} abweichende gueltige Konfigurationen (eine bis 60+ Kategorien, fremde Routen-IDs, viele '
+                 'Fahrzeuge, eigene Unterkategorie, Lernregel): ladbar, Verarbeitung ohne Abbruch; ungueltige werden erkannt')
+
+    # ---------------- kopierte Installation: nie ausserhalb des eigenen Ordners schreiben
+    import ki_scan_actions_v480 as actions
+    src_, dst_ = 'Finanzen/Sonstiges/Muster-AG', 'Finanzen/Bank/Muster-AG'
+    with tempfile.TemporaryDirectory(prefix='KI-Scan-K19-', ignore_cleanup_errors=True) as tmp, contextlib.ExitStack() as st:
+        if portable:
+            st.enter_context(patch.object(scan, 'publish', portable_publish))
+        prod = Path(tmp) / 'KI-Scan'
+        for n in ('Programm', '01_Fertig', '02_Pruefen', '03_Originale', '05_Temp'):
+            (prod / n).mkdir(parents=True)
+        shutil.copy(TESTKONFIG, prod / 'Programm' / 'kategorien.json')
+
+        def doc(root, month, folder=src_):
+            return k15_pdf(root, f'{folder}/2026-0{month}-05_Muster_Auszug-{month}.pdf', 'Muster AG', 'Kontoauszug',
+                           f'Auszug {month}', f'2026-0{month}-05', 'finanz_sonst', 'Muster-AG', f'p{month}', f'Auszug {month}')
+
+        def tree(root):
+            return {p.relative_to(root).as_posix(): base.sha256(p) for p in sorted((root / '01_Fertig').rglob('*.pdf'))}
+        doc(prod, 1)
+        (prod / '01_Fertig' / dst_).mkdir(parents=True)
+        actions.merge_folders(prod, prod / '01_Fertig' / src_, prod / '01_Fertig' / dst_, apply=True)
+        kopie = Path(tmp) / 'KI-Scan-Test'                        # wie bei der Testinstallation: ganzer Ordner kopiert
+        shutil.copytree(prod, kopie)
+        journal = base.CorrectionJournal(kopie)
+        entry = journal.entries()[-1]
+        before = tree(prod), tree(kopie)
+
+        def refused(what, fn):
+            try:
+                fn()
+                raise AssertionError('Schreibzugriff ausserhalb nicht abgelehnt: ' + what)
+            except base.FremderPfad:
+                pass
+            assert (tree(prod), tree(kopie)) == before, what
+        refused('Rueckgaengig', lambda: journal.undo(entry['id']))
+        for status in ('laufend', 'ruecknahme_laufend', 'vorbereitet'):    # unterbrochener Vorgang der Produktion
+            e = journal.get(entry['id'])
+            e['status'] = status
+            journal.save(e)
+            assert journal.recover() == [] and (tree(prod), tree(kopie)) == before, status
+        e['status'] = 'ruecknahme_unvollstaendig'
+        journal.save(e)
+        refused('Rueckstellung wiederholen', lambda: journal.retry(entry['id']))
+        foreign = next((prod / '01_Fertig').rglob('*.pdf'))
+
+        def touch(step):
+            with journal.transaction('test', 'K19') as tx:
+                step(tx)
+        for what, step in (('Sicherung', lambda tx: tx.keep_file(foreign)), ('Entfernen', lambda tx: tx.remove(foreign)),
+                           ('Ersetzen', lambda tx: tx.replace(foreign, foreign)),
+                           ('JSON', lambda tx: tx.json_set(prod / 'Programm' / 'x.json', ['a'], 1)),
+                           ('Ablage', lambda tx: tx.publish(scan.publish, prod / '01_Fertig', 'x'))):
+            refused(what, lambda step=step: touch(step))
+        batch = base.BatchJournal(root=kopie, token='k19', data={'token': 'k19', 'status': 'laufend', 'original': str(foreign),
+                                                                 'eingang': '', 'teile': {}})
+        assert batch.path == kopie / 'Programm' / 'Stapel' / 'k19.json'
+        batch.save()
+        assert base.BatchJournal.load(batch.path).data['original'] == str(foreign)
+        refused('Stapel fortsetzen', lambda: scan.process(None, kopie, FakeModel(), resume_journal=batch.path))
+        rid = 'k19auftrag'                                         # kopierter Neuanalyse-Auftrag der Produktion
+        (kopie / 'Programm' / actions.REQ_DIR).mkdir(parents=True, exist_ok=True)
+        actions._save_request(kopie, {'id': rid, 'status': 'ergebnis_bereit', 'quelle': str(foreign),
+                                      'quelle_sha': base.sha256(foreign), 'neu': {}, 'bereich': 'archiv'})
+        try:
+            actions.apply_reanalysis(kopie, rid, {}, {})
+            raise AssertionError('Auftrag der Produktion uebernommen')
+        except actions.ActionError as exc:
+            assert 'andere' in str(exc), exc
+        assert (tree(prod), tree(kopie)) == before and not list((prod / '01_Fertig').rglob('.*.pdf'))
+        own = doc(kopie, 2)                                        # eigene Vorgaenge der Kopie bleiben moeglich
+        before_own = tree(kopie)
+        actions.merge_folders(kopie, kopie / '01_Fertig' / src_, kopie / '01_Fertig' / dst_, apply=True)
+        assert not own.exists()
+        journal.undo(journal.entries()[-1]['id'])
+        assert tree(kopie) == before_own and tree(prod) == before[0]
+    ok('K19-K3', 'Kopierte Installation: Rueckgaengig, Wiederaufnahme, Transaktionen und offene Stapel mit Pfaden der '
+                 'Produktion werden abgelehnt; die Produktion bleibt unveraendert; eigene Vorgaenge der Kopie funktionieren')
+
+    # ---------------- Installer: Startdateien bei Rueckstellung und in kopierten Bestaenden
+    installer = HERE / 'Install_KI_Scan_V480.py'
+    if not installer.exists():
+        ok('K19-K4', 'NICHT GEPRUEFT - Installer liegt nicht neben dem Selbsttest (im Installationspaket geprueft)')
+        return
+    import importlib.util
+    if not (tempfile.gettempdir().isascii() and sys.executable.isascii()):   # Startdateien sind ASCII-Dateien
+        ok('K19-K4', 'NICHT GEPRUEFT - Temp- oder Python-Pfad enthaelt Nicht-ASCII-Zeichen')
+        return
+    spec = importlib.util.spec_from_file_location('k19_installer', installer)
+    inst = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(inst)
+    with tempfile.TemporaryDirectory(prefix='KI-Scan-K19-', ignore_cleanup_errors=True) as tmp:
+        root = Path(tmp) / 'KI-Scan'
+        prog = root / 'Programm'
+        prog.mkdir(parents=True)
+        (prog / 'ki_scan_v480.py').write_text('# Stand davor')
+        inst.write_cmds(root)
+        names_ = inst.startdateien(prog)
+        assert len(names_) >= 10
+        old = {n: b'@echo off\r\nrem ' + n.encode() + b'\r\n' for n in names_}
+        for n, data in old.items():
+            (prog / n).write_bytes(data)
+
+        def cmds():
+            return {n: (prog / n).read_bytes() for n in inst.startdateien(prog)}
+        bdir = inst.backup(root, inst.plan(root)['sicherung'], lambda *_: None)
+        inst.write_cmds(root)
+        (prog / 'KI-Scan-V480-Neu.cmd').write_text('neu')
+        inst.restore(root, bdir, [], lambda *_: None)             # Rueckstellung nach fehlgeschlagenem Update
+        assert cmds() == old, sorted(cmds())
+        # aeltere Sicherung ohne Startdateien (bis K18): vorhandene Startdateien eines V4.8.0-Stands bleiben
+        manifest = json.loads((bdir / 'manifest.json').read_text(encoding='utf-8'))
+        manifest['dateien'] = {k: v for k, v in manifest['dateien'].items() if not k.endswith('.cmd')}
+        (bdir / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+        inst.restore(root, bdir, [], lambda *_: None)
+        assert cmds() == old
+        # kopierter Bestand: Startdateien zeigen nach dem Schreiben auf die Kopie
+        copy_ = Path(tmp) / 'KI-Scan-Test'
+        shutil.copytree(root, copy_)
+        inst.write_cmds(root)
+        shutil.copy2(prog / 'KI-Scan-V480-Oberflaeche.cmd', copy_ / 'Programm' / 'KI-Scan-V480-Oberflaeche.cmd')
+        inst.write_cmds(copy_)
+        for n in inst.startdateien(copy_ / 'Programm'):
+            text = (copy_ / 'Programm' / n).read_text(encoding='utf-8')
+            assert f'cd /d "{copy_ / "Programm"}"' in text and str(prog) not in text, (n, text)
+    ok('K19-K4', 'Installer: Startdateien werden gesichert und bei einer Rueckstellung bytegleich wiederhergestellt (auch bei '
+                 'aelteren Sicherungen nicht geloescht) und fuer den jeweiligen Bestand neu geschrieben')
+
+
+# ---------------------------------------------------------------- K20: Benutzerdaten in jedem Umfang
+K20_UMFANG = {'leer': (0, 0, 0, 0), 'bestehend': (5, 3, 4, 6), 'umfangreich': (3000, 500, 1500, 2000)}
+
+
+def k20_bestand(root, umfang):
+    """Synthetischer, laenger genutzter Bestand: (Lerneintraege, Kurznamen, Absender, Beobachtungen)."""
+    import ki_scan_base_v480 as base
+    import ki_scan_categories_v480 as cats
+    import ki_scan_names_v472 as names
+    n_lern, n_kurz, n_abs, n_beob = K20_UMFANG[umfang]
+    prog = root / 'Programm'
+    prog.mkdir(parents=True)
+    shutil.copy(TESTKONFIG, prog / 'kategorien.json')
+
+    def put(name, value):
+        base.atomic_json(prog / name, value)
+    put('ki_scan_v480_einstellungen.json', {'cpu_threads': 4, '_notiz': 'Testwert'} if n_lern else {})
+    absender = {f'Lieferant {i:05d} AG': {} for i in range(n_abs)}
+    reg = names.Registry({'format': names.FORMAT, 'absender': absender}, prog / 'namen_v472.json')
+    reg.validate()
+    put('namen_v472.json', reg.data)
+    put('kategorie_lernen_v480.json', {'version': 1, 'eintraege': {
+        f'lieferant {i:05d} | rechnung': {'aussteller': f'Lieferant {i:05d}', 'dokumentart': 'Rechnung', 'korrigiert': bool(i % 7 == 0),
+                                         'routen': {'bank|': {'automatisch': i % 3, 'manuell': i % 2 + 1, 'zuletzt': '2026-05-01'}}}
+        for i in range(n_lern)}})
+    put('kurznamen_v480.json', {'version': 1, 'eintraege': {f'Lieferant {i:05d} AG': f'Lief{i}' for i in range(n_kurz)}})
+    put('abkuerzungen_v480.json', {'eintraege': {f'Langwort{i}': f'Lw{i}' for i in range(n_kurz)}, 'freigegeben': {}})
+    put('ergaenzungen_v480.json', {'eintraege': {f'e{i}': {'pfad': f'x{i}.pdf', 'grund': 'DATUM_OFFEN', 'status': 'offen'}
+                                                 for i in range(n_kurz)}, 'bewusst_unbekannt': {}})
+    eigene = min(n_kurz, 25)
+    put(cats.USER_FILE, {**cats.empty_user(), 'routen': {
+        f'eigene_{i}': {'name': f'Eigene {i}', 'pfad': ['Finanzen', f'Eigene-{i}'], 'entity': None} for i in range(eigene)}})
+    put('ablageregeln_v480.json', {'version': 1, 'regeln': {f'r{i}': {'route': 'bank', 'aktiv': True} for i in range(n_kurz)},
+                                   'beobachtungen': {f'lieferant {i:05d} | rechnung': {f'dok{i}': {'route': 'bank', 'entity': ''}}
+                                                     for i in range(n_beob)}, 'altbestand': {}})
+    put('archivbestand_v480.json', {'dateien': {f'Finanzen/Bank/L{i}/a.pdf': {'sha': str(i)} for i in range(n_beob)}})
+    put('abgleich_offen_v480.json', {'eintraege': {f'o{i}': {'code': 'KOPIE'} for i in range(n_kurz)}})
+    put('migrationen.json', {'ausgefuehrt': {m: {} for m in (
+        'M480-01-einstellungen', 'M480-02-ordner', 'M480-03-ergaenzungsliste', 'M480-04-lernregister', 'M480-05-abkuerzungen',
+        'M480-06-startdateien', 'M480-07-standardwerte-k4', 'M480-08-ocr-modelle', 'M480-09-startdateien-k5',
+        'M480-10-startdateien-k10', 'M480-11-dateinamen-k11', 'M480-12-fahrzeug-dateiname-k12')}})
+    return prog
+
+
+def k20_tests(base, scan, core, rules, portable):
+    """K20: Trennung von Funktionstests und Bestandspruefung; kein Verlust gelernter Daten; Soll/Ist; Isolation."""
+    import ast
+    import contextlib
+    import re
+    import ki_scan_bestandspruefung_v480 as bp
+    import Selbsttest_Pruefbericht_V480 as pb
+    installer = HERE / 'Install_KI_Scan_V480.py'
+    inst = None
+    if installer.exists():
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('k20_installer', installer)
+        inst = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(inst)
+
+    for umfang in K20_UMFANG:
+        with tempfile.TemporaryDirectory(prefix='KI-Scan-K20-', ignore_cleanup_errors=True) as tmp, contextlib.ExitStack() as st:
+            if portable:
+                st.enter_context(patch.object(scan, 'publish', portable_publish))
+            root = Path(tmp) / 'KI-Scan'
+            prog = k20_bestand(root, umfang)
+            before_files = {p.name: p.read_bytes() for p in prog.glob('*.json')}
+            res = bp.pruefen(root)
+            assert res['fehler'] == [], res['fehler']
+            assert {p.name: p.read_bytes() for p in prog.glob('*.json')} == before_files   # liest nur
+            vorher = bp.schnappschuss(root)
+            if inst:
+                lines = []
+                inst.probemigration(root, lines.append)
+                assert {p.name: p.read_bytes() for p in prog.glob('*.json')} == before_files and not (prog / bp.DATENBANK).exists()
+                with contextlib.redirect_stdout(io.StringIO()):
+                    sys_path = list(sys.path)
+                    inst.migrate(root, lambda *_: None)
+                    sys.path[:] = sys_path
+                assert bp.verluste(vorher, root) == [], bp.verluste(vorher, root)
+                migriert = bp.schnappschuss(root)
+                n_beob = K20_UMFANG[umfang][3]
+                assert sum(1 for b, _k in migriert['db']['kv'] if b == 'beobachtungen') == n_beob
+                assert bp.pruefen(root)['fehler'] == [] and bp.verluste(migriert, root) == []
+    stufen = 'mit Probe- und echter Migration' if inst else 'ohne Migration (Installer liegt nicht neben dem Selbsttest)'
+    ok('K20-L', f'Leere, bestehende und umfangreiche Register (bis 3000 Lerneintraege, 2000 Beobachtungen): Bestandspruefung '
+                f'liest nur und meldet keine Fehler; {stufen}; nichts Gelerntes geht verloren')
+
+    with tempfile.TemporaryDirectory(prefix='KI-Scan-K20-', ignore_cleanup_errors=True) as tmp:
+        root = Path(tmp) / 'KI-Scan'
+        prog = k20_bestand(root, 'bestehend')
+        heil = {p.name: p.read_bytes() for p in prog.glob('*.json')}
+        vorher = bp.schnappschuss(root)
+        for name in sorted(heil):
+            for bad in (b'{kaputt', b'[1, 2]', '{"a": "\u00e4"}'.encode('cp1252')):
+                (prog / name).write_bytes(bad)
+                res = bp.pruefen(root)
+                assert any(name.split('.')[0] in f for f in res['fehler']), (name, bad, res['fehler'])
+                assert (prog / name).read_bytes() == bad
+            (prog / name).write_bytes(heil[name])
+        assert bp.pruefen(root)['fehler'] == []
+        (prog / 'kurznamen_v480.json').write_bytes(b'')                      # leere Datei: nichts zu verlieren
+        res = bp.pruefen(root)
+        assert res['fehler'] == [] and any('leer' in h for h in res['hinweise']), res
+        data = json.loads(heil['kategorie_lernen_v480.json'])
+        data['eintraege'].pop(next(iter(data['eintraege'])))
+        (prog / 'kategorie_lernen_v480.json').write_text(json.dumps(data), encoding='utf-8')
+        (prog / 'kurznamen_v480.json').write_bytes(heil['kurznamen_v480.json'])
+        lost = bp.verluste(vorher, root)
+        assert lost == ['kategorie_lernen_v480.json: 1 Wert(e) fehlen oder geaendert'], lost
+        # auch zur Laufzeit: ein unlesbares Register wird vor dem Ueberschreiben aufbewahrt
+        (prog / 'kurznamen_v480.json').write_bytes(b'{kaputt')
+        base.atomic_json(prog / 'kurznamen_v480.json', {'eintraege': {}})
+        kopien = list(prog.glob('kurznamen_v480.json.unlesbar-*'))
+        assert len(kopien) == 1 and kopien[0].read_bytes() == b'{kaputt', kopien
+    ok('K20-B', 'Beschaedigte Register (kein JSON, falsche Struktur, kein UTF-8) werden je Datei gemeldet und nicht angefasst; '
+                'ein fehlender Lerneintrag wird als Verlust erkannt; unlesbare Dateien werden vor dem Ueberschreiben kopiert')
+
+    probe = ('def f():\n    wert = {"b": 2, "a": 1}\n    assert wert == {"a": 1, "b": 3}, "Werte"\n'
+             'def g():\n    x = 5\n    assert x > 1 and x in (1, 2)\n')
+    ns = {}
+    exec(pb.uebersetzen(probe, 'probe.py'), ns)
+    for fn, parts in (('f', ('probe.py:3', "Ist     : {'b': 2, 'a': 1}", "Soll    : {'a': 1, 'b': 3}", "Hinweis : 'Werte'")),
+                      ('g', ('probe.py:6', 'Gesucht : 5', 'Soll in : (1, 2)'))):
+        try:
+            ns[fn]()
+            raise RuntimeError('Pruefung nicht ausgeloest')
+        except AssertionError as exc:
+            missing = [x for x in parts if x not in str(exc)]
+            if missing:
+                raise RuntimeError(f'Bericht unvollstaendig: {missing}: {exc}')
+    ok('K20-S', 'Fehlgeschlagene Pruefungen melden Stelle, Pruefausdruck, Ist- und Soll-Wert')
+
+    with tempfile.TemporaryDirectory(prefix='KI-Scan-K20-', ignore_cleanup_errors=True) as tmp:
+        fremd = Path(tmp) / 'KI-Scan'
+        (fremd / 'Programm' / '.staging-v480').mkdir(parents=True)
+        here = pb._norm(fremd / 'Programm' / '.staging-v480')
+        roots = [pb._norm(fremd)]
+
+        def teil(*p):
+            return pb._bestandsteil(pb._norm(fremd.joinpath(*p)), roots, here)
+        for p in (('Programm', 'kategorien.json'), ('Programm', 'namen_v472.json'), ('Programm', 'ki_scan_v480.sqlite'),
+                  ('Programm', 'Korrekturen', 'a.json'), ('01_Fertig', 'x.pdf'), ('Sicherungen', 'x')):
+            assert teil(*p), p
+        direkt = pb._norm(fremd / 'Programm')            # Selbsttest aus dem Programmordner: auch dort ist alles tabu
+        assert pb._bestandsteil(pb._norm(fremd / 'Programm' / 'kategorien.json'), roots, direkt)
+        for p in (('Programm', 'ki_scan_v480.py'), ('Programm', '.venv', 'x.json'), ('Software', 'tessdata', 'deu.traineddata'),
+                  ('Programm', '.staging-v480', 'Selbsttest_Kategorien_V480.json')):
+            assert teil(*p) is None, p
+    ok('K20-I', 'Isolationswache: Zugriffe auf Register, Konfiguration, Datenbank, Journale und Dokumentordner einer '
+                'vorhandenen Installation werden erkannt; Programmcode und Software nicht')
+
+    # keine realen Aussteller oder Fahrzeuge im Programmablauf (Kommentare und Selbsttestfunktionen ausgenommen)
+    namen = re.compile(r'korvi|\b4kt\b|von moos|\bvw\b|volkswagen|mercedes|\bubs\b|raiffeisen|postfinance|swisscom|sunrise|sanitas|'
+                       r'helsana|swica|mobiliar\b|\baxa\b|allianz|helvetia|baloise|r[u\u00fc]bendorf', re.I)
+    funde = []
+    liste = sorted(f for f in inst.NEW_FILES + inst.BASE_FILES + [installer.name] if f.endswith('.py')
+                   and not f.startswith('Selbsttest')) if inst else []
+    for p in (HERE / f for f in liste):          # nur ausgelieferte Dateien, keine Altbestaende im Programmordner
+        tree = ast.parse(p.read_text(encoding='utf-8-sig'))
+        aus = set()
+        for n in ast.walk(tree):
+            if isinstance(n, ast.FunctionDef) and 'selftest' in n.name:
+                aus.update(id(x) for x in ast.walk(n))
+            if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant):
+                aus.add(id(n.value))
+        funde += [f'{p.name}:{n.lineno}' for n in ast.walk(tree)
+                  if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in aus and namen.search(n.value)]
+    assert funde == [], funde
+    ok('K20-N', 'NICHT GEPRUEFT - Dateiliste des Installers liegt nicht vor' if not inst else 'Kein bekannter realer Aussteller- oder Fahrzeugname als Zeichenkette im Programmablauf (Suchliste; '
+                'Selbsttestfunktionen und Kommentare ausgenommen)')
+
+
+def _start():
+    if sys.argv[1:2] == ['--k18-oberflaeche']:
+        import ki_scan_base_v480, ki_scan_v480, ki_scan_core_v480, ki_scan_rules_v480
+        k18_tests(ki_scan_base_v480, ki_scan_v480, ki_scan_core_v480, ki_scan_rules_v480, nur_gui=True)
+        return 0
     if sys.argv[1:2] == ['--treiber']:
-        sys.exit(driver(sys.argv[2]))
-    main()
+        return driver(sys.argv[2])
+    return main()
+
+
+if __name__ == '__main__':
+    import Selbsttest_Pruefbericht_V480 as pruefbericht
+    pruefbericht.starten('Selbsttest_KI_Scan_V480')

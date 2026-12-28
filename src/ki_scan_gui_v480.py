@@ -13,10 +13,16 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 import pymupdf
-import archive_v4 as archive
 import ki_scan_actions_v480 as actions
+import ki_scan_archive_v480 as arc
 import ki_scan_base_v480 as base
+import ki_scan_betrieb_v480 as betrieb
+import ki_scan_categories_v480 as cats
+import ki_scan_gui_k15_v480 as k15
+import ki_scan_gui_k16_v480 as k16
+import ki_scan_bestand_v480 as bestand
 import ki_scan_names_v472 as names
+import ki_scan_ocr_v480 as ocr
 import ki_scan_rules_v480 as rules
 
 ROOT = base.ROOT
@@ -43,15 +49,32 @@ class PagePreview(ttk.Frame):
 
     def __init__(self, master):
         super().__init__(master)
+        nav = ttk.Frame(self)
+        nav.pack(fill='x', side='bottom')      # Blaettern bleibt sichtbar, auch in schmalen Bereichen
         self.canvas = tk.Label(self, background='#f2f2f2')
         self.canvas.pack(fill='both', expand=True)
-        nav = ttk.Frame(self)
-        nav.pack(fill='x')
         ttk.Button(nav, text='<', width=3, command=lambda: self.turn(-1)).pack(side='left')
         self.label = ttk.Label(nav, text='')
         self.label.pack(side='left', padx=6)
         ttk.Button(nav, text='>', width=3, command=lambda: self.turn(1)).pack(side='left')
         self.path, self.page, self.count, self.image = None, 0, 0, None
+        self.pending, self.box = None, None
+        self.canvas.bind('<Configure>', self.resized)
+
+    def resized(self, event):
+        """K22 (F31): Seite an die verfuegbare Flaeche anpassen (verzoegert, damit Ziehen nicht ruckelt)."""
+        box = (event.width // 20, event.height // 20)
+        if box == self.box:
+            return
+        self.box = box
+        if self.pending:
+            self.after_cancel(self.pending)
+        self.pending = self.after(150, self.redraw)
+
+    def redraw(self):
+        self.pending = None
+        if self.path and Path(self.path).is_file():
+            self.show(self.path, self.page)
 
     def show(self, path, page=0):
         self.path, self.page = path, page
@@ -63,7 +86,10 @@ class PagePreview(ttk.Frame):
             self.count = len(doc)
             self.page = max(0, min(page, self.count - 1))
             pg = doc[self.page]
-            zoom = 520 / max(pg.rect.height, 1)
+            width, height = self.canvas.winfo_width(), self.canvas.winfo_height()
+            width = width - 8 if width > 60 else 370
+            height = height - 8 if height > 60 else 520
+            zoom = max(0.2, min(width / max(pg.rect.width, 1), height / max(pg.rect.height, 1), 1.6))
             pix = pg.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
         self.image = tk.PhotoImage(data=pix.tobytes('png'))
         self.canvas.configure(image=self.image)
@@ -74,20 +100,48 @@ class PagePreview(ttk.Frame):
             self.show(self.path, self.page + step)
 
 
-class App(tk.Tk):
+def split(paned, shares, minimum):
+    """K22 (F31): Spalten eines Panedwindow anteilig aufteilen, damit die Vorschau auch bei 1366x768 nutzbar bleibt."""
+    def place(event=None):
+        width = paned.winfo_width()
+        if width < 600 or width == getattr(paned, 'split_width', None):
+            return
+        paned.split_width = width
+        sizes = [max(m, int(width * s)) for s, m in zip(shares, minimum)]
+        sizes[1] = width - sum(x for i, x in enumerate(sizes) if i != 1)     # zweite Spalte erhaelt den Rest
+        pos = 0
+        for index, size in enumerate(sizes[:-1]):
+            pos += size
+            paned.sashpos(index, pos)
+    paned.bind('<Configure>', lambda e: paned.after_idle(place), add='+')
+
+
+class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
+    ROOT, PROGRAM = ROOT, PROGRAM
+    PagePreviewClass = PagePreview
+    split_panes = staticmethod(split)
+    open_path = staticmethod(open_path)
+    route_choices_fn = staticmethod(actions.route_choices)
+    review_docs_fn = staticmethod(actions.review_documents)
+
     def __init__(self):
         super().__init__()
-        self.title(f'{base.VERSION} ({base.BUILD}) - {ROOT}')
-        self.geometry('1300x820')
+        art = 'PRODUKTION' if base.installation_art(ROOT) == 'produktion' else 'TESTINSTALLATION'
+        self.title(f'KI-Scan {art} - {ROOT} - {base.VERSION} ({base.BUILD})')
+        # K22 (F31): nie groesser als der Bildschirm (Taskleiste, 125/150 % Windows-Skalierung)
+        self.geometry(f'{min(1380, self.winfo_screenwidth())}x{min(880, self.winfo_screenheight() - 80)}')
         self.settings = base.load_settings(ROOT)
-        self.config_data = archive.load(PROGRAM / 'kategorien.json')
+        self.config_data = cats.load_config(ROOT, self.settings)   # K15: inkl. eigener Unterkategorien
         self.watcher = None
+        self.setting_vars = {}
         nb = ttk.Notebook(self)
         nb.pack(fill='both', expand=True)
         self.tabs = {}
         for key, label in (('status', 'Status'), ('pruefen', 'Pflichtpruefung'), ('ergaenzen', 'Ergaenzungen'),
+                           ('archiv', 'Archiv'), ('bestand', 'Archiv neu analysieren'), ('kategorien', 'Kategorien'),
                            ('namen', 'Dateinamen'), ('aussteller', 'Aussteller und Ordner'), ('wiederholung', 'Erneute Analyse'),
-                           ('journal', 'Korrekturen'),
+                           ('journal', 'Korrekturen (Historie und Ruecknahme)'),
+                           ('fehler', 'Fehler und offene Punkte'),
                            ('einstellungen', 'Einstellungen')):
             frame = ttk.Frame(nb, padding=8)
             nb.add(frame, text=label)
@@ -100,9 +154,26 @@ class App(tk.Tk):
         self.build_reanalysis()
         self.build_journal()
         self.build_settings()
+        self.build_archive()
+        self.build_categories()
+        self.build_bestand()
+        self.build_errors()
         nb.bind('<<NotebookTabChanged>>', lambda e: self.refresh_tab(nb.tab(nb.select(), 'text')))
         self.after(500, self.poll_status)
         self.after(200, self.startup_recover)
+        self.after(3000, self.start_reconcile)   # A08: Explorer-Abgleich bei offener Oberflaeche (nachholen beim Start)
+
+    def startup_check(self):
+        """K22 (W20): Speicherziel, Datenbank, offene Vorgaenge und fehlende Archivdateien beim Start melden."""
+        try:
+            pr = betrieb.startpruefung(ROOT)
+        except Exception as exc:
+            return self.error(exc)
+        texte = [f"- {b['text']}" + (f" ({b['anzahl']})" if b['anzahl'] > 1 else '') for b in pr['befunde']
+                 if b['code'] not in ('OFFENE_STAPEL', 'DATENBANK')]   # dafuer gibt es eigene Dialoge
+        if texte:
+            show = messagebox.showerror if pr['blockiert'] else messagebox.showwarning
+            show('Start-Pruefung', '\n'.join(texte))
 
     def startup_recover(self):
         """R07/R08.1/R13.1: unterbrochene Korrekturen und Rueckgaengig-Vorgaenge zu Ende fuehren - unter der gemeinsamen
@@ -119,6 +190,12 @@ class App(tk.Tk):
             pass  # anderer Vorgang schreibt gerade; Pruefung beim naechsten Start bzw. durch KI-Scan
         except Exception as exc:
             self.error(exc)
+        self.db_startup()
+        self.startup_check()
+        try:
+            arc.index_retry(ROOT)   # K22-03 (nach der Datenbankpruefung)
+        except Exception:
+            pass   # bleibt als 'Indexabgleich ausstehend' sichtbar   # K16: Datenbank pruefen, taeglich sichern, bei Befund Wiederherstellung anbieten
         bad = journal.incomplete()
         if bad:
             messagebox.showerror('Rueckstellung unvollstaendig',
@@ -131,16 +208,18 @@ class App(tk.Tk):
         messagebox.showerror('KI-Scan', str(exc) or type(exc).__name__)
 
     def refresh_tab(self, label):
-        {'Pflichtpruefung': self.load_reviews, 'Ergaenzungen': self.load_supplement, 'Korrekturen': self.load_journal,
+        {'Pflichtpruefung': self.load_reviews, 'Ergaenzungen': self.load_supplement,
+         'Korrekturen (Historie und Ruecknahme)': self.load_journal, 'Archiv': self.arc_load, 'Kategorien': self.load_categories,
+         'Archiv neu analysieren': self.load_bestand,
          'Aussteller und Ordner': self.load_register, 'Erneute Analyse': self.load_reanalysis,
-         'Dateinamen': self.load_short_names}.get(label, lambda: None)()
+         'Dateinamen': self.load_short_names, 'Fehler und offene Punkte': self.err_load}.get(label, lambda: None)()
 
     # ------------------------------------------------------------ Status (AP6.01, AP6.02, AP6.11)
     def build_status(self):
         f = self.tabs['status']
         bar = ttk.Frame(f)
         bar.pack(fill='x')
-        for text, cmd in (('KI-Scan starten', self.start), ('Kontrolliert beenden', self.stop),
+        for text, cmd in (('KI-Scan starten', self.start), ('Kontrolliert beenden', self.stop), ('KI-Anfrage abbrechen', self.abort_model),
                           ('Eingang oeffnen', lambda: open_path(ROOT / '00_Eingang')), ('Archiv oeffnen', lambda: open_path(ROOT / '01_Fertig')),
                           ('Protokolle oeffnen', lambda: open_path(ROOT / '04_Protokolle')), ('Diagnose erstellen', self.diagnose)):
             ttk.Button(bar, text=text, command=cmd).pack(side='left', padx=3)
@@ -157,17 +236,42 @@ class App(tk.Tk):
         try:
             data = base.read_json(PROGRAM / base.STATUS_FILE, {}) or {}
             lines = []
-            running = self.watcher is not None and self.watcher.poll() is None
-            lines.append('Watcher: ' + ('laeuft (aus diesem Fenster gestartet)' if running else 'Status siehe Statusdatei'))
+            running = self.watcher_active()
+            lines.append('KI-Scan: ' + ('laeuft' if running else 'NICHT GESTARTET - Scans und Auftraege warten auf Verarbeitung'))
+            if hasattr(self, 'bst_wait'):
+                self.bst_update_wait()
+                self.bst_auto_refresh()
             if base.install_locked(ROOT):
                 lines.append('INSTALLATION/MIGRATION LAEUFT - Verarbeitung und Korrekturen gesperrt')
             if data:
+                z = data.get('zaehler') or {}
+                rest = data.get('rest_s')
                 lines += [f"Stand: {data.get('zeit', '')}", f"Phase: {data.get('phase', '')}",
                           f"Dokument: {data.get('dokument', 0)} von {data.get('gesamt', 0)} | fertig: {data.get('fertig', 0)}",
+                          f"Analysiert: {z.get('analysiert', 0)} | abgelegt: {z.get('abgelegt', 0)} | Pflichtpruefung: "
+                          f"{z.get('pruefung', 0)} | Fehler: {z.get('fehler', 0)}",
+                          ('Restzeit dieser Phase: ca. ' + (f"{rest // 60} min" if rest >= 60 else f"{rest} s")
+                           + (f" (+/- {max(1, data.get('rest_unsicherheit_s') or 0) // 60 or 1} min, Schaetzung)" if rest >= 60 else ' (Schaetzung)'))
+                          if isinstance(rest, int) else 'Restzeit: noch keine Schaetzung (zu wenige fertige Dokumente)',
                           f"Modell: {data.get('modell', '')} | Schritt: {data.get('schritt', '')}",
                           f"Laufzeit Stapel: {int(data.get('laufzeit_s', 0)) // 60} min"
                           + (f" | aktuelles Dokument: {int(data['dokument_s']) // 60}:{int(data['dokument_s']) % 60:02d} min"
                              if data.get('dokument_s') is not None else '')]
+            if self.settings.get('ocr_modelle') == 'best':   # K15 (B03): fehlende BEST-Modelle/TSV-Konfiguration sichtbar
+                best = ROOT / 'Software' / 'tessdata_best'
+                missing = ocr.tessdata_problems(best, ('deu', 'eng', 'fra', 'ita')) if best.is_dir() else ['Software/tessdata_best']
+                if missing:
+                    lines.append('OCR WARNUNG: BEST-Modelle unvollstaendig (' + ', '.join(missing) + ') - es wird mit den '
+                                 'Standardmodellen erkannt.')
+            try:   # K16: Stand der Archiv-Neuanalyse
+                nb = bestand.progress(ROOT)
+                if nb['status']:
+                    lines.append(f"Archiv-Neuanalyse: {nb['status'].get('angefordert', 0)} wartend, "
+                                 f"{nb['status'].get('pausiert', 0)} pausiert, {nb['status'].get('ergebnis_bereit', 0)} Ergebnis(se) "
+                                 f"zur Pruefung" + (f", Restzeit ca. {k16.fmt_duration(nb['restzeit_s'])} ({nb['basis']})"
+                                                    if nb['offen'] else ''))
+            except Exception:
+                pass
             reviews = len(list((ROOT / '02_Pruefen').glob('*.pdf')))
             lines.append(f'Dokumente zur Pruefung: {reviews}')
             self.status_text.delete('1.0', 'end')
@@ -179,6 +283,11 @@ class App(tk.Tk):
             self.status_text.insert('end', f'\nStatus nicht lesbar: {type(exc).__name__}')
         self.after(2000, self.poll_status)
 
+    def watcher_active(self):
+        if self.watcher is not None and self.watcher.poll() is None:
+            return True
+        return base.watcher_running(ROOT) is True
+
     def start(self):
         if base.install_locked(ROOT):
             return self.error('Installation laeuft')
@@ -187,6 +296,11 @@ class App(tk.Tk):
     def stop(self):
         run_control('--stop', console=False)
         messagebox.showinfo('KI-Scan', 'Beenden angefordert. Der laufende Stapel wird fertig verarbeitet.')
+
+    def abort_model(self):
+        if messagebox.askyesno('KI-Anfrage abbrechen', 'Die laufende KI-Anfrage abbrechen und die Verarbeitung anhalten?\n\n'
+                               'Der Scan bleibt erhalten und kann mit "Fortsetzen" erneut verarbeitet werden.'):
+            (PROGRAM / 'ki_abbruch.request').write_text('abbruch', encoding='utf-8')
 
     def recover(self, arg):
         if not base.open_batches(ROOT):
@@ -206,9 +320,15 @@ class App(tk.Tk):
         f = self.tabs['pruefen']
         left = ttk.Frame(f)
         left.pack(side='left', fill='y')
-        self.review_list = tk.Listbox(left, width=40, height=30, exportselection=False)
+        self.review_list = tk.Listbox(left, width=28, height=10, exportselection=False)   # fuellt die Hoehe
         self.review_list.pack(fill='y', expand=True)
         self.review_list.bind('<<ListboxSelect>>', lambda e: self.select_review())
+        # B04: offene Daten und unklare Kategorien getrennt anzeigen
+        self.review_filter = tk.StringVar(value='Alle')
+        fcb = ttk.Combobox(left, textvariable=self.review_filter, state='readonly',
+                           values=['Alle', 'Datum offen', 'Kategorie unklar', 'Uebrige'])
+        fcb.pack(fill='x')
+        fcb.bind('<<ComboboxSelected>>', lambda e: self.load_reviews())
         ttk.Button(left, text='Aktualisieren', command=self.load_reviews).pack(fill='x')
         mid = ttk.Frame(f, padding=(10, 0))
         mid.pack(side='left', fill='y')
@@ -221,7 +341,7 @@ class App(tk.Tk):
                                              ('datum', 'Datum (JJJJ-MM-TT, unbekannt = 00)'))):
             ttk.Label(form, text=label).grid(row=row, column=0, sticky='w')
             var = tk.StringVar()
-            ttk.Entry(form, textvariable=var, width=50).grid(row=row, column=1, sticky='we', pady=2)
+            ttk.Entry(form, textvariable=var, width=36).grid(row=row, column=1, sticky='we', pady=2)
             self.fields[key] = var
         self.unknown_date = tk.BooleanVar()
         ttk.Checkbutton(form, text='Datum bewusst unbekannt lassen', variable=self.unknown_date).grid(row=4, column=1, sticky='w')
@@ -230,34 +350,60 @@ class App(tk.Tk):
         mains = sorted({r['haupt'] for r in routes})
         ttk.Label(form, text='Hauptkategorie').grid(row=5, column=0, sticky='w')
         self.main_var = tk.StringVar()
-        cb = ttk.Combobox(form, textvariable=self.main_var, values=mains, state='readonly', width=47)
+        cb = ttk.Combobox(form, textvariable=self.main_var, values=mains, state='readonly', width=34)
         cb.grid(row=5, column=1, sticky='w', pady=2)
         cb.bind('<<ComboboxSelected>>', lambda e: self.update_sub())
         ttk.Label(form, text='Unterkategorie').grid(row=6, column=0, sticky='w')
         self.sub_var = tk.StringVar()
-        self.sub_box = ttk.Combobox(form, textvariable=self.sub_var, state='readonly', width=47)
-        self.sub_box.grid(row=6, column=1, sticky='w', pady=2)
+        subrow = ttk.Frame(form)                      # K22 (F31): Knopf neben der Liste statt in dritter Spalte
+        subrow.grid(row=6, column=1, sticky='w', pady=2)
+        self.sub_box = ttk.Combobox(subrow, textvariable=self.sub_var, state='readonly', width=18)
+        self.sub_box.pack(side='left')
+        ttk.Button(subrow, text='Neue Unterkategorie ...', command=self.review_new_category).pack(side='left', padx=(4, 0))
         ttk.Label(form, text='Fahrzeug / Ordnername').grid(row=7, column=0, sticky='w')
         self.entity_var = tk.StringVar()
-        self.entity_box = ttk.Combobox(form, textvariable=self.entity_var, width=47)
+        self.entity_box = ttk.Combobox(form, textvariable=self.entity_var, width=34)
         self.entity_box.grid(row=7, column=1, sticky='w', pady=2)
         ttk.Label(form, text='Zielordner').grid(row=8, column=0, sticky='w')
         self.target_label = ttk.Label(form, text='', wraplength=420)
         self.target_label.grid(row=8, column=1, sticky='w')
         ttk.Label(form, text='Dateiname (ohne .pdf)').grid(row=9, column=0, sticky='w')
         self.name_var = tk.StringVar()
-        ttk.Entry(form, textvariable=self.name_var, width=50).grid(row=9, column=1, sticky='we', pady=2)
+        ttk.Entry(form, textvariable=self.name_var, width=36).grid(row=9, column=1, sticky='we', pady=2)
+        # A02: Vorschlag aus der Analyse (nur Anzeige; Anlage erst nach Bestaetigung)
+        self.proposal_label = ttk.Label(form, text='', foreground='#0050a0', wraplength=430)
+        self.proposal_label.grid(row=10, column=0, columnspan=2, sticky='w')
+        self.proposal_button = ttk.Button(form, text='Vorschlag pruefen ...', command=self.review_take_proposal, state='disabled')
+        self.proposal_button.grid(row=12, column=1, sticky='w')
+        # A06: Lernen - Standard nur diese Auswahl
+        ttk.Label(form, text='Kuenftige Scans').grid(row=11, column=0, sticky='w')
+        self.review_learn = tk.StringVar(value='keins')
+        lf = ttk.Frame(form)
+        lf.grid(row=11, column=1, columnspan=2, sticky='w')
+        for key, lab in k15.LEARN:
+            ttk.Radiobutton(lf, text=lab, value=key, variable=self.review_learn).pack(side='top', anchor='w')
         buttons = ttk.Frame(mid)
         buttons.pack(fill='x', pady=8)
         for text, cmd in (('Vorschau', self.preview), ('Ablegen', self.archive_review), ('Dokument oeffnen', lambda: self.current and open_path(self.current['pdf'])),
                           ('Pruefinfos', self.show_details), ('Teilen ...', self.split_review), ('Erneut analysieren', self.reanalyse)):
             ttk.Button(buttons, text=text, command=cmd).pack(side='left', padx=2)
+        k15.flow(buttons)
         self.review_preview = PagePreview(f)
         self.review_preview.pack(side='left', fill='both', expand=True)
         self.reviews, self.current = [], None
 
     def load_reviews(self):
         self.reviews = actions.review_documents(ROOT)
+        flt = self.review_filter.get() if hasattr(self, 'review_filter') else 'Alle'
+        if flt != 'Alle':
+            def kind(r):
+                code = r['grund_code'] or ''
+                if code.startswith('DATUM') or 'DATE' in code:
+                    return 'Datum offen'
+                if code.startswith('KATEGORIE') or r.get('kategorie_vorschlag'):
+                    return 'Kategorie unklar'
+                return 'Uebrige'
+            self.reviews = [r for r in self.reviews if kind(r) == flt]
         self.review_list.delete(0, 'end')
         for r in self.reviews:
             self.review_list.insert('end', f"{r['pdf'].name[:34]}  {r['grund_code']}")
@@ -308,6 +454,19 @@ class App(tk.Tk):
         self.name_var.set('')
         self.target_label.configure(text='')
         self.unknown_date.set(False)
+        self.review_learn.set('keins')
+        p = r.get('kategorie_vorschlag') or {}
+        if p.get('art') == 'neu':
+            self.proposal_label.configure(text=f"Vorschlag neue Unterkategorie: {p.get('haupt') or '?'} / {p.get('name', '')} "
+                                               f"-> {p.get('zielpfad', '')}. Begruendung: {k15.reasons(p)}."
+                                               + (f" Aehnlich: {', '.join(a['name'] for a in p.get('aehnliche', []))}" if p.get('aehnliche') else ''))
+            self.proposal_button.configure(state='normal')
+        elif p.get('art') == 'bestehende':
+            self.proposal_label.configure(text=f"Passende bestehende Kategorie: {cats.label(self.config_data, p.get('route', ''))}")
+            self.proposal_button.configure(state='normal')
+        else:
+            self.proposal_label.configure(text='')
+            self.proposal_button.configure(state='disabled')
         self.review_preview.show(r['pdf'])
 
     def values(self):
@@ -322,7 +481,9 @@ class App(tk.Tk):
         try:
             v = dict(self.values(), dateiname='')
             pv = actions.preview_review(ROOT, self.current, v, self.config_data, self.settings)
-            self.target_label.configure(text=str(pv['ordner'].relative_to(ROOT)) + ('  (Name bereits vorhanden!)' if pv['kollision'] else ''))
+            self.target_label.configure(text=str(pv['ordner'].relative_to(ROOT))
+                                        + (f"  (Name vorhanden - Ablage als {pv['ablage_name']})" if pv['kollision'] else '')
+                                        + (f"  [{'; '.join(pv['ausnahmen'])}]" if pv.get('ausnahmen') else ''))
             self.name_var.set(pv['stem'])
         except Exception as exc:
             self.error(exc)
@@ -336,13 +497,53 @@ class App(tk.Tk):
             v = self.values()
             if not messagebox.askyesno('Ablegen', f"Ablegen nach\n{self.target_label.cget('text')}\nals {v['dateiname']}.pdf ?"):
                 return
-            dest, corr = actions.finalize_review(ROOT, self.current, v, self.config_data, self.settings)
-            self.config_data = archive.load(PROGRAM / 'kategorien.json')
+            regel = None if self.review_learn.get() == 'keins' else self.review_learn.get()
+            dest, corr = actions.finalize_review(ROOT, self.current, v, self.config_data, self.settings, regel=regel)
+            self.config_data = cats.load_config(ROOT, self.settings)
             messagebox.showinfo('Abgelegt', f'{dest.name}\nKorrektur {corr} (rueckgaengig im Bereich Korrekturen).')
             self.load_reviews()
             self.review_preview.show(None)
         except Exception as exc:
             self.error(exc)
+
+    def select_route(self, rid):
+        self.routes = actions.route_choices(self.config_data)
+        match = next((x for x in self.routes if x['route'] == rid), None)
+        if match:
+            self.main_var.set(match['haupt'])
+            self.update_sub()
+            self.sub_var.set(self.route_label(match))
+
+    def review_new_category(self, haupt=None, name='', ordner=''):
+        rid = self.cat_new(haupt or self.main_var.get() or None, name, ordner)
+        if rid:
+            self.select_route(rid)
+
+    def review_take_proposal(self):
+        """A02: Bestehende verwenden / Neu anlegen / Aendern / Zur Pruefung - Standard einmalige Bestaetigung."""
+        p = (self.current or {}).get('kategorie_vorschlag') or {}
+        if p.get('art') == 'bestehende':
+            if messagebox.askyesno('Vorschlag', 'Bestehende Kategorie verwenden?\n' + cats.label(self.config_data, p['route'])):
+                self.select_route(p['route'])
+            return
+        if p.get('art') != 'neu':
+            return
+        ans = messagebox.askyesnocancel('Vorschlag neue Unterkategorie',
+                                        f"{p.get('haupt') or '?'} / {p.get('name')}\nZielpfad: {p.get('zielpfad', '')}\n"
+                                        f"Begruendung: {k15.reasons(p)}\n"
+                                        + (f"Aehnliche Eintraege: {', '.join(a['name'] for a in p.get('aehnliche', []))}\n" if p.get('aehnliche') else '')
+                                        + '\nJa = so neu anlegen, Nein = vor dem Anlegen aendern, Abbrechen = zur Pruefung lassen')
+        if ans is None:
+            return
+        if ans and p.get('haupt') and p.get('ordner') and not p.get('aehnliche'):
+            try:
+                rid, _ = cats.create(ROOT, p['haupt'], p['name'], p['ordner'])
+                self.after_category_change()
+                self.select_route(rid)
+            except Exception as exc:
+                self.error(exc)
+        else:
+            self.review_new_category(p.get('haupt') or None, p.get('name', ''), p.get('ordner', ''))
 
     def show_details(self):
         if not self.current:
@@ -413,7 +614,7 @@ class App(tk.Tk):
 
     def load_reanalysis(self):
         self.req_tree.delete(*self.req_tree.get_children())
-        for r in reversed(actions.requests(ROOT)):
+        for r in reversed([r for r in actions.requests(ROOT) if r.get('art') != 'neuanalyse']):   # K16: Neuanalyse eigener Reiter
             self.req_tree.insert('', 'end', iid=r['id'], values=(r.get('zeit', '')[:19], Path(r['quelle']).name, r.get('bereich', ''),
                                                                  self.REQ_STATES.get(r.get('status'), r.get('status', ''))))
         self.req_cmp.delete(*self.req_cmp.get_children())
@@ -450,7 +651,7 @@ class App(tk.Tk):
                                               '(rueckgaengig moeglich im Tab Korrekturen).'):
             try:
                 base.assert_writable(ROOT)
-                self.config_data = archive.load(PROGRAM / 'kategorien.json')
+                self.config_data = cats.load_config(ROOT, self.settings)
                 dest, _ = actions.apply_reanalysis(ROOT, r["id"], self.config_data, self.settings)
                 messagebox.showinfo('Uebernommen', str(dest))
             except Exception as exc:
@@ -470,28 +671,33 @@ class App(tk.Tk):
     def build_supplement(self):
         f = self.tabs['ergaenzen']
         ttk.Label(f, text='Archivierte Dokumente mit offenem Datum oder Abweichung Dateiname/XMP (optional, blockiert nichts).').pack(anchor='w')
+        bar = ttk.Frame(f)                            # K22 (F31): unten reserviert, die Liste gibt Hoehe ab
+        bar.pack(side='bottom', fill='x')
+        cand = ttk.Frame(f)
+        cand.pack(side='bottom', fill='x')
         body = ttk.Frame(f)
         body.pack(fill='both', expand=True)
-        self.sup_list = tk.Listbox(body, width=80, height=28, exportselection=False)
+        self.sup_list = tk.Listbox(body, width=70, height=8, exportselection=False)
         self.sup_list.pack(side='left', fill='y')
         self.sup_list.bind('<<ListboxSelect>>', lambda e: self.show_supplement())
         self.sup_preview = PagePreview(body)
         self.sup_preview.pack(side='left', fill='both', expand=True)
-        cand = ttk.Frame(f)
-        cand.pack(fill='x')
         ttk.Label(cand, text='Datumskandidaten im Dokument (Seite, Wert, Beschriftung) - Klick uebernimmt den Wert:').pack(anchor='w')
         self.sup_cands = tk.Listbox(cand, height=4, exportselection=False)
         self.sup_cands.pack(fill='x')
         self.sup_cands.bind('<<ListboxSelect>>', lambda e: self.pick_candidate())
-        bar = ttk.Frame(f)
-        bar.pack(fill='x')
         self.sup_date = tk.StringVar(value='')
         ttk.Label(bar, text='Datum').pack(side='left')
         ttk.Entry(bar, textvariable=self.sup_date, width=14).pack(side='left', padx=4)
         ttk.Button(bar, text='Datum speichern', command=lambda: self.save_date(False)).pack(side='left')
         ttk.Button(bar, text='Bewusst unbekannt', command=lambda: self.save_date(True)).pack(side='left', padx=4)
+        ttk.Button(bar, text='Entscheidung widerrufen', command=self.revoke_date).pack(side='left')
+        self.sup_unknown = tk.BooleanVar(value=False)
+        ttk.Checkbutton(bar, text='bewusst unbekannte anzeigen', variable=self.sup_unknown,
+                        command=self.load_supplement).pack(side='left', padx=8)
         ttk.Button(bar, text='Oeffnen', command=lambda: self.sup_current() and open_path(self.sup_current()['pdf'])).pack(side='left')
-        ttk.Button(bar, text='Aktualisieren', command=self.load_supplement).pack(side='right')
+        ttk.Button(bar, text='Aktualisieren', command=self.load_supplement).pack(side='left', padx=4)
+        k15.flow(bar)
         self.sup_items = []
 
     DATE_REASON = {'DATUM_KEINE_KANDIDATEN': 'kein Datum gefunden', 'DATUM_NUR_ZWEITE_LESART': 'nur andere OCR-Lesart',
@@ -499,6 +705,7 @@ class App(tk.Tk):
                    'DATUM_ROLLE_UNSICHER': 'Datum erkannt, bitte bestaetigen (Vorschlag zuerst)',
                    'DATUM_INVENTAR_ZU_GROSS': 'zu viele Daten', 'DATUM_IN_ZUKUNFT': 'Datum in der Zukunft',
                    'DATUM_ANTWORT_UNGUELTIG': 'ungueltige KI-Antwort', 'DATUM_TECHNISCHER_FEHLER': 'technischer Fehler',
+                   'BEWUSST_UNBEKANNT': 'bewusst unbekannt',
                    'ABWEICHUNG_DATEINAME_XMP': 'Dateiname/XMP weichen ab', 'DATUM_OFFEN': 'Datum offen'}
 
     def show_supplement(self):
@@ -521,10 +728,20 @@ class App(tk.Tk):
         return self.sup_items[sel[0]] if sel else None
 
     def load_supplement(self):
-        self.sup_items = actions.supplement_list(ROOT)
+        self.sup_items = actions.supplement_list(ROOT, include_unknown=self.sup_unknown.get())
         self.sup_list.delete(0, 'end')
         for s in self.sup_items:
             self.sup_list.insert('end', f"{self.DATE_REASON.get(s['grund'], s['grund']):<32} {s['pdf'].relative_to(ROOT / '01_Fertig')}")
+
+    def revoke_date(self):
+        s = self.sup_current()
+        if not s or s['grund'] != 'BEWUSST_UNBEKANNT':
+            return messagebox.showinfo('Datum', 'Ein als bewusst unbekannt gefuehrtes Dokument markieren.')
+        try:
+            actions.revoke_unknown(ROOT, s['pdf'])
+            self.load_supplement()
+        except Exception as exc:
+            self.error(exc)
 
     def save_date(self, unknown):
         s = self.sup_current()
@@ -545,11 +762,16 @@ class App(tk.Tk):
         ttk.Button(bar, text='Ausgewaehlte umbenennen', command=self.apply_renames).pack(side='left', padx=6)
         ttk.Label(bar, text='Nur Vorschau, bis Sie bestaetigen. Keine KI.').pack(side='left')
         self.rename_tree = ttk.Treeview(f, columns=('alt', 'neu', 'hinweis'), show='headings', selectmode='extended')
-        for c, w in (('alt', 520), ('neu', 520), ('hinweis', 120)):
-            self.rename_tree.heading(c, text=c)
+        for c, w in (('alt', 440), ('neu', 470), ('hinweis', 330)):
+            self.rename_tree.heading(c, text={'alt': 'Bisher', 'neu': 'Neu (Zeichen inkl. .pdf)', 'hinweis': 'Ausnahmen / Kollision'}[c])
             self.rename_tree.column(c, width=w)
         self.rename_tree.pack(fill='both', expand=True)
         self.renames = {}
+        form = ttk.Frame(f)
+        form.pack(fill='x', pady=4)
+        self.setting_form(form, [k for k, m in k15.SETTING_META.items() if m[0] == 'dateinamen'],
+                          'Regeln fuer Dateinamen').pack(side='left')
+        ttk.Button(form, text='Speichern', command=self.save_settings).pack(side='left', anchor='s', padx=8)
         # K11: Kurznamensregister (nur Dateiname; Ordner, Register und XMP behalten den vollen Namen)
         box = ttk.LabelFrame(f, text='Kurznamen fuer Absender (nur kuenftige Dateinamen; bestehende Dateien bleiben)', padding=6)
         box.pack(fill='x', pady=6)
@@ -627,18 +849,18 @@ class App(tk.Tk):
         self.renames = {}
         for p in props:
             if p['aenderung']:
-                iid = self.rename_tree.insert('', 'end', values=(p['alt'], p['neu'], 'Kollision' if p['kollision'] else ''))
+                hint = ([f"Kollision (wuerde {p['kollision_name']}) - nicht umbenannt"] if p['kollision'] else []) + p.get('ausnahmen', [])
+                iid = self.rename_tree.insert('', 'end', values=(p['alt'], f"{p['neu']} ({p.get('laenge', '')} Z.)", '; '.join(hint)))
                 self.renames[iid] = p
 
     def apply_renames(self):
         chosen = [self.renames[i] for i in self.rename_tree.selection() if not self.renames[i]['kollision']]
         if not chosen or not messagebox.askyesno('Umbenennen', f'{len(chosen)} Datei(en) umbenennen?'):
             return
-        for p in chosen:
-            try:
-                actions.apply_rename(ROOT, p['pdf'], p['neu'][:-4])
-            except Exception as exc:
-                self.error(exc)
+        try:   # K22: eine gesicherte Gruppe - bei einem Fehler wird nichts umbenannt
+            actions.apply_renames(ROOT, [(p['pdf'], p['neu'][:-4]) for p in chosen])
+        except Exception as exc:
+            return self.error(exc)
         self.rename_tree.delete(*self.rename_tree.selection())
 
     # ------------------------------------------------------------ Aussteller und Ordner (AP7.04, AP7.05, AP7.08)
@@ -681,21 +903,47 @@ class App(tk.Tk):
             self.error(exc)
 
     def merge(self):
+        """K18 (P0-01): Die angezeigte und bestaetigte Vorschau wird unveraendert ausgefuehrt."""
         try:
-            plan = actions.merge_folders(ROOT, self.merge_src.get(), self.merge_dst.get())
-            text = '\n'.join(f"{p['datei'].name}: {'identisch vorhanden (nicht doppelt)' if p['identisch_vorhanden'] else ('Kollision -> Nummer' if p['kollision'] else 'verschieben')}"
-                             for p in plan)
-            if messagebox.askyesno('Zusammenfuehren', (text or 'Keine Dateien') + '\n\nAusfuehren? (rueckgaengig moeglich)'):
-                actions.merge_folders(ROOT, self.merge_src.get(), self.merge_dst.get(), apply=True)
+            preview = actions.merge_preview(ROOT, self.merge_src.get(), self.merge_dst.get())
+            lines = []
+            for p in preview:
+                if p['identisch_vorhanden']:
+                    line = 'identisch vorhanden (nicht doppelt)'
+                    if p['xmp_ziel']:
+                        line += '; Angaben der Zieldatei werden an die Ablage angepasst'
+                elif p['ausgeschlossen']:
+                    line = 'gesperrt: ' + p['ausgeschlossen']
+                else:
+                    line = 'Kollision -> ' + p['ziel'] if p['kollision'] else 'verschieben'
+                lines.append(f"{p['datei'].name}: {line}")
+            text = '\n'.join(lines) or 'Keine Dateien'
+            if actions.merge_blocked(preview):
+                messagebox.showwarning('Zusammenfuehren nicht moeglich', text)
+                return
+            if not messagebox.askyesno('Zusammenfuehren', text + '\n\nAusfuehren? (rueckgaengig moeglich)'):
+                return
+            r = actions.merge_execute(ROOT, preview)
+            msg = (f"{r['verschoben']} verschoben, {r['duplikate']} identisch vorhanden (nicht doppelt), "
+                   f"{r['xmp_korrigiert']} Zieldatei(en) angepasst.\nAbschliessende Konsistenzpruefung ohne Befund.")
+            if r['weitere_abweichend']:
+                msg += (f"\nHinweis: {r['weitere_abweichend']} weitere Datei(en) im Zielordner nennen im XMP einen anderen Ordner "
+                        '(nicht Teil dieses Vorgangs; Archiv neu analysieren -> Konsistenzpruefung).')
+            messagebox.showinfo('Zusammenfuehren', msg)
+        except actions.VorschauVeraltet as exc:
+            messagebox.showwarning('Vorschau veraltet', 'Der Bestand entspricht nicht mehr der angezeigten Vorschau. Das '
+                                   'Zusammenfuehren wurde abgebrochen, es wurde nichts veraendert. Bitte erneut '
+                                   '"Vorschau und Zusammenfuehren" waehlen.\n\n' + str(exc))
         except Exception as exc:
             self.error(exc)
 
     # ------------------------------------------------------------ Korrekturen (AP6.08)
     def build_journal(self):
         f = self.tabs['journal']
-        self.journal_tree = ttk.Treeview(f, columns=('zeit', 'art', 'beschreibung', 'status'), show='headings')
-        for c, w in (('zeit', 170), ('art', 160), ('beschreibung', 700), ('status', 140)):
-            self.journal_tree.heading(c, text=c)
+        self.journal_tree = ttk.Treeview(f, columns=('zeit', 'art', 'beschreibung', 'status', 'gruppe', 'aktion'), show='headings')
+        for c, w, t in (('zeit', 150, 'Zeit'), ('art', 140, 'Art'), ('beschreibung', 470, 'Beschreibung'), ('status', 180, 'Status'),
+                        ('gruppe', 70, 'Dokumente'), ('aktion', 380, 'Was tun?')):
+            self.journal_tree.heading(c, text=t)
             self.journal_tree.column(c, width=w)
         self.journal_tree.pack(fill='both', expand=True)
         row = ttk.Frame(f)
@@ -708,7 +956,9 @@ class App(tk.Tk):
         self.journal_tree.delete(*self.journal_tree.get_children())
         for e in reversed(base.CorrectionJournal(ROOT).entries()):
             self.journal_tree.insert('', 'end', iid=e['id'], values=(e['zeit'][:19], e['art'], e['beschreibung'],
-                                                                     self.JOURNAL_STATES.get(e.get('status'), e.get('status', ''))))
+                                                                     self.JOURNAL_STATES.get(e.get('status'), e.get('status', '')),
+                                                                     e.get('gruppe', ''),
+                                                                     k15.JOURNAL_HELP.get(e.get('status'), '')))
 
     JOURNAL_STATES = {'abgeschlossen': 'abgeschlossen', 'rueckgaengig': 'rueckgaengig gemacht', 'laufend': 'unterbrochen',
                       'vorbereitet': 'unterbrochen', 'fehlgeschlagen_zurueckgesetzt': 'Fehler - zurueckgesetzt',
@@ -753,30 +1003,31 @@ class App(tk.Tk):
 
     # ------------------------------------------------------------ Einstellungen
     def build_settings(self):
+        """B01: nur System, lokale KI, OCR, Parallelitaet und Scanverarbeitung - deutsch beschriftet, mit Einheit und
+        Hilfetext. Fachliche Regeln stehen in den Reitern Kategorien, Dateinamen und Aussteller und Ordner.
+        Wirkungslose Altoptionen (betreff_ziellaenge) sind ausgeblendet; ihre Werte bleiben erhalten."""
         f = self.tabs['einstellungen']
-        self.setting_vars = {}
-        for row, key in enumerate(sorted(base.DEFAULTS)):
-            ttk.Label(f, text=key).grid(row=row, column=0, sticky='w', pady=1)
-            var = tk.StringVar(value=json.dumps(self.settings[key]))
-            values = [json.dumps(v) for v in base.CHOICES.get(key, ())]
-            if values:
-                ttk.Combobox(f, textvariable=var, values=values, state='readonly', width=30).grid(row=row, column=1, sticky='w')
-            else:
-                ttk.Entry(f, textvariable=var, width=32).grid(row=row, column=1, sticky='w')
-            self.setting_vars[key] = var
-        ttk.Button(f, text='Speichern (gilt ab dem naechsten Stapel)', command=self.save_settings).grid(row=len(base.DEFAULTS), column=1, pady=8, sticky='w')
+        for area, title in k15.AREA_LABELS.items():
+            keys = [k for k, m in k15.SETTING_META.items() if m[0] == area]
+            if keys:
+                self.setting_form(f, keys, title).pack(fill='x', pady=3)
+        ttk.Button(f, text='Speichern (gilt ab dem naechsten Stapel)', command=self.save_settings).pack(anchor='w', pady=8)
 
     def save_settings(self):
         try:
             base.assert_writable(ROOT)
-            new = {k: json.loads(v.get()) for k, v in self.setting_vars.items()}
+            new = self.setting_values()
+            if getattr(self, 'main_allowed', None):
+                new['freigegebene_hauptkategorien'] = [m for m, v in self.main_allowed.items() if v.get()]
             path = PROGRAM / base.SETTINGS_FILE
             old = base.read_json(path, {}) or {}
-            merged = {**{k: v for k, v in old.items() if k.startswith('_')}, **new}
+            # ausgeblendete und nicht angezeigte Werte bleiben unveraendert erhalten
+            merged = {**old, **new}
             base.validate_settings(merged)
             with base.CorrectionJournal(ROOT).transaction('einstellungen', 'Einstellungen geaendert') as tx:
                 tx.json_file(path, lambda: base.atomic_json(path, merged))
             self.settings = base.load_settings(ROOT)
+            self.config_data = cats.load_config(ROOT, self.settings)
             messagebox.showinfo('Einstellungen', 'Gespeichert.')
         except Exception as exc:
             self.error(exc)

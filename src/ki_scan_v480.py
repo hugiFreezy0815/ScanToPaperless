@@ -28,6 +28,8 @@ import ki_scan_v473 as old
 import ki_scan_base_v480 as base
 import ki_scan_core_v480 as core
 import ki_scan_model_v480 as model
+import ki_scan_categories_v480 as cats
+import ki_scan_learning_v480 as learning
 import ki_scan_naming_v480 as naming
 import ki_scan_ocr_v480 as ocr
 import ki_scan_progress_v473 as prog
@@ -50,19 +52,21 @@ REVIEW_SUFFIX = base.REVIEW_SUFFIX
 STATUS_FILE = base.STATUS_FILE
 load_settings = base.load_settings
 CHOICES = base.CHOICES
-REASON_CODES = dict(old.REASON_CODES, REVIEW_OCR_CONFLICT='OCR_WIDERSPRUCH')
+REASON_CODES = dict(old.REASON_CODES, REVIEW_OCR_CONFLICT='OCR_WIDERSPRUCH', REVIEW_ROLLE='ABSENDER_BESTAETIGEN')
 
 
 def required_models(settings):
     return {LARGE} if settings['modell_strategie'] == 'nur_27b' else {SMALL, LARGE}
 
 
-def shared_model(settings):
-    return model.Model(prog.auto_threads(settings['cpu_threads']), settings.get('prompt_aufbau', 'cache'))
+def shared_model(settings, abbruch=None):
+    return model.Model(prog.auto_threads(settings['cpu_threads']), settings.get('prompt_aufbau', 'cache'),
+                       frist=settings.get('ki_frist_s', 1800), wiederholungen=settings.get('ki_wiederholungen', 1), abbruch=abbruch)
 
 
 def runtime_config(root, settings):
-    config = archive.load(Path(root) / 'Programm' / 'kategorien.json')
+    # K15 (A01): kategorien.json + Benutzer-Unterkategorien (stabile IDs, aktiv/inaktiv, Zusammenfuehrungen)
+    config = cats.load_config(root, settings)
     config['_root'] = Path(root)
     config['_fahrzeugvarianten'] = settings.get('fahrzeugvarianten', 'pruefen')
     return config
@@ -101,6 +105,34 @@ def split(src, work, token, original_hash, drop_blank=False):
     return parts
 
 
+def auto_categories(root, items, settings, token, reporter):
+    """K15 (A02): optionale automatische Anlage einer Unterkategorie - nur wenn eingeschaltet, der Vorschlag eindeutig
+    und konfliktfrei ist und die Hauptkategorie freigegeben wurde. Schreibt nur die Benutzerkategorien (Korrektur,
+    ruecknehmbar); das Dokument bleibt zur Pruefung, die neue Kategorie ist dort vorausgewaehlt."""
+    if not settings.get('unterkategorien_automatisch'):
+        return
+    for item in items:
+        p = (item.get('row') or {}).get('kategorie_vorschlag') or {}
+        if not cats.auto_create_allowed(settings, p):
+            continue
+        cfg = cats.load_config(root, settings)
+        again = cats.propose(cfg, item['row']['index'], True)
+        if again.get('art') == 'bestehende':          # inzwischen (im selben Stapel) angelegt
+            item['row']['kategorie_vorschlag'] = again
+            continue
+        try:
+            with base.write_lock(root, PIPE_LOCK_S):
+                rid, corr = cats.create(root, p['haupt'], p['name'], p['ordner'], quelle='automatisch')
+        except (cats.CategoryError, base.Locked) as exc:
+            event(token, 'Kategorie nicht automatisch angelegt', part=item['n'], grund=type(exc).__name__)
+            continue
+        item['kategorie_neu'] = rid
+        item['row']['kategorie_vorschlag'] = {'art': 'bestehende', 'route': rid, 'name': p['name'],
+                                              'begruendung': ['automatisch_angelegt'], 'zielpfad': p.get('zielpfad', '')}
+        event(token, 'Kategorie automatisch angelegt', part=item['n'], korrektur=corr)
+        reporter.line(f"Teil {item['n']}: neue Unterkategorie automatisch angelegt (Korrektur {corr}, ruecknehmbar)")
+
+
 def digest_text(text):
     import hashlib
     return hashlib.sha256(text.encode('utf-8')).hexdigest()
@@ -113,20 +145,44 @@ class Reporter(prog.Reporter):
 
     def __init__(self, *a, **k):
         self.doc_t0 = None
+        self.zaehler = {'analysiert': 0, 'abgelegt': 0, 'pruefung': 0, 'fehler': 0}   # K15 (B06)
+        self.dauer = []
         super().__init__(*a, **k)
 
     def start_doc(self, pos, name):
         self.doc_t0 = time.monotonic()
+        self.model = ''                       # K22 (F23): kein Modellname des vorherigen Dokuments stehen lassen
         super().start_doc(pos, name)
+
+    def finish_doc(self, *a, **k):
+        if self.doc_t0:
+            self.dauer.append(time.monotonic() - self.doc_t0)
+        self.zaehler['analysiert'] += 1
+        return super().finish_doc(*a, **k)
+
+    def count(self, key):
+        self.zaehler[key] = self.zaehler.get(key, 0) + 1
+        self.write_status()
+
+    def estimate(self):
+        """B06: Restzeit der laufenden Phase aus den bisherigen Dokumentzeiten, mit Unsicherheit (Streuung)."""
+        rest = max(0, (self.total or 0) - (self.pos or 0) + (1 if self.doc_t0 else 0))
+        if not self.dauer or not rest:
+            return None, None
+        mean = sum(self.dauer) / len(self.dauer)
+        spread = (max(self.dauer) - min(self.dauer)) / 2 if len(self.dauer) > 1 else mean / 2
+        return round(mean * rest), round(spread * rest ** 0.5 + (mean / 2 if len(self.dauer) < 3 else 0))
 
     def write_status(self):
         if self.status_file is None:
             return
         now = time.monotonic()
+        rest, unsicher = self.estimate() if hasattr(self, 'dauer') else (None, None)
         data = {'zeit': dt.datetime.now().astimezone().isoformat(timespec='seconds'), 'laufzeit_s': round(now - self.t0),
                 'dokument_s': round(now - self.doc_t0) if self.doc_t0 else None,
                 'phase': self.stage, 'dokument': self.pos, 'gesamt': self.total, 'fertig': self.done, 'modell': self.model,
-                'schritt': self.step, 'datei': self.doc}
+                'schritt': self.step, 'datei': self.doc, 'zaehler': dict(getattr(self, 'zaehler', {})),
+                'rest_s': rest, 'rest_unsicherheit_s': unsicher}
         try:
             base.atomic_json(self.status_file, data)
         except OSError:
@@ -168,6 +224,9 @@ def prepare_batch(parts, work, settings, root, token, reporter, timer, registry=
         with timer.step('voranalyse'):
             item['hints'] = rules.preanalysis(item['pages'], registry, vehicles)
         st = res.stats()
+        if st.get('ungueltig'):   # K15 (B03): ungueltige OCR-Ausgabe ausdruecklich melden, nie still als 0 weiterfuehren
+            reporter.line(f"WARNUNG: Teil {n}: OCR ohne verwertbares Ergebnis auf {st['ungueltig']} Seite(n) "
+                          f"({', '.join(str(x) for x in res.invalid_pages())}).")
         event(token, 'OCR-Dokument', part=n, engine='tesseract', modell=engine.model_note, **st,
               seiten_sekunden=[round(p.seconds, 2) for p in res.pages], quellen=item['ocr_sources'],
               textebene_seiten=changed, textebene_rueckfall=sum(1 for x in notes if x.get('hinweis') == 'textebene_rueckfall'),
@@ -199,7 +258,7 @@ def embed(src, dest, a, fields, token, original_hash, part_hash, row, item_ocr, 
               'processingDate': dt.datetime.now().astimezone().isoformat(timespec='seconds'),
               'aiModel': row.get('model', ''), 'categoryModel': row.get('category_model', ''),
               'categorySource': row.get('category_source', ''), 'analysisStrategy': 'identity-first-v480',
-              'programVersion': VERSION, 'ocrPerformed': str(bool(item_ocr)).lower(),
+              'programVersion': VERSION, 'programBuild': base.BUILD, 'ocrPerformed': str(bool(item_ocr)).lower(),
               'ocrSources': ','.join(f'{i}:{s}' for i, s in enumerate(row.get('ocr_sources', []), 1)),
               'pdfTextSources': ','.join(f'{i}:{s}' for i, s in enumerate(row.get('pdf_text', []), 1)),
               'fieldProvenance': json.dumps(herkunft, ensure_ascii=False, sort_keys=True),
@@ -263,6 +322,9 @@ def destination(root, row, config, settings):
     cfg = core.config_for(row.get('classified'), config)
     reason = old.folder_reason(root, row, cfg)
     folder, _, fields = v46.destination(root, row, cfg)
+    route = cfg.get('routes', {}).get(fields.get('archiveRoute') or '')
+    if route and fields.get('archivePath'):   # K22-05: Unterkategorie aus der Vorlage, nie der Ausstellerordner
+        fields = dict(fields, subcategory=base.template_subcategory(route['path'], fields['archivePath'].split('/')))
     if fields['archiveStatus'] == 'pending':
         if reason:
             old.note_folder_problem(row, reason)
@@ -299,7 +361,9 @@ def review_record(dest, row, token, batch_hash, part_hash):
                     'freigabe_widersprueche': row.get('ocr_field_conflicts', [])},
                index_voll={k: v for k, v in (row.get('index') or {}).items() if isinstance(v, (str, int, float)) and not k.startswith('_')},
                klassifiziert={k: v for k, v in (row.get('classified') or {}).items() if k in ('route', 'entity', '_alias')},
-               datum_vorschlag=(row.get('index') or {}).get('datum_vorschlag') or {})
+               datum_vorschlag=(row.get('index') or {}).get('datum_vorschlag') or {},
+               kategorie_vorschlag=row.get('kategorie_vorschlag') or {}, kategorie_entscheidungen=row.get('kategorie_entscheidungen') or [],
+               rollen_konflikt=row.get('rollen_konflikt') or {})
     return rec
 
 
@@ -308,6 +372,43 @@ def persist_review(dest, row, token, batch_hash='', part_hash=''):
 
 
 # ---------------------------------------------------------------- Analyse
+def analyse_date_only(items, rec, config, call, settings, reporter):
+    """K22-11: Datumsfrage - ausschliesslich das Datum neu beurteilen. Aussteller, Dokumentart, Betreff und Kategorie
+    bleiben unveraendert (keine Identitaets- oder Kategorieaufrufe). 27b nur, wenn das Datum offen bleibt und ein
+    groesseres Modell etwas beitragen kann."""
+    item = items[0]
+    alt = rec.get('alt') or {}
+    index = {k: str(alt.get(k) or '') for k in ('absender', 'dokumentart', 'betreff')}
+    index.update(datum='0000-00-00', date_status='DATE_PENDING')
+    item['row'] = {'index': index, 'status': '', 'sha256': item.get('sha256', ''), 'pages': len(item['pages'])}
+    item['todo'] = set()
+    started = time.monotonic()
+    strategy = settings.get('modell_strategie', '9b_dann_27b')
+    limited = settings.get('datum_27b_versuche', 'unbegrenzt') != 'unbegrenzt'
+    stages = ['27b'] if strategy == 'nur_27b' else ['9b']
+    reporter.start_stage('Datum (' + stages[0] + ')', 1)
+    reporter.start_doc(1, item.get('name', 'Teil 1'))
+    model_id = core.LARGE if strategy == 'nur_27b' else core.SMALL
+    if isinstance(call, model.Model):
+        call.begin_document(teil=item['n'], phase='A', grund='NUR_DATUM')
+    core.run_date(item, model_id, call, reporter.event, True, limited=limited)
+    if strategy == '9b_dann_27b' and index.get('date_status') != 'DATE_VALID' \
+            and index.get('date_grund') not in core.NO_DATE_ESCALATION:
+        stages.append('27b')
+        if isinstance(call, model.Model):
+            call.begin_document(teil=item['n'], phase='B', grund='DATUM_OFFEN')
+        core.run_date(item, core.LARGE, call, reporter.event, True, limited=limited)
+    reporter.finish_doc()
+    valid = index.get('date_status') == 'DATE_VALID'
+    item['row'].update(status='IDENTITY_VALID' if valid else 'IDENTITY_VALID_DATE_PENDING',
+                       reason='' if valid else f"Datum offen: {index.get('date_grund') or 'Grund nicht verfuegbar'}",
+                       ocr_sources=item.get('ocr_sources', []), ocr_conflicts=item.get('ocr_conflicts', []),
+                       ablauf='_'.join(stages) + '_nur_datum')
+    if valid:
+        ocr_gate(item, ('datum',))
+    item['analyse_s'] = round(time.monotonic() - started, 2)
+
+
 def analyse_items(items, config, call, registry, settings, progress_for, reporter=None, memory=None, token='bewertung'):
     def safe(fn, item, *args, **kw):
         t = time.monotonic()
@@ -323,6 +424,8 @@ def analyse_items(items, config, call, registry, settings, progress_for, reporte
             item['todo'] = set()
             item['learn'] = []
             item.setdefault('eskalation', []).append('TECHNISCH')
+            if reporter is not None and hasattr(reporter, 'count'):
+                reporter.count('fehler')
         finally:
             item['analyse_s'] = round(item.get('analyse_s', 0.0) + time.monotonic() - t, 2)
 
@@ -400,7 +503,7 @@ def trace_codes(row):
             'fahrzeug_code': fz.get('code', ''), 'fahrzeug_beleg_art': fz.get('art', '')}
 
 
-def ocr_gate(item):
+def ocr_gate(item, only=None):
     """R02: Ein freizugebendes Feld, dessen Lesart zwischen Scannertext und neuer OCR abweicht und nicht in beiden
     Lesarten belegt ist, verhindert die automatische Ablage."""
     row = item['row']
@@ -409,6 +512,8 @@ def ocr_gate(item):
     a = row.get('index') or {}
     fields = {'absender': a.get('absender', ''), 'betreff': a.get('betreff', ''), 'datum': a.get('date_quote', ''),
               'fahrzeug': (row.get('classified') or {}).get('entity') or ''}
+    if only:
+        fields = {k: v for k, v in fields.items() if k in only}
     res = item['ocr_result']
     scanner = '\n'.join(p.scanner_text for p in res.pages)
     tess = '\n'.join(p.ocr_text for p in res.pages)
@@ -559,7 +664,8 @@ def process(src, root, call=None, resume_journal=None):
     base.ensure_dirs(root, config)
     persistent = names.Registry.load(root / 'Programm' / NAMES_FILE)
     registry = persistent.copy()
-    memory = rules.CategoryMemory(root) if settings.get('kategorie_wiederverwenden') else None
+    # K15 (A06/Nachtrag 1-2): Lernzustand - Regeln, Beobachtungen je Dokument-ID, Schattenbetrieb
+    memory = learning.Context(root, settings, config) if settings.get('kategorie_wiederverwenden') else None
     saved_once = False
     timer = base.StepTimer()
     started = time.monotonic()
@@ -567,9 +673,13 @@ def process(src, root, call=None, resume_journal=None):
         journal = base.BatchJournal.load(resume_journal)
         token = journal.data['token']
         original = Path(journal.data['original'])
+        if not base.gehoert_zu(root, original):
+            raise base.FremderPfad('Offener Stapel gehoert zu einer anderen Installation; wird hier nicht fortgesetzt.')
         before = digest(original)
         skip = journal.done_hashes()
         inbox = Path(journal.data.get('eingang') or '')
+        if any(x and not base.gehoert_zu(root, x) for x in (journal.data.get('original'), journal.data.get('eingang'), src)):
+            raise base.FremderPfad('Offener Stapel gehoert zu einer anderen Installation; wird hier nicht fortgesetzt.')
         # Eingangsdatei wird nach Abschluss nur entfernt, wenn sie bitgleich zum gesicherten Original ist
         src = inbox if journal.data.get('eingang') and inbox.is_file() and digest(inbox) == before else None
         event(token, 'Wiederaufnahme', bereits_veroeffentlicht=len(skip))
@@ -628,10 +738,15 @@ def process(src, root, call=None, resume_journal=None):
             def progress_for(item):
                 def progress(**kw):
                     event(token, 'Analysis', part=item['n'], **{k: v for k, v in kw.items() if k in (
-                        'phase', 'model', 'window', 'total', 'pages', 'route', 'pages_checked', 'candidates', 'field', 'focused', 'page')})
+                        'phase', 'model', 'window', 'total', 'pages', 'route', 'pages_checked', 'candidates', 'field', 'focused', 'page',
+                        # K15 (B05): Entscheidungsweg der Kategorie, nur Codes und Zahlen
+                        'weg', 'prioritaet', 'regel_id', 'gegenbeleg', 'sperre', 'kandidaten', 'kandidaten_art', 'ki_aufrufe',
+                        'sekunden', 'quelle', 'ergebnis', 'schatten')})
                     reporter.event(**kw)
                 return progress
             analyse_items(items, config, call, registry, settings, progress_for, reporter, memory, token)
+            auto_categories(root, items, settings, token, reporter)
+            config = runtime_config(root, settings) if any(it.get('kategorie_neu') for it in items) else config
             questions = [item['row'] for item in items if item['row'].get('status') == 'REVIEW_SENDER']
             with base.write_lock(root, PIPE_LOCK_S):  # R13.1
                 if questions:
@@ -679,6 +794,8 @@ def process(src, root, call=None, resume_journal=None):
                             dest = publish_part(journal, item, 'pruefung', tagged, root / '02_Pruefen', f'{token}_Dokument-{n:03d}',
                                                 review_record(tagged, row, token, before, item['part_hash']))
                         reviewed += 1
+                        if hasattr(reporter, 'count'):
+                            reporter.count('pruefung')
                         event(token, 'Part review', part=n, status=row['status'], ablauf=row.get('ablauf', ''), grund=REASON_CODES.get(row['status'], ''),
                               analyse_s=item.get('analyse_s', 0), eskalation=row.get('eskalation', []))
                         continue
@@ -703,11 +820,18 @@ def process(src, root, call=None, resume_journal=None):
                                 saved_once = True
                             except (names.NamesError, OSError) as exc:
                                 event(token, 'Names learning skipped', part=n, reason=type(exc).__name__)
-                        if memory is not None and row.get('category_source') == 'ki' and row.get('classified'):
+                        if memory is not None and row.get('classified'):
+                            # Zustand 1: automatische Beobachtung je Dokument-ID - nie Grundlage einer Regel (Nachtrag 1)
                             c = row['classified']
-                            memory.record_persist(row['index']['absender'], row['index']['dokumentart'], c['route'],
-                                                  c.get('entity') if config['routes'][c['route']]['entity'] == 'text' else None, 'automatisch')
+                            try:
+                                learning.observe(root, item.get('part_id', ''), row['index']['absender'], row['index']['dokumentart'],
+                                                 c['route'], c.get('entity') if config['routes'][c['route']]['entity'] == 'text' else None,
+                                                 'automatisch')
+                            except (OSError, ValueError) as exc:
+                                event(token, 'Beobachtung nicht gespeichert', part=n, reason=type(exc).__name__)
                     info = row.get('dateiname_info') or {}
+                    if hasattr(reporter, 'count'):
+                        reporter.count('pruefung' if pending else 'abgelegt')
                     event(token, 'Part finished' if not pending else 'Part indexed review', part=n, metadata_verified=True,
                           datum_grund=row['index'].get('date_grund', ''), ablauf=row.get('ablauf', ''),
                           **trace_codes(row),
@@ -739,63 +863,136 @@ def process(src, root, call=None, resume_journal=None):
         if src is not None and Path(src).exists():
             Path(src).unlink()
         journal.finish()
+        _index_nachfuehren(root, journal)
     event(token, 'Complete', seconds=round(time.monotonic() - started, 2))
     return True
 
 
+def _index_nachfuehren(root, journal):
+    """K22 (W22/W24): neu abgelegte Archivdateien sofort in Index und Abgleichbestand (damit ein spaeteres externes
+    Fehlen erkannt wird). Ein Fehler hier macht die Ablage nicht ungueltig; er bleibt als 'Indexabgleich ausstehend'."""
+    try:
+        import ki_scan_archive_v480 as arc
+        import ki_scan_db_v480 as kdb
+        neu = [v['ziel'] for v in journal.data['teile'].values()
+               if Path(v['ziel']).is_file() and Path(v['ziel']).resolve().is_relative_to(arc.fertig(root).resolve())]
+        if neu and kdb.path(root).is_file():
+            arc.nachfuehren(root, [], neu)
+    except Exception as exc:
+        event('steuerung', 'Indexabgleich ausstehend', fehler=type(exc).__name__)
+
+
 # ---------------------------------------------------------------- Erneute Analyse (AP6.09, R11)
-def reanalyse_pending(root, call, out=None):
+def reanalyse_pending(root, call, out=None, limit=None, stop=None):
     """Bearbeitet Auftraege 'angefordert': gleiche Analyse wie produktiv, aber OHNE Ablage, OHNE Lernen und ohne das
-    Dokument zu veraendern. Ergebnis wird im Auftrag gespeichert und erst nach Bestaetigung uebernommen."""
+    Dokument zu veraendern. Ergebnis wird im Auftrag gespeichert und erst nach Bestaetigung uebernommen.
+    K16 (Neuanalyse): Einzelauftraege vor Neuanalyse-Gruppen; je Aufruf hoechstens `limit` Dokumente, vor jedem
+    Dokument `stop()` pruefen (neue Scans haben Vorrang, Beenden). Ein abgebrochenes Dokument bleibt 'angefordert'
+    und wird beim naechsten Durchgang neu begonnen (fortsetzbar). Kein Trennen (Einzeldokument), keine automatische
+    Kategorie-Anlage. OCR: vorhandenen Text wiederverwenden, sofern ausreichend (Standard) oder neu erkennen."""
     import ki_scan_actions_v480 as actions
     root = Path(root)
-    pending = actions.requests(root, ('angefordert',))
+    pending = sorted(actions.requests(root, ('angefordert',)), key=lambda r: (r.get('art') == 'neuanalyse', r.get('zeit', '')))
     if not pending:
         return 0
-    settings = load_settings(root)
-    config = runtime_config(root, settings)
+    settings0 = load_settings(root)
+    config = runtime_config(root, settings0)
+    done = 0
     for rec in pending:
+        if (limit is not None and done >= limit) or (stop is not None and stop()):
+            break
+        done += 1
+        started = time.monotonic()
+        settings = dict(settings0)
+        if rec.get('ocr') == 'wiederverwenden':
+            settings['ocr_strategie'] = 'nur_bei_schlechter_qualitaet'
+        elif rec.get('ocr') == 'neu':
+            settings['ocr_strategie'] = 'immer_neu'
         pdf = Path(rec['quelle'])
         token = 'wiederholung-' + rec['id']
-        if not pdf.exists() or digest(pdf) != rec['quelle_sha']:
+        if not base.gehoert_zu(root, pdf) or not pdf.exists() or digest(pdf) != rec['quelle_sha']:
             with base.write_lock(root, PIPE_LOCK_S):
                 rec.update(status='quelle_geaendert')
                 actions._save_request(root, rec)
             continue
-        registry = names.Registry.load(root / 'Programm' / NAMES_FILE).copy()
-        reporter = Reporter(LOG, root / 'Programm' / STATUS_FILE)
-        timer = base.StepTimer()
-        if isinstance(call, prog.MeteredModel):
-            call.reporter = reporter
-            call.on_call = lambda r, t=token: event(t, 'KI-Aufruf', **r)
-        with tempfile.TemporaryDirectory(prefix='wiederholung-', dir=root / '05_Temp') as tmp:
-            copy = Path(tmp) / 'dokument.pdf'
-            copy.write_bytes(pdf.read_bytes())
-            items = prepare_batch([copy], Path(tmp), settings, root, token, reporter, timer, registry, config, [rec['id']])
-            analyse_items(items, config, call, registry, settings, lambda it: reporter.event, reporter, None, token)
-        row = items[0]['row']
-        a = row.get('index') or {}
-        auto, rel, stem = proposed(root, row, config, settings)
-        c = row.get('classified') or {}
-        prop = row.get('category_proposal') or {}
-        literal = c.get('entity') or prop.get('fahrzeug_dokument') or ''
-        canonical = (c.get('_alias') or {}).get(literal) or (archive.segment(literal) if literal else '') or prop.get('entity', '')
-        rec.update(status='ergebnis_bereit', analysiert=dt.datetime.now().astimezone().isoformat(timespec='seconds'),
-                   neu={'absender': a.get('absender', ''), 'dokumentart': a.get('dokumentart', ''), 'betreff': a.get('betreff', ''),
-                        'datum': a.get('datum', '0000-00-00'), 'route': c.get('route') or prop.get('route', ''), 'entity': canonical,
-                        'fahrzeug_dokument': literal, 'archivpfad': rel, 'dateiname': stem, 'status': row.get('status', ''),
-                        'automatisch_moeglich': bool(auto),
-                        'grund_code': REASON_CODES.get(row.get('status'), '') or (row.get('freigabe') or {}).get('code', '')},
-                   herkunft=row.get('herkunft') or {})
-        with base.write_lock(root, PIPE_LOCK_S):  # R13.1: nur speichern, wenn der Auftrag inzwischen nicht verworfen wurde
+        with base.write_lock(root, PIPE_LOCK_S):
+            rec['laeuft_seit'] = dt.datetime.now().astimezone().isoformat(timespec='seconds')
             current = base.read_json(root / 'Programm' / actions.REQ_DIR / f"{rec['id']}.json", {}) or {}
             if current.get('status') != 'angefordert':
                 continue
             actions._save_request(root, rec)
-        event(token, 'Erneute Analyse', status=row.get('status', ''), automatisch_moeglich=bool(auto))
+        try:
+            registry = names.Registry.load(root / 'Programm' / NAMES_FILE).copy()
+            reporter = Reporter(LOG, root / 'Programm' / STATUS_FILE)
+            timer = base.StepTimer()
+            if isinstance(call, prog.MeteredModel):
+                call.reporter = reporter
+                call.on_call = lambda r, t=token: event(t, 'KI-Aufruf', **r)
+            with tempfile.TemporaryDirectory(prefix='wiederholung-', dir=root / '05_Temp') as tmp:
+                copy = Path(tmp) / 'dokument.pdf'
+                copy.write_bytes(pdf.read_bytes())
+                items = prepare_batch([copy], Path(tmp), settings, root, token, reporter, timer, registry, config, [rec['id']])
+                if rec.get('felder') == ['datum']:
+                    analyse_date_only(items, rec, config, call, settings, reporter)
+                else:
+                    analyse_items(items, config, call, registry, settings, lambda it: reporter.event, reporter, None, token)
+            row = items[0]['row']
+            a = row.get('index') or {}
+            auto, rel, stem = proposed(root, row, config, settings)
+            c = row.get('classified') or {}
+            prop = row.get('category_proposal') or {}
+            literal = c.get('entity') or prop.get('fahrzeug_dokument') or ''
+            canonical = (c.get('_alias') or {}).get(literal) or (archive.segment(literal) if literal else '') or prop.get('entity', '')
+            rec.pop('laeuft_seit', None)
+            rec.update(status='ergebnis_bereit', analysiert=dt.datetime.now().astimezone().isoformat(timespec='seconds'),
+                       neu={'absender': '' if rec.get('felder') == ['datum'] else a.get('absender', ''),
+                            'dokumentart': '' if rec.get('felder') == ['datum'] else a.get('dokumentart', ''),
+                            'betreff': '' if rec.get('felder') == ['datum'] else a.get('betreff', ''),
+                            'datum': a.get('datum', '0000-00-00'), 'route': c.get('route') or prop.get('route', ''), 'entity': canonical,
+                            'fahrzeug_dokument': literal, 'archivpfad': rel, 'dateiname': stem, 'status': row.get('status', ''),
+                            'automatisch_moeglich': bool(auto),
+                            'grund_code': REASON_CODES.get(row.get('status'), '') or (row.get('freigabe') or {}).get('code', ''),
+                            'grund': str(row.get('reason') or (row.get('freigabe') or {}).get('text', ''))[:400],
+                            'konflikte': [{'feld': h.get('feld', ''), 'seite': h.get('seite') or h.get('page')}
+                                          for h in row.get('ocr_field_conflicts') or []][:10]},
+                       herkunft=row.get('herkunft') or {}, dauer_s=round(time.monotonic() - started, 1),
+                       ocr_quellen=items[0].get('ocr_sources') or [], kategorie_vorschlag=row.get('kategorie_vorschlag') or {})
+            with base.write_lock(root, PIPE_LOCK_S):  # R13.1: nur speichern, wenn der Auftrag inzwischen nicht verworfen wurde
+                current = base.read_json(root / 'Programm' / actions.REQ_DIR / f"{rec['id']}.json", {}) or {}
+                if current.get('status') != 'angefordert':
+                    continue
+                actions._save_request(root, rec)
+        except Exception as exc:
+            # K22-04: ein gescheitertes Dokument haelt die uebrigen nicht auf; Zustand 'fehlgeschlagen' ohne Inhalte
+            with base.write_lock(root, PIPE_LOCK_S):
+                current = base.read_json(root / 'Programm' / actions.REQ_DIR / f"{rec['id']}.json", {}) or {}
+                if current.get('status') == 'angefordert':
+                    current.pop('laeuft_seit', None)
+                    current.update(status='fehlgeschlagen', fehler=type(exc).__name__)
+                    actions._save_request(root, current)
+            event(token, 'Erneute Analyse fehlgeschlagen', fehler=type(exc).__name__)
+            continue
+        finally:
+            _laeuft_ende(root, rec)
+        event(token, 'Erneute Analyse', status=row.get('status', ''), automatisch_moeglich=bool(auto),
+              art=rec.get('art', 'einzeln'), sekunden=rec['dauer_s'], ocr=rec.get('ocr', ''),
+              schaetzung_s=rec.get('schaetzung_s'),
+              abweichung_s=round(rec['dauer_s'] - rec['schaetzung_s'], 1) if rec.get('schaetzung_s') is not None else None)
         if out:
             out(f"Erneute Analyse {rec['id']}: Ergebnis bereit ({row.get('status', '')})")
-    return len(pending)
+    return done
+
+
+def _laeuft_ende(root, rec):
+    """Laeuft-Vermerk entfernen, wenn der Auftrag (z.B. nach Abbruch) noch angefordert ist."""
+    import ki_scan_actions_v480 as actions
+    try:
+        with base.write_lock(root, PIPE_LOCK_S):
+            current = base.read_json(root / 'Programm' / actions.REQ_DIR / f"{rec['id']}.json", {}) or {}
+            if current.get('status') == 'angefordert' and current.pop('laeuft_seit', None):
+                actions._save_request(root, current)
+    except Exception:
+        pass   # der Vermerk verfaellt nach drei Stunden von selbst
 
 
 # ---------------------------------------------------------------- Bewertung / Vergleichstest (AP8.10, R06)

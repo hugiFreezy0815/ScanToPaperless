@@ -33,7 +33,9 @@ from ctypes import wintypes
 from pathlib import Path
 import archive_v4 as archive
 import ki_scan_v480 as scan
+import ki_scan_model_v480 as model
 import ki_scan_base_v480 as base
+import ki_scan_betrieb_v480 as betrieb
 import ki_scan_progress_v473 as prog
 import ki_scan_names_v472 as names
 from ki_scan_quality_v46_r24 import LocalModel
@@ -42,6 +44,7 @@ ROOT = base.ROOT
 scan.legacy.ROOT = ROOT
 PROGRAM = ROOT / 'Programm'
 STOP = PROGRAM / 'stop.request'
+ABBRUCH = PROGRAM / 'ki_abbruch.request'   # K22 (W23): laufende KI-Anfrage abbrechen
 PENDING = PROGRAM / 'processing.pending.json'
 LOCK = PROGRAM / 'watcher.lock'
 POLL = 2
@@ -88,10 +91,20 @@ class _ConsoleFilter:
         return not str(record.msg).startswith('KI-Aufruf')
 
 
-def setup_logging():
+def _daily_emit(handler):
+    def emit(record):
+        day = datetime.datetime.fromtimestamp(record.created).strftime('%Y-%m-%d')
+        with (handler.folder / (day + '.log')).open('a', encoding='utf-8-sig') as f:    # BOM nur am Dateianfang
+            f.write(handler.format(record) + '\n')
+    return emit
+
+
+def setup_logging(root=None):
     import logging
-    scan.legacy.setup_logging(ROOT)
+    scan.legacy.setup_logging(root or ROOT)
     for h in logging.getLogger().handlers:
+        if type(h).__name__ == 'DailyLog':       # K22 (F32): neue Tagesdateien mit BOM, damit PowerShell 5.1 sie als UTF-8 liest
+            h.emit = _daily_emit(h)
         if type(h) is logging.StreamHandler:
             h.addFilter(_ConsoleFilter())
 
@@ -129,8 +142,21 @@ def watch(call):
         # anderen Prozess aktive Korrektur haelt die Sperre und wird daher nie zurueckgesetzt
         for cid, st in base.CorrectionJournal(ROOT).recover(timeout=120):
             scan.event('steuerung', 'Korrektur wiederhergestellt', status=st)
+        import ki_scan_archive_v480 as arc
+        offen = arc.index_retry(ROOT)   # K22-03: ausstehende Indexabgleiche nachholen
+        if offen:
+            scan.event('steuerung', 'Indexabgleich ausstehend', anzahl=len(offen))
     except base.Locked:
         scan.event('steuerung', 'Korrekturpruefung verschoben', grund='Schreibsperre belegt')
+    try:   # K16: Datenbank - kurze Integritaetspruefung und taegliche Sicherung (Backup-API)
+        import ki_scan_db_v480 as kdb
+        st = kdb.startup(ROOT)
+        if st['probleme']:
+            scan.event('steuerung', 'Datenbank fehlerhaft', anzahl=len(st['probleme']), aktion='Wiederherstellung in der Oberflaeche')
+        elif st['sicherung']:
+            scan.event('steuerung', 'Datenbank gesichert', art='taeglich')
+    except Exception as exc:
+        scan.event('steuerung', 'Datenbankpruefung fehlgeschlagen', fehler=type(exc).__name__)
     if base.CorrectionJournal(ROOT).incomplete():
         scan.event('steuerung', 'Rueckstellung unvollstaendig', anzahl=len(base.CorrectionJournal(ROOT).incomplete()))
     while not STOP.exists():
@@ -138,7 +164,9 @@ def watch(call):
             scan.event('steuerung', 'Installationssperre erkannt', aktion='beendet')
             return
         if not STOP.exists() and ollama_ready():
-            scan.reanalyse_pending(ROOT, call)  # R11: nur Ergebnisse, keine Ablage
+            # R11/K16: nur Ergebnisse, keine Ablage; je Durchgang ein Dokument, neue Scans und Beenden haben Vorrang
+            scan.reanalyse_pending(ROOT, call, limit=1, stop=lambda: STOP.exists() or any(
+                p.suffix.lower() == '.pdf' for p in (ROOT / '00_Eingang').iterdir() if p.is_file()))
         files = sorted(p for p in (ROOT / '00_Eingang').iterdir() if p.is_file() and not p.is_symlink() and p.suffix.lower() == '.pdf')
         seen = {p: v for p, v in seen.items() if p in files}
         for path in files:
@@ -295,6 +323,11 @@ def main():
         print(__doc__)
         return 2
     lock = acquire()
+    for _ in range(4):              # K22: kurze Statusabfrage der Oberflaeche abwarten
+        if lock is not None:
+            break
+        time.sleep(0.25)
+        lock = acquire()
     if lock is None:
         print('KI-Scan already running or lock unavailable.')
         return 1
@@ -302,6 +335,7 @@ def main():
     call = None
     try:
         setup_logging()
+        print(f'KI-Scan {base.BUILD} - {base.installation_art(ROOT).upper()} - {ROOT}', flush=True)
         if name_mode:
             try:
                 return names_command(args)
@@ -316,10 +350,19 @@ def main():
             scan.event('steuerung', 'Unterbrochener Stapel', journale=len(open_journals), marker=PENDING.exists())
             print('Ein Stapel wurde unterbrochen. Bitte in der Oberflaeche pruefen oder --fortsetzen / --zuruecksetzen verwenden.')
             return 1
+        # K22 (W20): vor dem Anlegen von Ordnern - ein fehlendes Laufwerk darf nicht als leeres Archiv erscheinen
+        pruefung = betrieb.startpruefung(ROOT, abweichungen=False)
+        if pruefung['blockiert']:
+            for b in pruefung['befunde']:
+                if b['stufe'] == 'blockiert':
+                    print(b['text'])
+                    scan.event('steuerung', 'Startpruefung', grund=b['code'], anzahl=b['anzahl'])
+            return 1
         base.ensure_dirs(ROOT, archive.load(PROGRAM / 'kategorien.json'))
         settings = scan.load_settings(ROOT)
         names.Registry.load(PROGRAM / scan.NAMES_FILE)
         STOP.unlink(missing_ok=True)
+        ABBRUCH.unlink(missing_ok=True)
         signal.signal(signal.SIGINT, request_stop)
         if hasattr(signal, 'SIGBREAK'):
             signal.signal(signal.SIGBREAK, request_stop)
@@ -343,7 +386,8 @@ def main():
             settings = dict(settings, modell_strategie=strategy)
         threads = prog.auto_threads(settings['cpu_threads'])
         # F24: tatsaechlich verwendete Strategie (nach Kommandozeile)
-        scan.event('steuerung', 'Start', modus='vergleichstest' if eval_mode else ('fortsetzen' if resume else 'produktion'),
+        scan.event('steuerung', 'Start', modus='vergleichstest' if eval_mode else ('fortsetzen' if resume else base.installation_art(ROOT)),
+                   installation=base.installation_art(ROOT),
                    strategie=settings['modell_strategie'], cpu_threads=threads, version=scan.VERSION)
         with (ROOT / '04_Protokolle' / ('ollama-' + datetime.date.today().isoformat() + '.log')).open('ab') as out:
             proc = subprocess.Popen([str(exe), 'serve'], cwd=exe.parent, env=env, stdout=out, stderr=subprocess.STDOUT,
@@ -361,7 +405,7 @@ def main():
             available = {m.get('name', m.get('model')) for m in LocalModel().api('/api/tags').get('models', [])}
             if not scan.required_models(settings).issubset(available):
                 raise RuntimeError('Required local models missing')
-            call = scan.shared_model(settings)
+            call = scan.shared_model(settings, abbruch=ABBRUCH.exists)
             if eval_mode:
                 if not eval_folder.is_dir():
                     print('Testordner fehlt:', eval_folder)
@@ -381,6 +425,12 @@ def main():
             else:
                 watch(call)
         return 0 if not PENDING.exists() else 1
+    except model.ModelUnavailable as exc:
+        scan.event('steuerung', 'Lokale KI angehalten', grund=exc.grund, aktion='Stapel bleibt erhalten und kann fortgesetzt werden')
+        print({'frist': 'Die lokale KI hat innerhalb der Frist nicht geantwortet.', 'abgebrochen': 'KI-Anfrage abgebrochen.'}.get(
+            exc.grund, 'Die lokale KI ist nicht erreichbar.'),
+            'Der Stapel bleibt erhalten; in der Oberflaeche "Fortsetzen" waehlen.')
+        return 1
     except Exception as exc:
         scan.event('steuerung', 'Abbruch', grund=type(exc).__name__)
         return 1

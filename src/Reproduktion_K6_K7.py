@@ -10,7 +10,7 @@ sys.path.insert(0, PKG)
 import ki_scan_core_v480 as core, ki_scan_rules_v480 as rules, ki_scan_base_v480 as base, ki_scan_ocr_v480 as ocr
 import ki_scan_names_v472 as names
 from ki_scan_quality_v46_r24 import SMALL, LARGE
-cfg = json.loads((Path(PKG) / 'kategorien.json').read_text(encoding='utf-8-sig'))
+cfg = json.loads((Path(PKG) / 'Selbsttest_Kategorien_V480.json').read_text(encoding='utf-8-sig'))
 W = lambda t, x, y, b, ln: ocr.Word(t, 90.0, x, y, 18 * len(t), 30, b, 1, ln)
 def words(rows):
     out, line_no = [], {}

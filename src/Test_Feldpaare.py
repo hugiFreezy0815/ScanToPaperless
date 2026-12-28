@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import ki_scan_core_v480 as c
 import ki_scan_rules_v480 as r
-cfg = json.loads(Path('kategorien.json').read_text(encoding='utf-8-sig'))
+cfg = json.loads((Path(__file__).resolve().parent / 'Selbsttest_Kategorien_V480.json').read_text(encoding='utf-8-sig'))
 def date(s):
     return c.rule_date([s], c.calendar_options([s]))
 for sep in ['/', ' / ']:

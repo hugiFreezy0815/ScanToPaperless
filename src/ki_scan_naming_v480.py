@@ -157,12 +157,24 @@ def vehicle_name_parts(full, base, mode='basismodell'):
     return (base,), frozenset(w for w in fw if w not in set(bw))
 
 
+TAX_ENDINGS = ('steuer', 'steuern', 'steuerabgabe', 'impot', 'impots', 'imposta', 'imposte')
+
+
+def is_tax_word(w):
+    """K15 (B02): Steuerart (Bundessteuer, Staats- und Gemeindesteuern, Kirchensteuer, Mehrwertsteuer ...)."""
+    f = fold(w)
+    return len(f) > 4 and f.endswith(TAX_ENDINGS) or f in ('mwst', 'dbst', 'vat')
+
+
 def _rank(w, protect, weak=frozenset()):
     """K11: Rangfolge fuer Stufe 3 (None = geschuetzt). Kleinster Schluessel wird zuerst entfernt:
-    1 kleingeschriebene Woerter, 2 grossgeschriebene Adjektive (Endung), 3 uebrige Woerter."""
+    1 kleingeschriebene Woerter, 2 grossgeschriebene Adjektive (Endung), 3 uebrige Woerter,
+    K15 (B02): 4 Steuerart - entfaellt erst, wenn alles andere nicht reicht (Steuerjahr ist als Zahl geschuetzt)."""
     f = fold(w)
     if any(c.isdigit() for c in w) or f in MONTHS or f in protect:
         return None
+    if is_tax_word(w):
+        return 4
     if w[:1].islower():
         return 1
     if f in weak or (not w.isupper() and f.endswith(ADJ_ENDINGS) and not f.endswith(NOUN_ENDINGS)):
@@ -272,7 +284,7 @@ def subject_part(kind, subject, sender='', target=60, budget=90, abbreviations=N
             def unit(i):
                 # Ein Substantiv entfaellt mit den unmittelbar davorstehenden Adjektiven ('Direkte Bundessteuer')
                 j = i
-                while ranks[i] == 3 and j > 0 and ranks[j - 1] == 2:
+                while ranks[i] in (3, 4) and j > 0 and ranks[j - 1] == 2:
                     j -= 1
                 return j, i + 1
             # Genuegt ein einzelnes Wort (ohne Beiwoerter): das mit der niedrigsten Stufe, dann das kuerzeste.
@@ -332,6 +344,34 @@ def stem_for(a, folder, settings=None, root=None, protect=(), short_names=None, 
     info['dateiname_laenge'] = len(prefix) + len(subject) + len('.pdf')
     info['ziel'], info['obergrenze'] = target, upper
     return prefix + subject, info
+
+
+def free_name(folder, stem, own=None):
+    """K15 (B02): Name, unter dem die Datei tatsaechlich abgelegt wuerde (Kollisionsnummer _002, _003 ... wie beim
+    Veroeffentlichen). `own`: eigene Datei zaehlt nicht als Kollision."""
+    folder = Path(folder)
+    for i in range(1, 10000):
+        name = stem + ('' if i == 1 else f'_{i:03d}') + '.pdf'
+        p = folder / name
+        if not p.exists() or (own is not None and p.resolve() == Path(own).resolve()):
+            return name
+    raise ValueError('No free filename')
+
+
+def exceptions(info):
+    """K15 (B02): Ausnahmen der Namensbildung als kurze deutsche Hinweise (fuer Vorschauen)."""
+    out = []
+    if info.get('ueber_obergrenze'):
+        out.append(f"ueber Obergrenze ({info.get('dateiname_laenge')} > {info.get('obergrenze')})")
+    elif info.get('dateiname_laenge', 0) > info.get('ziel', 10 ** 6):
+        out.append(f"ueber Ziel ({info.get('dateiname_laenge')} > {info.get('ziel')})")
+    if info.get('pfadbedingt'):
+        out.append('Pfadlaenge begrenzt')
+    if info.get('woerter_entfernt'):
+        out.append(f"{info['woerter_entfernt']} Wort/Woerter entfallen")
+    if info.get('absender_art') == 'kurzname':
+        out.append('Kurzname')
+    return out
 
 
 def find_duplicate(folder, part_id, ns=legacy.NS):

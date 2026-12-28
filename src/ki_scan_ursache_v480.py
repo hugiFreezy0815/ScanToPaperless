@@ -849,7 +849,7 @@ def selftest():
         root = Path(t) / 'root'
         for d in ('Programm', '04_Protokolle', '05_Temp', '06_Bewertung'):
             (root / d).mkdir(parents=True)
-        shutil.copy(HERE / 'kategorien.json', root / 'Programm' / 'kategorien.json')
+        shutil.copy(HERE / 'Selbsttest_Kategorien_V480.json', root / 'Programm' / 'kategorien.json')
         folder = root / '06_Bewertung'
         lines = ['Autohaus Geheimname AG', 'Herr Vertraulich Person', 'Kontakt Geheimwort, Bahnhofstrasse 12',
                  'Rechnungsdatum   30.11.2026', 'Neufahrzeugrechnung',
@@ -965,8 +965,8 @@ def write_cmds():
     for name, extra in (('KI-Scan-V480-Ursachenanalyse-ohne-KI.cmd', f'--ohne-ki "{folder}"'),
                         ('KI-Scan-V480-Ursachenanalyse-mit-KI.cmd', f'"{folder}" --mit-v473'),
                         ('KI-Scan-V480-Details-Auswertung.cmd', f'--details neueste "{folder}"')):
-        body = f'@echo off\r\ncd /d "{me.parent}"\r\n"{py}" -B "{me}" {extra}\r\npause\r\n'
-        (me.parent / name).write_bytes(body.encode('ascii', errors='strict'))
+        body = f'@echo off\r\nchcp 65001 >nul\r\nset PYTHONUTF8=1\r\ncd /d "{me.parent}"\r\n"{py}" -B "{me}" {extra}\r\npause\r\n'
+        (me.parent / name).write_bytes(body.encode('utf-8'))
         print('geschrieben:', me.parent / name)
 
 

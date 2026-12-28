@@ -14,6 +14,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import shutil
 import threading
 import time
@@ -21,7 +22,7 @@ import uuid
 from pathlib import Path
 
 VERSION = 'KI-Scan V4.8.0'
-BUILD = 'V480-K14-20261220'  # eindeutige Build-Kennung (Auftrag K5 §8.4); VERSION bleibt fuer XMP/Kompatibilitaet
+BUILD = 'V480-K22-20261222'  # eindeutige Build-Kennung (Auftrag K5 §8.4); VERSION bleibt fuer XMP/Kompatibilitaet
 SETTINGS_FILE = 'ki_scan_v480_einstellungen.json'
 OLD_SETTINGS = ('ki_scan_v473_einstellungen.json', 'ki_scan_v472_einstellungen.json', 'ki_scan_v471_einstellungen.json',
                 'ki_scan_v47_einstellungen.json')
@@ -57,10 +58,15 @@ DEFAULTS = {
     'prompt_aufbau': 'cache', 'feld_eskalation': True, 'erste_seite_zuerst': False, 'kategorie_wiederverwenden': True,
     'datum_27b_versuche': 'unbegrenzt', 'betreff_ziellaenge': 60, 'abkuerzungen': False, 'fahrzeugvarianten': 'pruefen',
     'ollama_ordner': '',
+    # K22 (W23): Frist je KI-Anfrage in Sekunden und begrenzte Wiederholungen
+    'ki_frist_s': 1800, 'ki_wiederholungen': 1,
     # K11: Laenge des GANZEN Dateinamens inkl. '.pdf' (betreff_ziellaenge bleibt nur zur Kompatibilitaet, ohne Wirkung)
     'dateiname_ziellaenge': 60, 'dateiname_obergrenze': 80, 'rechtsform_entfernen': True,
     # K12: Fahrzeug im Dateinamen nur als Marke + Basismodell (Variante nur im XMP) oder vollstaendig
     'fahrzeug_im_dateinamen': 'basismodell',
+    # K15: Regeln (Schattenbetrieb bis zur Freigabe), Unterkategorien, KI-Kandidaten, Explorer-Abgleich
+    'regeln_direkt': False, 'unterkategorien_automatisch': False, 'freigegebene_hauptkategorien': [],
+    'ki_kandidaten_max': 45, 'abgleich_aktiv': True, 'abgleich_intervall': 60,
 }
 CHOICES = {
     'modell_strategie': ('9b_dann_27b', 'nur_27b'), 'leere_seiten_entfernen': (True, False),
@@ -69,9 +75,11 @@ CHOICES = {
     'feld_eskalation': (True, False), 'erste_seite_zuerst': (True, False), 'kategorie_wiederverwenden': (True, False),
     'datum_27b_versuche': (1, 'unbegrenzt'), 'abkuerzungen': (True, False), 'fahrzeugvarianten': ('pruefen', 'automatisch'),
     'rechtsform_entfernen': (True, False), 'fahrzeug_im_dateinamen': ('basismodell', 'vollstaendig'),
+    'regeln_direkt': (True, False), 'unterkategorien_automatisch': (True, False), 'abgleich_aktiv': (True, False),
 }
 RANGES = {'cpu_threads': (1, 64), 'ocr_parallel': (1, 8), 'betreff_ziellaenge': (30, 120), 'dateiname_ziellaenge': (40, 120),
-          'dateiname_obergrenze': (50, 160)}
+          'dateiname_obergrenze': (50, 160), 'ki_kandidaten_max': (20, 200), 'abgleich_intervall': (15, 3600),
+          'ki_frist_s': (60, 14400), 'ki_wiederholungen': (0, 3)}
 
 
 class SettingsError(ValueError):
@@ -82,6 +90,11 @@ def validate_settings(loaded):
     data = dict(DEFAULTS)
     for k, v in loaded.items():
         if k.startswith('_'):
+            continue
+        if k == 'freigegebene_hauptkategorien':
+            if not isinstance(v, list) or len(v) > 20 or any(not isinstance(x, str) or not 1 <= len(x) <= 40 for x in v):
+                raise SettingsError('Ungueltige Einstellung: freigegebene_hauptkategorien')
+            data[k] = list(v)
             continue
         if k == 'ollama_ordner':
             if not isinstance(v, str) or len(v) > 260:
@@ -107,6 +120,36 @@ def validate_settings(loaded):
     return data
 
 
+def installation_art(root):
+    """K22 (F29): 'produktion' nur fuer den Ordner KI-Scan, sonst 'testinstallation' (wie im Installer)."""
+    return 'produktion' if Path(root).name.lower() == 'ki-scan' else 'testinstallation'
+
+
+def watcher_running(root):
+    """K22: Laeuft KI-Scan fuer diesen Bestand? Prueft die Watcher-Sperre (nur kurz belegt)."""
+    path = Path(root) / 'Programm' / 'watcher.lock'
+    if not path.exists():
+        return False
+    try:
+        with path.open('r+b') as f:
+            f.seek(0)
+            try:
+                if os.name == 'nt':
+                    import msvcrt
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    fcntl.flock(f, fcntl.LOCK_UN)
+            except OSError:
+                return True
+    except OSError:
+        return None
+    return False
+
+
 def load_settings(root):
     prog = Path(root) / 'Programm'
     path = prog / SETTINGS_FILE
@@ -126,8 +169,27 @@ def load_settings(root):
     return validate_settings(loaded)
 
 
+def unlesbares_bewahren(path, value):
+    """K20: Ein beschaedigtes Register wird als leer gelesen. Bevor es ueberschrieben wird, bleibt eine Kopie erhalten."""
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return
+    if not raw.strip():
+        return
+    try:
+        alt = json.loads(raw.decode('utf-8-sig'))
+        if not isinstance(value, dict) or isinstance(alt, dict):
+            return
+    except ValueError:
+        pass
+    ziel = path.with_name(f'{path.name}.unlesbar-{dt.datetime.now():%Y%m%d-%H%M%S-%f}')
+    ziel.write_bytes(raw)
+
+
 def atomic_json(path, value):
     path = Path(path)
+    unlesbares_bewahren(path, value)
     tmp = path.with_name('.' + path.name + '.' + uuid.uuid4().hex[:8] + '.tmp')
     with tmp.open('x', encoding='utf-8') as f:
         json.dump(value, f, ensure_ascii=False, indent=1)
@@ -143,8 +205,18 @@ def read_json(path, default=None):
         return default
 
 
+def lang(path):
+    """K22 (F11): unter Windows die Schreibweise fuer ueberlange Pfade (mehr als 260 Zeichen), sonst unveraendert."""
+    s = os.path.abspath(str(path))
+    if os.name != 'nt' or s.startswith('\\\\?\\'):
+        return s
+    if s.startswith('\\\\'):
+        return '\\\\?\\UNC\\' + s[2:]
+    return '\\\\?\\' + s
+
+
 def sha256(path):
-    with Path(path).open('rb') as f:
+    with open(lang(path), 'rb') as f:
         return hashlib.file_digest(f, 'sha256').hexdigest()
 
 
@@ -287,10 +359,33 @@ class StepTimer:
 
 
 # ---------------------------------------------------------------- Stapeljournal (F36, AP6.11)
+# K21: Kennungen werden zu Dateinamen. Vor jedem Dateisystemzugriff pruefen (Windows-Regeln, auf jedem System gleich).
+_KENNUNG = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9_-]|\.(?!\.)){0,126}(?<!\.)')
+_GERAETE = {'CON', 'PRN', 'AUX', 'NUL'} | {f'{n}{i}' for n in ('COM', 'LPT') for i in range(1, 10)}
+
+
+def kennung_pruefen(wert, was='Kennung'):
+    """Rueckgabe: wert. Sonst TypeError/ValueError; die Meldung enthaelt den abgewiesenen Wert nicht."""
+    if not isinstance(wert, str):
+        raise TypeError(f'{was}: Text erwartet, erhalten {type(wert).__name__}')
+    if not _KENNUNG.fullmatch(wert) or wert.split('.')[0].upper() in _GERAETE:
+        raise ValueError(f'{was} ist ungueltig')
+    return wert
+
+
 class BatchJournal:
     """Haelt pro Stapel fest, welche Teile bereits veroeffentlicht sind. Liegt in Programm\\Stapel."""
 
     def __init__(self, root, token, original=None, data=None):
+        if not isinstance(root, (str, os.PathLike)):
+            raise TypeError(f'Stapeljournal: root muss ein Ordnerpfad sein, erhalten {type(root).__name__}')
+        kennung_pruefen(token, 'Stapelkennung')
+        if original is not None and not isinstance(original, (str, os.PathLike)):
+            raise TypeError(f'Stapeljournal: original muss ein Pfad sein, erhalten {type(original).__name__}')
+        if data is not None and not isinstance(data, dict):
+            raise TypeError(f'Stapeljournal: data muss ein Verzeichnis (dict) sein, erhalten {type(data).__name__}')
+        if data is not None and data.get('token', token) != token:
+            raise ValueError('Stapeljournal: Kennung in data weicht ab')
         self.path = Path(root) / 'Programm' / 'Stapel' / f'{token}.json'
         self.data = data or {'token': token, 'original': str(original or ''), 'version': VERSION,
                              'gestartet': dt.datetime.now().astimezone().isoformat(timespec='seconds'),
@@ -369,6 +464,88 @@ class Conflict(ValueError):
     pass
 
 
+class FremderPfad(Conflict):
+    """K19: Ein gespeicherter Pfad liegt ausserhalb dieser Installation (z.B. kopierter Bestand) - nie schreiben."""
+
+
+def gehoert_zu(root, path):
+    """Liegt path in der Installation root? Lexikalisch oder nach Aufloesung (Kurznamen, Gross-/Kleinschreibung)."""
+    for form in (os.path.abspath, os.path.realpath):
+        base_, p = os.path.normcase(form(root)), os.path.normcase(form(path))
+        if p == base_ or p.startswith(os.path.join(base_, '')):
+            return True
+    return False
+
+
+def fremde_pfade(root, schritte):
+    return [str(o[k]) for o in schritte for k in ('pfad', 'datei', 'ordner') if o.get(k) and not gehoert_zu(root, o[k])]
+
+
+FREMD_MELDUNG = ('Eintrag gehoert zu einer anderen Installation (z.B. kopierte Testinstallation). Es wurde nichts veraendert; '
+                 'ausserhalb des eigenen Ordners wird nie geschrieben.')
+
+
+# K22-03: Sicherungsnamen auch bei langen Dateinamen innerhalb der Windows-Pfadgrenze
+BACKUP_PATH_MAX = 240
+
+
+def backup_name(folder, step, path):
+    target = Path(folder) / f'{step:03d}-{path.name}'
+    if len(str(target.resolve())) <= BACKUP_PATH_MAX:
+        return target
+    kurz = hashlib.sha256(path.name.encode('utf-8', 'surrogatepass')).hexdigest()[:12]
+    return Path(folder) / f'{step:03d}-{kurz}{path.suffix[:8]}'
+
+
+REGISTER_DATEIEN = ('kategorien.json', 'ergaenzungen_v480.json', 'kurznamen_v480.json', 'namensregister_v480.json',
+                    'einstellungen_v480.json')
+
+
+def template_subcategory(template, parts):
+    """K22-05: fachliche Unterkategorie = erstes festes Segment der Routenvorlage nach der Hauptkategorie
+    (Finanzen/Bank/{entity} -> Bank; Arbeit/{entity}/Vertraege -> Vertraege; Autos/{entity}/Kauf -> Kauf)."""
+    for i in range(1, min(len(template), len(parts))):
+        if template[i] != '{entity}':
+            return parts[i]
+    return ''
+
+
+class SpeicherplatzMangel(RuntimeError):
+    pass
+
+
+class StorageUnavailable(RuntimeError):
+    """K22 (W20): Archivordner fehlt, ist nicht lesbar oder unerwartet leer - nie als leeres Archiv uebernehmen."""
+
+
+def walk_pdfs(folder):
+    """Alle PDF unter folder; ein nicht lesbarer Unterordner bricht ab, statt Dateien stillschweigend auszulassen."""
+    def fehler(exc):
+        raise StorageUnavailable('Ordner nicht lesbar: ' + type(exc).__name__)
+    out = []
+    if not Path(folder).is_dir():
+        return out
+    for wurzel, _dirs, namen in os.walk(folder, onerror=fehler):
+        out += [Path(wurzel) / n for n in namen if n.lower().endswith('.pdf')]
+    return out
+
+
+def _platz(folder, bytes_noetig, reserve=50 * 1024 * 1024):
+    """K22 (W21): genug freier Platz fuer Sicherung und Neuschreiben, sonst gar nicht erst beginnen."""
+    probe = Path(folder)
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    if shutil.disk_usage(probe).free < bytes_noetig + reserve:
+        raise SpeicherplatzMangel('Zu wenig freier Speicherplatz fuer die Sicherung; es wurde nichts geaendert.')
+
+
+def _relativ(basis, path):
+    try:
+        return Path(path).resolve().relative_to(Path(basis).resolve()).as_posix()
+    except ValueError:
+        return Path(path).name
+
+
 class Transaction:
     """Eine Korrektur als Transaktion (R07). Jeder Schritt wird VOR der Ausfuehrung mit allen Angaben im Journal
     gespeichert und danach als erledigt markiert. Rueckgaengig und Wiederherstellung nach Abbruch arbeiten
@@ -383,6 +560,9 @@ class Transaction:
         return self.entry['id']
 
     def _plan(self, op):
+        if fremde_pfade(self.journal.root, [op]):   # K19: vor jedem Schreibschritt
+            raise FremderPfad('Datei liegt ausserhalb dieser Installation (z.B. aus einem kopierten Bestand); '
+                              'es wird nichts veraendert.')
         op['erledigt'] = False
         self.entry['schritte'].append(op)
         self.journal.save(self.entry)
@@ -396,14 +576,56 @@ class Transaction:
     def keep_file(self, path):
         """Vorher-Kopie einer Datei, die danach geaendert, verschoben oder entfernt wird."""
         path = Path(path)
-        target = self.journal.backup_root / self.id / f"{len(self.entry['schritte']):03d}-{path.name}"
+        aktuell = sha256(path)
+        for op in self.entry['schritte']:   # bereits verifiziert gesichert (z.B. durch absichern)
+            if op['art'] == 'sicherung' and op.get('erledigt') and op['pfad'] == str(path) and op['sha'] == aktuell:
+                return op
+        _platz(self.journal.backup_root, path.stat().st_size * 2)
+        target = backup_name(self.journal.backup_root / self.id, len(self.entry['schritte']), path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        op = self._plan({'art': 'sicherung', 'pfad': str(path), 'sicherung': str(target), 'sha': sha256(path)})
+        op = self._plan({'art': 'sicherung', 'pfad': str(path), 'sicherung': str(target), 'sha': aktuell})
         shutil.copy2(path, target)
         if sha256(target) != op['sha']:
             raise RuntimeError('Sicherung fehlerhaft')
         self._done(op)
+        _fault('tx_nach_sicherung')
         return op
+
+    def absichern(self, paths, register=REGISTER_DATEIEN):
+        """K22 (W21): vor Massenaenderungen ALLE betroffenen Dateien, Register und Entscheidungen verifiziert sichern und
+        ein Manifest mit Gruppen-ID schreiben. Platzmangel oder abweichender Hash -> Ausnahme, bevor etwas geaendert ist."""
+        root = self.journal.root
+        paths = [Path(p) for p in dict.fromkeys(str(p) for p in paths) if Path(p).is_file()]
+        if not paths:
+            return None
+        folder = self.journal.backup_root / self.id
+        folder.mkdir(parents=True, exist_ok=True)
+        regs = [root / 'Programm' / n for n in register if (root / 'Programm' / n).is_file()]
+        import ki_scan_db_v480 as kdb
+        db = kdb.path(root)
+        gross = sum(p.stat().st_size for p in paths + regs) + (db.stat().st_size if len(paths) > 1 and db.is_file() else 0)
+        _platz(folder, gross * 2)
+        manifest = {'gruppe': self.id, 'art': self.entry['art'], 'zeit': self.entry['zeit'], 'dateien': [], 'register': [],
+                    'datenbank': ''}
+        for p in paths:
+            op = self.keep_file(p)
+            manifest['dateien'].append({'pfad': _relativ(root, p), 'sha256': op['sha'], 'groesse': p.stat().st_size,
+                                        'sicherung': _relativ(folder, op['sicherung'])})
+        for p in regs:
+            (folder / 'register').mkdir(exist_ok=True)
+            ziel = folder / 'register' / p.name
+            sha = sha256(p)
+            shutil.copy2(p, ziel)
+            if sha256(ziel) != sha:
+                raise RuntimeError('Sicherung fehlerhaft')
+            manifest['register'].append({'pfad': _relativ(root, p), 'sha256': sha, 'sicherung': _relativ(folder, ziel)})
+        if len(paths) > 1 and db.is_file():
+            ziel = kdb.backup(root, 'gruppe', dest=folder / 'datenbank')   # K22: Entscheidungen (verifiziert)
+            manifest['datenbank'] = _relativ(folder, ziel) if ziel else ''
+        atomic_json(folder / 'manifest.json', manifest)
+        self.entry['manifest'] = str(folder / 'manifest.json')
+        self.journal.save(self.entry)
+        return manifest
 
     def publish(self, fn, folder, stem):
         """fn(folder, stem) legt eine Datei ab und gibt ihren Pfad zurueck. Die Datei traegt die Korrektur-ID im XMP."""
@@ -416,7 +638,9 @@ class Transaction:
         path = Path(path)
         op = self._plan({'art': 'entfernen', 'pfad': str(path), 'sha': sha256(path)})
         path.unlink()
+        _fault('tx_entfernt_unmarkiert')
         self._done(op)
+        _fault('tx_nach_entfernen')
 
     def replace(self, tmp, path):
         """Ersetzt `path` durch `tmp` (gleicher Name). Vorher keep_file(path) aufrufen."""
@@ -424,6 +648,7 @@ class Transaction:
         op = self._plan({'art': 'ersetzen', 'pfad': str(path), 'sha_vorher': sha256(path)})
         os.replace(tmp, path)
         self._done(op, sha=sha256(path))
+        _fault('tx_nach_ersetzen')
 
     def created(self, path):
         """Eine durch die Korrektur neu entstandene Datei (z.B. Split-Teil, Pruefdatei)."""
@@ -439,6 +664,20 @@ class Transaction:
         set_path(data, keys, value)
         atomic_json(path, data)
         self._done(op)
+        _fault('tx_nach_json')
+
+    # -- Datenbank (K16)
+    def db_set(self, bereich, schluessel, value):
+        """Gezielte Aenderung eines Eintrags der lokalen Datenbank (Tabelle kv) mit vorher/nachher; value=MISSING
+        entfernt den Eintrag. Ruecknahme und Konfliktpruefung wie bei json_set."""
+        import ki_scan_db_v480 as kdb
+        dbfile = kdb.path(self.journal.root)
+        before = kdb.kv_get(dbfile, bereich, schluessel)
+        op = self._plan({'art': 'db', 'datei': str(dbfile), 'bereich': bereich, 'schluessel': schluessel, 'vorher': before,
+                         'nachher': value})
+        kdb.kv_set(dbfile, bereich, schluessel, value)
+        self._done(op)
+        _fault('tx_nach_db')
 
     def json_file(self, path, write):
         """Ganze Datei (z.B. Namensregister mit eigener Logik, Einstellungen, Pruefdatei): Inhalt vorher/nachher.
@@ -456,6 +695,7 @@ class Transaction:
         self.json_file(path, lambda: Path(path).unlink())
 
     def commit(self):
+        _fault('tx_vor_abschluss')
         self.entry['status'] = 'abgeschlossen'
         self.journal.save(self.entry)
         return self.id
@@ -504,8 +744,9 @@ class CorrectionJournal:
         self.backup_root = self.root / 'Programm' / 'Korrektur-Sicherungen'
 
     def save(self, entry):
+        kennung = kennung_pruefen(entry['id'], 'Korrekturkennung')
         self.folder.mkdir(parents=True, exist_ok=True)
-        atomic_json(self.folder / f"{entry['id']}.json", entry)
+        atomic_json(self.folder / f'{kennung}.json', entry)
 
     def entries(self):
         out = []
@@ -516,7 +757,7 @@ class CorrectionJournal:
         return sorted(out, key=lambda e: e['zeit'])
 
     def get(self, entry_id):
-        d = read_json(self.folder / f'{entry_id}.json')
+        d = read_json(self.folder / f"{kennung_pruefen(entry_id, 'Korrekturkennung')}.json")
         if not isinstance(d, dict):
             raise ValueError('Korrektur nicht gefunden')
         return d
@@ -548,6 +789,8 @@ class CorrectionJournal:
                         raise RollbackIncomplete('Korrektur fehlgeschlagen und Rueckstellung UNVOLLSTAENDIG ('
                                                  + '; '.join(problems) + '). Bitte im Bereich Korrekturen pruefen.') from exc
                     raise
+                else:
+                    self._sync_index(entry)   # K22-03: gemeinsam fuer alle Schreiber, noch unter der Sperre
             finally:
                 self._active.discard(entry['id'])
 
@@ -575,6 +818,11 @@ class CorrectionJournal:
                 now = sha256(p) if p.exists() else None
                 if now != op.get('nachher_sha'):
                     conflicts.append(f'{p.name} wurde spaeter geaendert')
+            elif op['art'] == 'db':
+                import ki_scan_db_v480 as kdb
+                cur = kdb.kv_get(op['datei'], op['bereich'], op['schluessel'])
+                if cur != op['nachher'] and cur != op['vorher']:
+                    conflicts.append(f"Datenbank: Eintrag {op['bereich']}/{op['schluessel'].replace(chr(31), '/')} wurde spaeter geaendert")
         return conflicts
 
     @staticmethod
@@ -630,6 +878,8 @@ class CorrectionJournal:
             b = backups.get(op['pfad'])
             if b is not None and p.exists() and sha256(p) == b['sha']:
                 return None
+            if art == 'ersetzen' and done and p.exists() and sha256(p) != op.get('sha'):
+                return f'{p.name} spaeter geaendert, nicht ueberschrieben'   # K18: nie fremde Aenderungen ueberschreiben
             if b is None:
                 return f'keine Sicherung fuer {p.name}'
             if art == 'entfernen' and p.exists():
@@ -654,6 +904,15 @@ class CorrectionJournal:
             set_path(data, op['schluessel'], op['vorher'])
             atomic_json(op['datei'], data)
             return None if get_path(read_json(op['datei'], {}) or {}, op['schluessel']) == op['vorher'] else 'json nicht zurueckgesetzt'
+        if art == 'db':
+            import ki_scan_db_v480 as kdb
+            cur = kdb.kv_get(op['datei'], op['bereich'], op['schluessel'])
+            if cur == op['vorher']:
+                return None
+            if cur != op['nachher']:
+                return f"Datenbank: {op['bereich']}/{op['schluessel'].replace(chr(31), '/')} spaeter geaendert, belassen"
+            kdb.kv_set(op['datei'], op['bereich'], op['schluessel'], op['vorher'])
+            return None if kdb.kv_get(op['datei'], op['bereich'], op['schluessel']) == op['vorher'] else 'Datenbank nicht zurueckgesetzt'
         if art == 'datei_json':
             p = Path(op['datei'])
             now = sha256(p) if p.exists() else None
@@ -682,6 +941,8 @@ class CorrectionJournal:
     def _run_rollback(self, entry, mode):
         """Rueckstellung mit dauerhaftem Zustand (R08.1). mode: fehler | abbruch | ruecknahme. Schreibsperre muss gehalten
         werden. Rueckgabe: Liste der Probleme (leer = vollstaendig zurueckgesetzt, nachgewiesen)."""
+        if fremde_pfade(self.root, entry['schritte']):
+            raise FremderPfad(FREMD_MELDUNG)
         tolerant = mode != 'ruecknahme'
         entry['rueckstellung'] = {'art': mode, 'beginn': entry.get('rueckstellung', {}).get('beginn') or self.now(), 'pid': os.getpid()}
         entry['status'] = 'ruecknahme_laufend' if mode == 'ruecknahme' else entry['status']
@@ -707,12 +968,28 @@ class CorrectionJournal:
             self.save(entry)  # jeder Schritt einzeln dauerhaft (Fortsetzung nach Unterbrechung)
             _fault(f'{mode}_nach_schritt_{k}')
         entry['rueckstellung_hinweise'] = problems
+        self._sync_index(entry)
         entry['rueckstellung']['ende'] = self.now()
         entry['status'] = FINAL_BAD[mode] if problems else FINAL_OK[mode]
         if mode == 'ruecknahme' and not problems:
             entry['rueckgaengig'] = self.now()
+            entry['rueckgaengig_us'] = dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')   # K16: Reihenfolge fuer DB-Wiederherstellung
         self.save(entry)
         return problems
+
+    def _sync_index(self, entry):
+        """K18: Index in der Datenbank (Zwischenspeicher) nach der Rueckstellung an die Dateien anpassen. Ein Fehler hier
+        macht die Rueckstellung der Dateien nicht ungueltig; er wird vermerkt, der naechste Indexlauf gleicht ab."""
+        paths = [o['pfad'] for o in entry['schritte'] if o['art'] in ('ablage', 'neu', 'entfernen', 'ersetzen') and o.get('pfad')]
+        if not paths:
+            return
+        try:
+            import ki_scan_archive_v480 as arc
+            if not arc.sync_index(self.root, paths):
+                entry['index_hinweis'] = 'ausstehend'
+                self.save(entry)
+        except Exception as exc:
+            entry['index_hinweis'] = type(exc).__name__
 
     @staticmethod
     def _marked(path, entry_id):
@@ -730,6 +1007,8 @@ class CorrectionJournal:
             entry = self.get(entry_id)
             if entry.get('status') != 'abgeschlossen':
                 raise ValueError('Nur abgeschlossene Korrekturen koennen rueckgaengig gemacht werden')
+            if fremde_pfade(self.root, entry['schritte']):
+                raise FremderPfad(FREMD_MELDUNG)
             problems = self._check(entry) + self._verify_backups(entry, tolerant=False)
             if problems:
                 raise Conflict('Rueckgaengig nicht moeglich, es wurde nichts veraendert: ' + '; '.join(problems))
@@ -751,6 +1030,8 @@ class CorrectionJournal:
                     'ruecknahme_unvollstaendig': 'ruecknahme'}.get(entry.get('status'))
             if not mode:
                 raise ValueError('Keine unvollstaendige Rueckstellung')
+            if fremde_pfade(self.root, entry['schritte']):
+                raise FremderPfad(FREMD_MELDUNG)
             problems = self._run_rollback(entry, mode)
             if problems:
                 raise RollbackIncomplete('Rueckstellung weiterhin unvollstaendig: ' + '; '.join(problems))
@@ -772,6 +1053,8 @@ class CorrectionJournal:
                     mode = 'ruecknahme'
                 else:
                     continue
+                if fremde_pfade(self.root, entry['schritte']):
+                    continue  # K19: unterbrochener Vorgang einer anderen Installation - nie von hier aus fortsetzen
                 self._run_rollback(entry, mode)
                 out.append((entry['id'], entry['status']))
         return out

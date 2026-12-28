@@ -11,7 +11,7 @@ import ki_scan_rules_v480 as rules          # noqa: E402
 import ki_scan_core_v480 as core            # noqa: E402
 from ki_scan_quality_v46_r24 import SMALL   # noqa: E402
 
-cfg = json.loads((Path(PKG) / 'kategorien.json').read_text(encoding='utf-8-sig'))
+cfg = json.loads((Path(PKG) / 'Selbsttest_Kategorien_V480.json').read_text(encoding='utf-8-sig'))
 cfg = dict(cfg, shared_auto_aliases={**cfg['shared_auto_aliases'], 'Mercedes-Benz GLC': 'Mercedes-GLC'})
 FULL = 'Korvi 4KT Privilege Launch Edition AWD'
 RELEASE = ('OK', 'NEU')

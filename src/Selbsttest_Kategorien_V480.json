@@ -1,0 +1,325 @@
+{
+  "routes": {
+    "bank": {
+      "path": [
+        "Finanzen",
+        "Bank",
+        "{entity}"
+      ],
+      "description": "Konten, Kontoauszüge, Bankkorrespondenz",
+      "entity": "provider"
+    },
+    "steuer": {
+      "path": [
+        "Finanzen",
+        "Steuern",
+        "{entity}"
+      ],
+      "description": "Steuererklärung, Veranlagung, Steuerbescheid",
+      "entity": "provider"
+    },
+    "karte": {
+      "path": [
+        "Finanzen",
+        "Kreditkarten",
+        "{entity}"
+      ],
+      "description": "Kreditkartenabrechnung",
+      "entity": "provider"
+    },
+    "anlage": {
+      "path": [
+        "Finanzen",
+        "Anlagen",
+        "{entity}"
+      ],
+      "description": "Depot, Wertschriften, Anlageprodukte",
+      "entity": "provider"
+    },
+    "finanz_sonst": {
+      "path": [
+        "Finanzen",
+        "Sonstiges",
+        "{entity}"
+      ],
+      "description": "Andere eindeutig finanzbezogene Unterlagen",
+      "entity": "provider"
+    },
+    "auto_kauf": {
+      "path": [
+        "Autos",
+        "{entity}",
+        "Kauf"
+      ],
+      "description": "Kaufvertrag, Fahrzeugrechnung, Leasing; konkretes Auto muss erkennbar sein",
+      "entity": "text"
+    },
+    "auto_versicherung": {
+      "path": [
+        "Autos",
+        "{entity}",
+        "Versicherung"
+      ],
+      "description": "Police, Schaden, Prämien eines bestimmten Autos; konkretes Auto muss erkennbar sein",
+      "entity": "text"
+    },
+    "auto_service": {
+      "path": [
+        "Autos",
+        "{entity}",
+        "Service"
+      ],
+      "description": "Wartung, Reparatur, Reifen, Zubehör; konkretes Auto muss erkennbar sein",
+      "entity": "text"
+    },
+    "auto_zulassung": {
+      "path": [
+        "Autos",
+        "{entity}",
+        "Zulassung"
+      ],
+      "description": "Fahrzeugausweis, Verkehrsabgaben; konkretes Auto muss erkennbar sein",
+      "entity": "text"
+    },
+    "auto_garantie": {
+      "path": [
+        "Autos",
+        "{entity}",
+        "Garantie"
+      ],
+      "description": "Garantie, Rückruf; konkretes Auto muss erkennbar sein",
+      "entity": "text"
+    },
+    "auto_sonst": {
+      "path": [
+        "Autos",
+        "{entity}",
+        "Sonstiges"
+      ],
+      "description": "Andere eindeutig einem Auto zugehörige Unterlagen; konkretes Auto muss erkennbar sein",
+      "entity": "text"
+    },
+    "vers_krank": {
+      "path": [
+        "Versicherungen",
+        "Krankenkasse",
+        "{entity}"
+      ],
+      "description": "Krankenkasse; nicht einem konkreten Auto zugeordnet",
+      "entity": "provider"
+    },
+    "vers_hausrat": {
+      "path": [
+        "Versicherungen",
+        "Hausrat",
+        "{entity}"
+      ],
+      "description": "Hausrat; nicht einem konkreten Auto zugeordnet",
+      "entity": "provider"
+    },
+    "vers_haftpflicht": {
+      "path": [
+        "Versicherungen",
+        "Haftpflicht",
+        "{entity}"
+      ],
+      "description": "Haftpflicht; nicht einem konkreten Auto zugeordnet",
+      "entity": "provider"
+    },
+    "vers_recht": {
+      "path": [
+        "Versicherungen",
+        "Rechtsschutz",
+        "{entity}"
+      ],
+      "description": "Rechtsschutz; nicht einem konkreten Auto zugeordnet",
+      "entity": "provider"
+    },
+    "vers_leben": {
+      "path": [
+        "Versicherungen",
+        "Lebensversicherung",
+        "{entity}"
+      ],
+      "description": "Lebensversicherung; nicht einem konkreten Auto zugeordnet",
+      "entity": "provider"
+    },
+    "vers_sonst": {
+      "path": [
+        "Versicherungen",
+        "Sonstiges",
+        "{entity}"
+      ],
+      "description": "Sonstiges; nicht einem konkreten Auto zugeordnet",
+      "entity": "provider"
+    },
+    "wohnen_energie": {
+      "path": [
+        "Wohnen",
+        "Energie",
+        "{entity}"
+      ],
+      "description": "Energie im Wohnbereich",
+      "entity": "provider"
+    },
+    "wohnen_miete": {
+      "path": [
+        "Wohnen",
+        "Miete",
+        "{entity}"
+      ],
+      "description": "Miete im Wohnbereich",
+      "entity": "provider"
+    },
+    "wohnen_neben": {
+      "path": [
+        "Wohnen",
+        "Nebenkosten",
+        "{entity}"
+      ],
+      "description": "Nebenkosten im Wohnbereich",
+      "entity": "provider"
+    },
+    "wohnen_eigentum": {
+      "path": [
+        "Wohnen",
+        "Eigentum",
+        "{entity}"
+      ],
+      "description": "Eigentum im Wohnbereich",
+      "entity": "provider"
+    },
+    "wohnen_telekom": {
+      "path": [
+        "Wohnen",
+        "Telekommunikation",
+        "{entity}"
+      ],
+      "description": "Telekommunikation im Wohnbereich",
+      "entity": "provider"
+    },
+    "gesund_arzt": {
+      "path": [
+        "Gesundheit",
+        "Aerzte",
+        "{entity}"
+      ],
+      "description": "Aerzte im Gesundheitsbereich",
+      "entity": "provider"
+    },
+    "gesund_rechnung": {
+      "path": [
+        "Gesundheit",
+        "Rechnungen",
+        "{entity}"
+      ],
+      "description": "Rechnungen im Gesundheitsbereich",
+      "entity": "provider"
+    },
+    "gesund_bericht": {
+      "path": [
+        "Gesundheit",
+        "Berichte",
+        "{entity}"
+      ],
+      "description": "Berichte im Gesundheitsbereich",
+      "entity": "provider"
+    },
+    "arbeit_vertrag": {
+      "path": [
+        "Arbeit",
+        "{entity}",
+        "Vertraege"
+      ],
+      "description": "Vertraege im Arbeitsverhältnis",
+      "entity": "provider"
+    },
+    "arbeit_lohn": {
+      "path": [
+        "Arbeit",
+        "{entity}",
+        "Lohnabrechnungen"
+      ],
+      "description": "Lohnabrechnungen im Arbeitsverhältnis",
+      "entity": "provider"
+    },
+    "arbeit_zeugnis": {
+      "path": [
+        "Arbeit",
+        "{entity}",
+        "Zeugnisse"
+      ],
+      "description": "Zeugnisse im Arbeitsverhältnis",
+      "entity": "provider"
+    },
+    "arbeit_sonst": {
+      "path": [
+        "Arbeit",
+        "{entity}",
+        "Sonstiges"
+      ],
+      "description": "Sonstiges im Arbeitsverhältnis",
+      "entity": "provider"
+    },
+    "amt_korres": {
+      "path": [
+        "Behoerden",
+        "{entity}",
+        "Korrespondenz"
+      ],
+      "description": "Korrespondenz einer Behörde; Steuern und Autozulassung separat",
+      "entity": "provider"
+    },
+    "amt_bescheid": {
+      "path": [
+        "Behoerden",
+        "{entity}",
+        "Bescheide"
+      ],
+      "description": "Bescheide einer Behörde; Steuern und Autozulassung separat",
+      "entity": "provider"
+    },
+    "amt_sonst": {
+      "path": [
+        "Behoerden",
+        "{entity}",
+        "Sonstiges"
+      ],
+      "description": "Sonstiges einer Behörde; Steuern und Autozulassung separat",
+      "entity": "provider"
+    },
+    "einkauf": {
+      "path": [
+        "Einkaeufe",
+        "{entity}"
+      ],
+      "description": "Allgemeine private Einkäufe und Rechnungen ohne spezifischere Kategorie",
+      "entity": "provider"
+    },
+    "sonst": {
+      "path": [
+        "Sonstiges"
+      ],
+      "description": "Eindeutig keiner anderen Kategorie zugehörig; nicht bei Unsicherheit",
+      "entity": null
+    }
+  },
+  "aliases": {
+    "bank": {
+      "UBS Switzerland AG": "UBS",
+      "Raiffeisen Schweiz": "Raiffeisen",
+      "PostFinance AG": "PostFinance"
+    },
+    "auto_kauf": {},
+    "auto_versicherung": {},
+    "auto_service": {},
+    "auto_zulassung": {},
+    "auto_garantie": {},
+    "auto_sonst": {}
+  },
+  "shared_auto_aliases": {
+    "QX Kolt VII Cup": "QX-Kolt-VII-Cup",
+    "Korvi 4KT": "Korvi-4KT",
+    "Korvi 4KT Privilege AWD": "Korvi-4KT"
+  }
+}

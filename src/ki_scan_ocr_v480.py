@@ -425,7 +425,13 @@ class DocResult:
                 'abweichungen_scanner': sum(c.get('bewertung') == 'scanner' for c in self.all_conflicts()),
                 'abweichungen_gleich': sum(c.get('bewertung') == 'gleich' for c in self.all_conflicts()),
                 'sekunden': round(self.seconds, 2),
-                'sprachen': sorted({p.lang for p in self.pages if p.lang})}
+                'sprachen': sorted({p.lang for p in self.pages if p.lang}),
+                'ungueltig': len(self.invalid_pages())}
+
+    def invalid_pages(self):
+        """K15 (B03): Scanseiten ohne verwertbares Ergebnis - OCR-Fehler oder leere Ausgabe ohne Scannertext."""
+        return [p.page for p in self.pages if p.kind == 'scan' and (p.error or (not (p.ocr_text or '').strip()
+                                                                               and not (p.scanner_text or '').strip()))]
 
 
 def classify(page):

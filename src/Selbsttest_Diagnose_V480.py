@@ -158,6 +158,8 @@ def run():
         assert d.ask_days() == 7
     ok('F42', 'Zeitraum in Python abgefragt; nur ganze Zahl 1-366')
     v480_tests(today)
+    k15_tests(today)
+    k16_tests(today)
     print('\n'.join(f'  [{c}] {t}' for c, t in RESULTS))
     print('V4.8.0 Diagnose-Datenschutztests OK.')
 
@@ -231,5 +233,119 @@ def v480_tests(today):
         ok('F45/AP8.09', 'Ungueltige Datentypen (Listen, Objekte, Text statt Zahl) brechen nicht ab und werden gezaehlt')
 
 
-if __name__ == '__main__':
+
+def k15_tests(today):
+    """K15 (B05/B06, Nachtrag 5): Entscheidungswege, Explorer-Abgleich, Lernregister und Benutzerkategorien nur als
+    Codes und Zahlen. Eingeschleuste Namen, Pfade und Texte werden ersetzt oder gezaehlt, nie exportiert."""
+    import json as _j
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        old = write_root(root, today)
+        tok = '20261221-090000-eeee'
+        ev = [
+            f'{old} 10:00:00,000 INFO {tok} Original secured {{"version": "KI-Scan V4.8.0", "strategy": "9b_dann_27b"}}',
+            f'{old} 10:00:01,000 INFO {tok} Analysis {{"part": 1, "model": "qwen3.5:9b", "phase": "category_decision", "weg": "regel", "prioritaet": 1, "regel_id": "r_Hans_Meier", "gegenbeleg": "", "sperre": "", "ki_aufrufe": 0, "sekunden": 0.01, "quelle": "regel", "ergebnis": "route", "schatten": ""}}',
+            f'{old} 10:00:02,000 INFO {tok} Analysis {{"part": 2, "model": "qwen3.5:9b", "phase": "category_decision", "weg": "regel", "prioritaet": 2, "regel_id": "r_x", "gegenbeleg": "kein_vorsorgedokument", "sperre": "", "kandidaten": 12, "kandidaten_art": "vorauswahl", "ki_aufrufe": 2, "sekunden": 31.5, "quelle": "ki", "ergebnis": "KATEGORIE_REGEL_GEGENBELEG"}}',
+            f'{old} 10:00:03,000 INFO {tok} Analysis {{"part": 3, "model": "qwen3.5:9b", "phase": "category_decision", "weg": "Peter Weber", "sperre": "Diabetes", "gegenbeleg": "Hauptstrasse 7", "kandidaten_art": "H:\\\\Hans", "ki_aufrufe": "viele", "sekunden": 12, "quelle": "Anna Muster", "ergebnis": "Befund HIV", "schatten": "Sparkasse", "prioritaet": "eins"}}',
+            f'{old} 10:00:04,000 INFO {tok} Analysis {{"part": 4, "model": "qwen3.5:9b", "phase": "category_decision", "weg": "regel", "prioritaet": 1, "ki_aufrufe": 1, "sekunden": 20.0, "quelle": "regel_geprueft", "ergebnis": "route", "schatten": "bestaetigt"}}',
+            f'{old} 10:00:05,000 INFO {tok} OCR-Dokument {{"part": 1, "seiten": 1, "ungueltig": 1, "modell": "fast_statt_best"}}',
+            f'{old} 10:00:09,000 INFO {tok} Complete {{"seconds": 60}}']
+        with (root / f'04_Protokolle/{old}.log').open('a', encoding='utf-8') as f:
+            f.write('\n'.join(ev) + '\n')
+        prog = root / 'Programm'
+        (prog / 'abgleich_offen_v480.json').write_text(_j.dumps({'version': 1, 'eintraege': {
+            'a': {'art': 'kopie', 'status': 'offen', 'pfad': 'Gesundheit/Dr. med. Weber/Befund Hans Meier.pdf'},
+            'b': {'art': 'Hans Meier', 'status': 'offen', 'pfad': 'H:/Hans.pdf'},
+            'c': {'art': 'unbekannter_ordner', 'status': 'erledigt', 'pfad': 'Patient/Anna Muster.pdf'}}}))
+        (prog / 'ablageregeln_v480.json').write_text(_j.dumps({'version': 1, 'regeln': {
+            'r1': {'art': 'aussteller_dokumentart', 'aussteller': 'Hans Meier Treuhand', 'dokumentart': 'Befund', 'route': 'route_privat',
+                   'aktiv': True},
+            'r2': {'art': 'aussteller', 'aussteller': 'Sparkasse Stuttgart', 'route': 'x', 'aktiv': False}},
+            'beobachtungen': {'hans meier | befund': {'p1': {'route': 'x', 'quelle': 'manuell', 'aussteller': 'Hans Meier'},
+                                                       'p2': {'route': 'x', 'quelle': 'automatisch'}}},
+            'altbestand': {'peter | krebs': {'ungeklaert': True}}}))
+        (prog / 'kategorien_benutzer_v480.json').write_text(_j.dumps({'routen': {
+            'u_1': {'haupt': 'Gesundheit', 'name': 'Dr. med. Weber Diabetes', 'ordner': 'Diabetes-Weber'},
+            'u_2': {'haupt': 'Finanzen', 'name': 'Kontoauszug Hans', 'aktiv': False},
+            'u_3': {'haupt': 'Finanzen', 'name': 'Patient', 'ersetzt_durch': 'u_1'}}}))
+        (prog / 'ki_scan_v473_einstellungen.json').write_text(_j.dumps({
+            'modell_strategie': '9b_dann_27b', 'regeln_direkt': True, 'unterkategorien_automatisch': False,
+            'freigegebene_hauptkategorien': ['Gesundheit Hans Meier'], 'ki_kandidaten_max': 45, 'abgleich_intervall': 60}))
+        data = d.build(root, 7)
+        text = d.render(data)
+        check_clean(text)
+        for leak in ('diabetes-weber', 'treuhand', 'r_hans', 'kontoauszug hans'):
+            assert leak not in text.casefold(), leak
+        js = json.loads(text.split('DATEN (JSON)\n', 1)[1])
+        b = next(x for x in js['stapel'] if x['version'] == 'KI-Scan V4.8.0')
+        ke = b['kategorie_entscheidungen']
+        assert ke['regel']['anzahl'] == 3 and ke['regel']['ohne_ki'] == 1 and ke['regel']['ki_aufrufe'] == 3, ke
+        assert ke['regel']['gegenbelege'] == {'kein_vorsorgedokument': 1} and ke['regel']['schatten'] == {'bestaetigt': 1}, ke
+        assert ke['regel']['prioritaet'] == {'p1': 2, 'p2': 1} and ke['regel']['kandidaten_art'] == {'vorauswahl': 1}, ke
+        assert ke['anderes']['sperren'] == {'anderes': 1} and ke['anderes']['quelle'] == {'anderes': 1} and ke['anderes']['ki_aufrufe'] == 0, ke
+        assert 'regel_id' not in _j.dumps(ke) and b['ocr']['ungueltig'] == 1
+        st = js['verarbeitungsstand']
+        assert st['explorer_abgleich'] == {'kopie_offen': 1, 'anderes_offen': 1, 'unbekannter_ordner_erledigt': 1}, st['explorer_abgleich']
+        assert st['lernen'] == {'regeln_aktiv': 1, 'regeln_inaktiv': 1, 'beobachtungen_manuell': 1, 'beobachtungen_automatisch': 1,
+                                'altbestand_ungeklaert': 1}, st['lernen']
+        assert st['benutzerkategorien'] == {'aktiv': 1, 'inaktiv': 1, 'zusammengefuehrt': 1}, st['benutzerkategorien']
+        es = js['umgebung']['einstellungen']
+        assert es['regeln_direkt'] is True and es['freigegebene_hauptkategorien_anzahl'] == 1 and es['ki_kandidaten_max'] == 45, es
+        ok('K15-B05/B06', 'Diagnose: Entscheidungsweg je Kategorie (Regel/Hinweis/KI, Prioritaet, Sperre, Gegenbeleg, Kandidaten, '
+                          'KI-Aufrufe, Sekunden, Schatten), ungueltige OCR, Abgleichsbefunde, Lernzustand, Benutzerkategorien nur als '
+                          'Codes und Zahlen; Regel-IDs, Namen, Ordner und Pfade werden nicht exportiert')
+
+
+
+def k16_tests(today):
+    """K16: Datenbankzustand und Neuanalyse nur als Zahlen/Codes; Namen, Pfade, Werte aus der Datenbank nie im Export."""
+    import json as _j
+    import ki_scan_db_v480 as kdb
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        write_root(root, today)
+        prog = root / 'Programm'
+        kdb.kv_set(root, 'regeln', 'r_hans', {'art': 'aussteller', 'aussteller': 'Hans Meier Treuhand', 'route': 'route_privat', 'aktiv': True})
+        kdb.kv_set(root, 'beobachtungen', 'hans meier | befund\x1fd1', {'route': 'x', 'quelle': 'manuell', 'aussteller': 'Hans Meier'})
+        kdb.kv_set(root, 'geprueft', 'd9', {'rel': 'Gesundheit/Dr. med. Weber/Befund Hans Meier.pdf'})
+        kdb.save_abgleich(root, {'a': {'art': 'kopie', 'status': 'offen', 'pfad': 'Patient/Anna Muster.pdf'},
+                                 'b': {'art': 'Hans Meier', 'status': 'offen', 'pfad': 'H:/Hans.pdf'}})
+        kdb.save_befunde(root, [('Gesundheit/Dr. med. Weber/Befund Hans Meier.pdf', 'DATUM_FEHLT', 'fehler', 'Hans Meier 2026-12-01'),
+                                ('Privat/Sparkasse Stuttgart.pdf', 'Krebs Patient', 'fehler', 'Hauptstrasse 7'),
+                                ('Privat/Hans Meier Arzt.pdf', 'MANUELL_UNKLAR', 'hinweis', 'korrektur_ohne_feldangabe')])
+        kdb.put_documents(root, [{'rel': 'Gesundheit/Dr. med. Weber/Befund Hans Meier.pdf', 'xmp': {'provider': 'Dr. med. Weber'},
+                                  'text': 'Diagnose Diabetes Hans Meier'}])
+        kdb.backup(root, 'taeglich')
+        (prog / 'Wiederholungen').mkdir(exist_ok=True)
+        for i, st in enumerate(('angefordert', 'ergebnis_bereit', 'Hans Meier')):
+            (prog / 'Wiederholungen' / f'{i}.json').write_text(_j.dumps({'id': str(i), 'art': 'neuanalyse', 'status': st,
+                                                                         'quelle': 'H:/Hans Meier.pdf', 'neu': {'absender': 'Anna Muster'},
+                                                                         'manuell_unklar': ['ohne_herkunftsangabe']}))
+        data = d.build(root, 7)
+        text = d.render(data)
+        check_clean(text)
+        for leak in ('treuhand', 'r_hans', 'diabetes', 'weber'):
+            assert leak not in text.casefold(), leak
+        js = json.loads(text.split('DATEN (JSON)\n', 1)[1])
+        st = js['verarbeitungsstand']
+        db = st['datenbank']
+        assert db['vorhanden'] and db['integritaet_ok'] and db['dokumente_indexiert'] == 1 and db['geprueft_markiert'] == 1, db
+        assert db['konsistenz_codes'] == {'DATUM_FEHLT': 1, 'MANUELL_UNKLAR': 1, 'anderes': 1} and db['sicherungen_anzahl'] == 1 and db['sicherung_alter_tage'] == 0, db
+        assert st['lernen']['regeln_aktiv'] == 1 and st['lernen']['beobachtungen_manuell'] == 1, st['lernen']
+        assert st['explorer_abgleich'] == {'kopie_offen': 1, 'anderes_offen': 1}, st['explorer_abgleich']
+        assert st['neuanalyse'] == {'angefordert': 1, 'ergebnis_bereit': 1, 'anderes': 1, 'moeglich_manuell_offen': 1}, st['neuanalyse']
+        assert 'ohne_herkunftsangabe' not in text and 'korrektur_ohne_feldangabe' not in text   # K17: nur Anzahl
+        ok('K16-DB/P0', 'Diagnose: Datenbankzustand (Integritaet, FTS5, Sicherungen, Alter, indexierte und als geprueft markierte '
+                        'Dokumente, Befundcodes) und Neuanalyse-Stand nur als Zahlen/Codes; Werte, Namen und Pfade aus der '
+                        'Datenbank werden nicht exportiert; Datenbank nur lesend geoeffnet; K17: Befund MANUELL_UNKLAR und Anzahl '
+                        'offener Vorschlaege mit moeglicherweise manuellen Werten nur als Code/Zahl')
+
+
+def _start():
     run()
+    return 0
+
+
+if __name__ == '__main__':
+    import Selbsttest_Pruefbericht_V480 as pruefbericht
+    pruefbericht.starten('Selbsttest_Diagnose_V480')

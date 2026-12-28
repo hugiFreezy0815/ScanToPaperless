@@ -12,9 +12,12 @@
 """
 import copy
 import hashlib
+import http.client
 import json
 import threading
 import time
+import urllib.error
+import urllib.request
 import jsonschema
 import ki_scan_progress_v473 as prog
 from ki_scan_quality_v46_r24 import Review, BASE, SMALL
@@ -52,12 +55,76 @@ def reorder(payload):
     return json.dumps({**first, **rest}, ensure_ascii=False, separators=(',', ':'))
 
 
+class ModelUnavailable(BaseException):
+    """K22 (W23): lokale KI nicht erreichbar, Frist ueberschritten oder Abbruch durch den Benutzer. Absichtlich keine
+    Unterklasse von Exception: darf nicht als fachlicher Pruefgrund je Dokument enden. Der Stapel bleibt unveraendert
+    offen und kann fortgesetzt werden; eine spaete Antwort wird verworfen."""
+
+    def __init__(self, grund):
+        super().__init__(grund)
+        self.grund = grund
+
+
 class Model(prog.MeteredModel):
-    def __init__(self, threads=None, layout='cache', reporter=None, on_call=None):
+    URL = 'http://127.0.0.1:11434'
+
+    def __init__(self, threads=None, layout='cache', reporter=None, on_call=None, frist=1800, wiederholungen=1, abbruch=None):
         super().__init__(threads, reporter, on_call)
         self.layout = layout
         self.memo = {}
         self.context = {}
+        self.frist, self.wiederholungen, self.abbruch = frist, wiederholungen, abbruch
+
+    def _http(self, path, data, limit):
+        req = urllib.request.Request(self.URL + path, data=None if data is None else json.dumps(data).encode('utf-8'),
+                                     headers={'Content-Type': 'application/json'})
+        with self.opener.open(req, timeout=limit) as r:
+            return json.load(r)
+
+    def _warten(self, path, data, limit):
+        """Anfrage in eigenem Faden: so sind Gesamtfrist und Abbruch wirksam, auch wenn der Dienst nichts mehr sendet."""
+        box = {}
+
+        def run():
+            try:
+                box['r'] = self._http(path, data, limit + 5)
+            except BaseException as exc:   # an den wartenden Faden weiterreichen
+                box['e'] = exc
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        ende = time.monotonic() + limit
+        while thread.is_alive():
+            thread.join(0.2)
+            if self.abbruch and self.abbruch():
+                raise ModelUnavailable('abgebrochen')
+            if thread.is_alive() and time.monotonic() > ende:
+                raise TimeoutError('Frist ueberschritten')
+        if 'e' in box:
+            raise box['e']
+        return box['r']
+
+    def api(self, path, data=None, timeout=None):
+        analyse = path == '/api/generate' and bool((data or {}).get('prompt'))
+        limit = timeout or (self.frist if analyse else min(120, self.frist))
+        grund = 'nicht_erreichbar'
+        for versuch in range(1, 2 + self.wiederholungen):
+            try:
+                return self._warten(path, data, limit)
+            except urllib.error.HTTPError:
+                raise   # der Dienst antwortet mit einem Fehler: wie bisher je Dokument behandeln
+            except (OSError, http.client.HTTPException) as exc:
+                reason = getattr(exc, 'reason', exc)
+                grund = 'frist' if isinstance(reason, TimeoutError) or 'timed out' in str(reason) else 'nicht_erreichbar'
+                if self.on_call:
+                    self.on_call({'modell': prog.MODEL_DE.get((data or {}).get('model'), (data or {}).get('model', '')),
+                                  'zweck': 'stoerung', 'fehler': grund, 'versuch': versuch, **self.context})
+                if versuch <= self.wiederholungen:
+                    ende = time.monotonic() + min(10, 2 * versuch)
+                    while time.monotonic() < ende:
+                        if self.abbruch and self.abbruch():
+                            raise ModelUnavailable('abgebrochen')
+                        time.sleep(0.2)
+        raise ModelUnavailable(grund)
 
     def begin_document(self, **context):
         """Neuer Dokumentkontext: Wiederverwendung gilt nur innerhalb eines Dokuments."""
@@ -87,6 +154,11 @@ class Model(prog.MeteredModel):
             self.switch(model)
         if len(prompt) > MAX_INPUT:
             raise Review('Evidence synthesis budget exceeded')
+        if self.reporter is not None:      # K22 (F23): Anzeige nennt immer das tatsaechlich aufgerufene Modell
+            self.reporter.model = prog.MODEL_DE.get(model, model)
+            write = getattr(self.reporter, 'write_status', None)
+            if write:
+                write()
         started = time.monotonic()
         stop = threading.Event()
         beat = threading.Thread(target=self._beat, args=(stop, model, started), daemon=True)
