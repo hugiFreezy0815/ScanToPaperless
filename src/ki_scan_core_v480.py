@@ -1073,6 +1073,19 @@ def check_doctype(item, idx, used, scope, call, progress, from_registry, registr
     row = item['row']
     row['dokumentart_beleg'] = ev
     row.pop('dokumentart_konflikt', None)
+    if ev['urteil'] == 'unbelegt':
+        # K23 (F15): Keine stille Freigabe, wenn die Art weder in einer Ueberschrift noch im Text der ersten Seiten steht.
+        # Nur eine vom Benutzer bestaetigte Art desselben Absenders gilt als Beleg.
+        t = registry.types(idx.get('absender', '')).get(idx['dokumentart']) if registry is not None else None
+        if isinstance(t, dict) and t.get('status') == names.CONFIRMED:
+            row['dokumentart_beleg'] = dict(ev, urteil='register_bestaetigt')
+            return
+        heads = rules.main_type_headings(item['pages'])
+        h = heads[0] if heads else {}
+        row['dokumentart_konflikt'] = dict(ev, urteil='abweichend', gegenbeleg='unbelegt', erkannt=idx['dokumentart'],
+                                           vorschlag=h.get('vorschlag', ''), seite=h.get('seite', '-'), zeile=h.get('zeile', '-'),
+                                           beleg=h.get('beleg', ''))
+        return
     if ev['urteil'] != 'abweichend':
         return
     if from_registry:
@@ -1313,6 +1326,21 @@ def _candidate_config(config, item, extra=()):
     return dict(config, _kandidaten=keep), len(keep), how
 
 
+def _stand_identitaet(item):
+    """K23 (F13): Status der Identitaet zum Zeitpunkt der Kategorisierung. In Phase A setzt erst refresh_status am Ende
+    den Status; ohne diese Berechnung galt jede Identitaet als unklar, und bestaetigte Regeln wurden mit dem 9b nie
+    angewendet (voller Kategorienvergleich und 27b trotz Regel)."""
+    row = item['row']
+    if row.get('status'):
+        return row['status']
+    status = status_of(row['index'], item['report'], row.get('visual'))
+    if status in VALID and row.get('rollen_konflikt'):
+        return 'REVIEW_ROLLE'
+    if status in VALID and row.get('sender_question'):
+        return 'REVIEW_SENDER'
+    return status
+
+
 def run_category(item, config, model, call, progress, memory=None):
     row = item['row']
     started, calls = time.monotonic(), [0]
@@ -1320,7 +1348,8 @@ def run_category(item, config, model, call, progress, memory=None):
     def counted(*a, **k):
         calls[0] += 1
         return call(*a, **k)
-    decision = learning.decide(item, config, memory.data, memory.pension_route) if isinstance(memory, learning.Context) else None
+    decision = learning.decide(dict(item, row=dict(row, status=_stand_identitaet(item))), config, memory.data,
+                               memory.pension_route) if isinstance(memory, learning.Context) else None
     log = {'weg': (decision or {}).get('weg', 'ki'), 'prioritaet': (decision or {}).get('prioritaet', 4),
            'regel_id': (decision or {}).get('regel_id', ''), 'gegenbeleg': (decision or {}).get('gegenbeleg', ''),
            'sperre': (decision or {}).get('sperre', ''), 'modell': model}
@@ -1431,9 +1460,13 @@ def refresh_status(item):
                                         'status': 'nicht bestaetigt', 'modell': row.get('category_model', '')}
             row.pop('_source', None)
         row['category_status'] = 'PENDING'
-        row['freigabe'] = {'code': 'DOKUMENTART_NICHT_BELEGT',
-                           'text': f"Dokumentart '{k['erkannt']}' nicht belegt; Ueberschrift Seite {k['seite']}, Zeile {k['zeile']}: "
-                                   f"'{k['beleg']}' (Vorschlag: {k['vorschlag']})", 'vorschlag': k['vorschlag']}
+        if k.get('gegenbeleg') == 'unbelegt':
+            text = (f"Dokumentart '{k['erkannt']}' steht weder in einer Ueberschrift noch im Text der ersten Seiten - "
+                    f"bitte bestaetigen" + (f" (Vorschlag: {k['vorschlag']})" if k['vorschlag'] else ''))
+        else:
+            text = (f"Dokumentart '{k['erkannt']}' nicht belegt; Ueberschrift Seite {k['seite']}, Zeile {k['zeile']}: "
+                    f"'{k['beleg']}' (Vorschlag: {k['vorschlag']})")
+        row['freigabe'] = {'code': 'DOKUMENTART_NICHT_BELEGT', 'text': text, 'vorschlag': k['vorschlag']}
 
 
 IDENTITY_ESCALATION = {'WIDERSPRUCH_BELEGT': 'GEGENBELEG', 'OCR_VERDACHT': 'OCR_VERDACHT', 'ANTWORT_UNGUELTIG': 'ANTWORT_UNGUELTIG',

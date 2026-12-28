@@ -21,11 +21,26 @@ HERE = Path(__file__).resolve().parent
 # K19: feste Testkonfiguration (Auslieferungsstand). Die kategorien.json des Benutzers ist nie Testgrundlage.
 TESTKONFIG = HERE / 'Selbsttest_Kategorien_V480.json'
 RESULTS = []
+NICHT_GEPRUEFT = []          # K23: jede ausgelassene Pruefung macht den Lauf unvollstaendig und nicht freigabefaehig
+UNVOLLSTAENDIG = 4           # Rueckgabecode eines Laufs mit ausgelassenen Pruefungen
 
 
 def ok(req, text):
-    RESULTS.append((req, text))
+    (NICHT_GEPRUEFT if 'NICHT GEPRUEFT' in text else RESULTS).append((req, text))
     print(f'  [{req}] {text}')
+
+
+def abschluss(art, beim_installieren):
+    """(Schlusszeile, Rueckgabecode). Beim Installieren sind Fensterpruefungen bewusst ausgesetzt: die Zeile sagt das,
+    der Rueckgabecode bleibt 0, damit die Installation nicht daran scheitert. Jeder andere Lauf meldet Code 4."""
+    if not NICHT_GEPRUEFT:
+        return f'V4.8.0 Regressionstests OK: {len(RESULTS)} Pruefungen ({art}).', 0
+    kennungen = ', '.join(dict.fromkeys(req for req, _ in NICHT_GEPRUEFT))
+    zeile = (f'V4.8.0 Regressionstests UNVOLLSTAENDIG - nicht freigabefaehig: {len(RESULTS)} bestanden, '
+             f'{len(NICHT_GEPRUEFT)} NICHT GEPRUEFT ({kennungen}; {art}).')
+    if beim_installieren:
+        return zeile + ' Beim Installieren sind Fensterpruefungen ausgesetzt; die Installation selbst laeuft weiter.', 0
+    return zeile, UNVOLLSTAENDIG
 
 
 def portable_publish(src, folder, stem):
@@ -912,8 +927,10 @@ def main():
         except Exception as exc:
             raise SystemExit(f'Die vorhandene kategorien.json kann nicht geladen werden ({type(exc).__name__}: {exc})')
         ok('K19-KONF', f'Vorhandene Konfiguration ladbar: {routen} Routen, {namen} Alias-Eintraege (Inhalte nicht bewertet)')
-    print(f'V4.8.0 Regressionstests OK: {len(RESULTS)} Pruefungen ('
-          + ('Windows-Ablage' if args.windows else 'portable Simulation der Windows-Ablage') + ').')
+    zeile, code = abschluss('Windows-Ablage' if args.windows else 'portable Simulation der Windows-Ablage',
+                            bool(os.environ.get('KI_SCAN_INSTALLTEST')))
+    print(zeile)
+    return code
 
 
 def k22_tests(base):
@@ -931,6 +948,8 @@ def k22_tests(base):
                     'bestanden')
     import Selbsttest_K22_V480 as k22
     k22.run(base, sys.modules[__name__])
+    import Selbsttest_K23_V480 as k23
+    k23.run(base, sys.modules[__name__])
 
 
 def k21_tests(base):
@@ -3582,7 +3601,12 @@ def k18_tests(base, scan, core, rules, nur_gui=False):
 
             def box(kind):
                 return lambda title, text, **kw: msgs.append((kind, title, text))
-            patches = [patch.object(gui, 'ROOT', root), patch.object(gui, 'PROGRAM', root / 'Programm'),
+
+            def ask_undo(title, text, **kw):                              # K23-F10: Vorschau vor dem Ruecknehmen
+                msgs.append(('ruecknahme', title, text))
+                return True
+            patches = [patch.object(messagebox, 'askokcancel', ask_undo),
+                       patch.object(gui, 'ROOT', root), patch.object(gui, 'PROGRAM', root / 'Programm'),
                        patch.object(gui.App, 'ROOT', root), patch.object(gui.App, 'PROGRAM', root / 'Programm'),
                        patch.object(messagebox, 'askyesno', ask), patch.object(messagebox, 'showinfo', box('info')),
                        patch.object(messagebox, 'showwarning', box('warnung')), patch.object(messagebox, 'showerror', box('fehler'))]
@@ -3630,6 +3654,8 @@ def k18_tests(base, scan, core, rules, nur_gui=False):
                 button(app, 'Ausgewaehlte Korrektur rueckgaengig machen').invoke()
                 app.update()
                 assert not errors and tree(root) == before, (errors, msgs)
+                vorab = [m for m in msgs if m[0] == 'ruecknahme']
+                assert len(vorab) == 1 and y.name in vorab[0][2], (vorab, y.name)
             finally:
                 close(t, app, patches)
             for what, change in (('neu in Quelle', changes['Dokument in Quelle hinzugekommen']),
@@ -3887,6 +3913,8 @@ def k18_tests(base, scan, core, rules, nur_gui=False):
     if p.returncode == 3:
         ok('K18-GUI', f'NICHT GEPRUEFT - ohne Anzeige bzw. tkinter ({p.stdout.strip()[-60:]}); mit Anzeige erneut ausfuehren')
         return
+    if p.returncode:   # K23: vollstaendige Ausgabe ins Protokoll (nur synthetische Daten); die Pruefmeldung ist gekuerzt
+        print('--- K18-Oberflaeche, Ausgabe des Unterprozesses ---', p.stdout[-3000:], p.stderr[-8000:], sep='\n', file=sys.stderr)
     assert p.returncode == 0, (p.returncode, p.stderr[-2500:])
     ok('K18-GUI', 'Vollstaendige Oberflaeche, Schaltflaeche "Vorschau und Zusammenfuehren": bestaetigter Plan ausgefuehrt, '
                   'Zieldatei angepasst, Meldung mit Konsistenzpruefung, Ruecknahme im Reiter Korrekturen; Aenderung bei offener '

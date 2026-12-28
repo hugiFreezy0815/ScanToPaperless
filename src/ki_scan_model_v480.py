@@ -11,6 +11,7 @@
   berechnet (nicht direkt messbar).
 """
 import copy
+import datetime as dt
 import hashlib
 import http.client
 import json
@@ -53,6 +54,10 @@ def reorder(payload):
         return payload  # ganzer Abschnitt ist Dokumenttext (Erkennung)
     rest = {k: v for k, v in data.items() if k not in first}
     return json.dumps({**first, **rest}, ensure_ascii=False, separators=(',', ':'))
+
+
+def _jetzt():
+    return dt.datetime.now().astimezone().isoformat(timespec='seconds')
 
 
 class ModelUnavailable(BaseException):
@@ -154,11 +159,7 @@ class Model(prog.MeteredModel):
             self.switch(model)
         if len(prompt) > MAX_INPUT:
             raise Review('Evidence synthesis budget exceeded')
-        if self.reporter is not None:      # K22 (F23): Anzeige nennt immer das tatsaechlich aufgerufene Modell
-            self.reporter.model = prog.MODEL_DE.get(model, model)
-            write = getattr(self.reporter, 'write_status', None)
-            if write:
-                write()
+        self._anzeige(anfrage_seit=_jetzt(), model=prog.MODEL_DE.get(model, model))  # K22 (F23), K23 (F06)
         started = time.monotonic()
         stop = threading.Event()
         beat = threading.Thread(target=self._beat, args=(stop, model, started), daemon=True)
@@ -168,6 +169,8 @@ class Model(prog.MeteredModel):
                                                think=False, keep_alive='10m', options=options))
         finally:
             stop.set()
+            self._anzeige(anfrage_seit=None)
+        self._anzeige(letzte_antwort=_jetzt())
         rec = {**base_rec, 'wiederverwendet': False, 'eingabe_zeichen': len(sys_text) + len(prompt),
                'prompt_token_neu': int(r.get('prompt_eval_count') or 0), 'prompt_s': round((r.get('prompt_eval_duration') or 0) / 1e9, 2),
                'antwort_token': int(r.get('eval_count') or 0), 'antwort_s': round((r.get('eval_duration') or 0) / 1e9, 2),
@@ -184,6 +187,16 @@ class Model(prog.MeteredModel):
         self._record(rec)
         self.memo[key] = copy.deepcopy(a)
         return a
+
+    def _anzeige(self, **felder):
+        """Statusanzeige: Modell, Beginn der laufenden Anfrage und letzte Antwort (nur Zeiten, keine Inhalte)."""
+        if self.reporter is None:
+            return
+        for k, v in felder.items():
+            setattr(self.reporter, k, v)
+        write = getattr(self.reporter, 'write_status', None)
+        if write:
+            write()
 
     def _record(self, rec):
         self.stats.append(rec)

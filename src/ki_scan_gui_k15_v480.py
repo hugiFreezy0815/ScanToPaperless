@@ -6,6 +6,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
+import ki_scan_actions_v480 as actions
 import ki_scan_archive_v480 as arc
 import ki_scan_base_v480 as base
 import ki_scan_categories_v480 as cats
@@ -201,6 +202,8 @@ class K15Mixin:
             self.arc_tree.column(c, width=w)
         self.arc_tree.pack(fill='both', expand=True)
         self.arc_tree.bind('<<TreeviewSelect>>', lambda e: self.arc_select())
+        self.arc_tree.bind('<Double-Button-1>', lambda e: self.arc_details())
+        getattr(self, 'scroll_x_fn', lambda _w: None)(self.arc_tree)
         self.arc_tree.bind('<ButtonPress-1>', self.arc_drag_start, add='+')
         self.arc_tree.bind('<ButtonRelease-1>', self.arc_drag_end, add='+')
         self.arc_count = ttk.Label(left, text='')
@@ -247,7 +250,7 @@ class K15Mixin:
                           ('Nachtraegliche OCR ...', self.arc_reocr), ('XMP an Ordner anpassen ...', self.arc_align),
                           ('Dokument-IDs ergaenzen ...', self.arc_ids),
                           ('Fehlende Dateien ...', self.arc_restore),
-                          ('Dokument oeffnen', self.arc_open)):
+                          ('Dokument oeffnen', self.arc_open), ('Details ...', self.arc_details)):
             ttk.Button(btn, text=text, command=cmd).pack(side='left', padx=3)
         flow(btn)
         sync = ttk.LabelFrame(f, text='Explorer-Abgleich (Aenderungen in 01_Fertig ausserhalb von KI-Scan)', padding=6)
@@ -264,6 +267,8 @@ class K15Mixin:
         ttk.Button(sb, text='Jetzt abgleichen', command=lambda: self.start_reconcile(force=True)).pack(fill='x')
         ttk.Button(sb, text='XMP nachfuehren ...', command=lambda: self.sync_resolve('nachfuehren')).pack(fill='x')
         ttk.Button(sb, text='Ignorieren', command=lambda: self.sync_resolve('ignorieren')).pack(fill='x')
+        self.sync_history = tk.BooleanVar(value=False)
+        ttk.Checkbutton(sb, text='Historie', variable=self.sync_history, command=self.load_sync).pack(anchor='w')
         self.reconcile_running = False
         self.reconcile_result = None
 
@@ -324,6 +329,10 @@ class K15Mixin:
         keep = [i for i in keep if t.exists(i)]
         t.selection_set(keep)
         self.arc_select()
+
+    def arc_details(self):
+        sel = self.arc_selected()
+        self.show_document_details(arc.fertig(self.ROOT) / sel[0] if sel else None)
 
     def arc_selected(self):
         return list(self.arc_tree.selection())
@@ -537,8 +546,9 @@ class K15Mixin:
         buttons.pack(side='bottom', fill='x')
         frame = ttk.Frame(win)
         frame.pack(fill='both', expand=True, padx=8)
-        cols = (('seite', 'Seite', 50), ('vorher', 'Woerter im PDF', 100), ('erkannt', 'erkannt', 80),
-                ('nachher', 'nach Uebernahme', 110), ('quelle', 'Quelle', 80), ('status', 'Status', 100), ('grund', 'Grund', 520))
+        cols = (('seite', 'Seite', 50), ('vorher', 'Woerter im PDF', 100), ('erkannt', 'erkannt', 70),
+                ('nachher', 'nach Uebernahme', 110), ('quelle', 'Quelle', 80), ('status', 'Status', 100), ('stufe', 'Stufe', 80),
+                ('grund', 'Grund', 520))
         tree = ttk.Treeview(frame, columns=[c for c, _t, _w in cols], show='headings')
         for c, t, w in cols:
             tree.heading(c, text=t)
@@ -635,13 +645,19 @@ class K15Mixin:
     def load_sync(self):
         t = self.sync_tree
         t.delete(*t.get_children())
+        history = getattr(self, 'sync_history', None)
+        history = bool(history and history.get())
         for key, e in sorted(arc.load_queue(self.ROOT).items(), key=lambda kv: kv[1].get('zeit', ''), reverse=True):
-            if e.get('status') == 'offen':
-                t.insert('', 'end', iid=key, values=(ARC_LABELS.get(e['art'], e['art']), e['pfad'], e.get('zeit', '')[:19]))
+            if e.get('status') == 'offen' or history:
+                label = ARC_LABELS.get(e['art'], e['art'])
+                if e.get('status') != 'offen':          # K23 (F08): erledigte Meldungen als Historie kennzeichnen
+                    label = f"{e.get('status', '')}: {label}"
+                t.insert('', 'end', iid=key, values=(label, e['pfad'], e.get('zeit', '')[:19]))
 
     def sync_resolve(self, action):
         """K22-05: alle markierten Eintraege; vor dem Nachfuehren Vorschau, erledigt nur bei nachgewiesenem Erfolg."""
-        keys = list(self.sync_tree.selection())
+        offen = {k for k, e in arc.load_queue(self.ROOT).items() if e.get('status') == 'offen'}
+        keys = [k for k in self.sync_tree.selection() if k in offen]     # Historie wird nie erneut bearbeitet
         if not keys:
             return
         try:
@@ -651,6 +667,8 @@ class K15Mixin:
                 queue = arc.load_queue(self.ROOT)
                 rels = list(dict.fromkeys(queue[k]['pfad'] for k in keys if k in queue))
                 items = arc.align_plan(self.ROOT, rels, self.config_data, self.arc_registry())
+                if self.offer_folder_alias(items):
+                    items = arc.align_plan(self.ROOT, rels, self.config_data, self.arc_registry())
                 if not self.align_dialog(items):
                     return
                 arc.resolve_many(self.ROOT, keys, action, self.config_data, self.settings, items=items)
@@ -664,6 +682,8 @@ class K15Mixin:
             return messagebox.showinfo('XMP anpassen', 'Dokumente markieren.')
         try:
             items = arc.align_plan(self.ROOT, sel, self.config_data, self.arc_registry())
+            if self.offer_folder_alias(items):
+                items = arc.align_plan(self.ROOT, sel, self.config_data, self.arc_registry())
             if self.align_dialog(items):
                 _res, corr = arc.align_apply(self.ROOT, items, self.config_data)
                 if corr:
@@ -750,6 +770,24 @@ class K15Mixin:
             self.arc_load()
         except Exception as exc:
             self.error(exc)
+
+    def offer_folder_alias(self, items):
+        """K23 (F04): Bei 'anderer Aussteller' je Ordner/Aussteller einmal fragen, ob der Ordnername eine Kurzform ist.
+        Unklare Zuordnungen werden nicht angeboten. Rueckgabe: True, wenn etwas bestaetigt wurde."""
+        pairs = {}
+        for it in items:
+            if it['ausgeschlossen'] == 'anderer_aussteller':
+                entity = cats.route_for_folder(self.config_data, Path(it['rel']).parent.as_posix())[1]
+                pairs.setdefault((entity, it['alt'].get('absender', '')), []).append(it['rel'])
+        done = False
+        for (folder, provider), rels in pairs.items():
+            ok, _reason = actions.folder_alias_check(self.arc_registry(), folder, provider)
+            if ok and messagebox.askyesno('Ordner-Kurzform', f'Ist der Ordner "{folder}" eine Kurzform des Ausstellers '
+                                          f'"{provider}"?\n\n{len(rels)} markierte Datei(en) betroffen. Keine Datei wird '
+                                          'verschoben; die Zuordnung ist ruecknehmbar.'):
+                actions.confirm_folder_alias(self.ROOT, folder, provider)
+                done = True
+        return done
 
     def align_dialog(self, items):
         """Vorschau je Dokument; True nur nach ausdruecklicher Bestaetigung und wenn etwas zu schreiben ist."""

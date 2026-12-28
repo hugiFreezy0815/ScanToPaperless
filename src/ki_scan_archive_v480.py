@@ -1252,6 +1252,31 @@ def integrity(root, cfg, files=None):
     return out
 
 
+def refresh_findings(root, cfg, queue=None, files=None):
+    """K23 (F08): Befunde am aktuellen Bestand pruefen. Behobene Meldungen werden Historie (Status 'behoben'), neue
+    Bestandsbefunde ergaenzt; ignorierte bleiben ignoriert. Wiederholung ohne Aenderung aendert nichts."""
+    own = queue is None
+    queue = load_queue(root) if own else queue
+    files = files if files is not None else _scan_files(root, (load_snapshot(root) or {}).get('dateien'))
+    found = {('bericht_' + b['art'], b['pfad']) for b in integrity(root, cfg, files)}
+    for e in queue.values():
+        if e.get('status') != 'offen':
+            continue
+        art, rel = e.get('art', ''), e.get('pfad', '')
+        f = files.get(rel)
+        solved = (art.startswith('bericht_') and (art, rel) not in found) or (
+            art == 'unbekannte_datei' and f is not None and f.get('id') and f.get('ordner_xmp') == Path(rel).parent.as_posix())
+        if solved:
+            e.update(status='behoben', erledigt=now())
+    for art, rel in sorted(found):
+        key = hashlib.sha256((art + ':' + rel).encode()).hexdigest()[:16]
+        if key not in queue or queue[key].get('status') == 'behoben':
+            _queue_add(queue, art, rel)
+    if own:
+        save_queue(root, queue)
+    return queue
+
+
 def _queue_add(queue, art, rel, **info):
     key = hashlib.sha256((art + ':' + rel).encode()).hexdigest()[:16]
     if key not in queue or queue[key].get('status') != 'offen':
@@ -1369,6 +1394,7 @@ def reconcile(root, cfg, settings, registry=None, stable_seconds=5, apply_change
     stored.update({r: f for r, f in removed.items() if f.get('id') in pending_ids})
     _vermisst(root, [r for r in removed if r not in stored], before)
     save_snapshot(root, stored)
+    refresh_findings(root, cfg, queue, stored)
     save_queue(root, queue)
     return report
 
@@ -1450,6 +1476,11 @@ def _issuer_fits(registry, root, provider, folder, entity):
     try:
         if naming.fold(archive.segment(canonical_sender(registry, provider) or 'x')) == naming.fold(entity):
             return True
+        name = registry.entry_of(canonical_sender(registry, provider)) if registry is not None else None
+        if name:   # K23 (F04): vom Benutzer bestaetigte Kurzform desselben Ausstellers
+            variants = [v for v, st in registry.senders[name]['varianten'].items() if st == 'bestaetigt']
+            if any(naming.fold(archive.segment(v)) == naming.fold(entity) for v in variants):
+                return True
         return archive.provider_match(provider, [fertig(root) / folder])
     except archive.ArchiveError:
         return False
@@ -1523,16 +1554,28 @@ GRUND_TEXT = {
 }
 
 
+def _grund_key(why):
+    return why.split('_')[0] if why.startswith('abweichung') else ('fehlende_angaben' if why.startswith('fehlende_angaben') else why)
+
+
 def _grund_text(why):
-    key = why.split('_')[0] if why.startswith('abweichung') else ('fehlende_angaben' if why.startswith('fehlende_angaben') else why)
-    return GRUND_TEXT.get(key, 'Ursache unbekannt')
+    return GRUND_TEXT.get(_grund_key(why), 'Ursache unbekannt')
+
+
+# K23 (F03): in welcher Stufe die Seite gescheitert ist (Erkennung - Einbetten - Ruecklesen - Suchprobe)
+STUFE = {'zeichen': 'Einbetten', 'schreibfehler': 'Einbetten', 'seitenzahl': 'Einbetten', 'seitenbild': 'Einbetten',
+         'andere_seite_veraendert': 'Einbetten', 'zweiter_durchgang': 'Einbetten', 'kein_ocr_text': 'Ruecklesen',
+         'doppelte_textebene': 'Ruecklesen', 'abweichung': 'Ruecklesen', 'fehlende_angaben': 'Ruecklesen',
+         'nicht_durchsuchbar': 'Suchprobe'}
 
 
 def _seiten_diagnose(vorher_texte, res, changed, notes, nachher_texte, probleme):
     """Je Seite: bisheriger PDF-Text, erkannte und aus der Vorschau wieder ausgelesene Woerter, Quelle, Status, Grund."""
-    gruende = {}
+    gruende, ausgelassen = {}, {}
     for n in notes:
-        if n.get('seite'):
+        if n.get('hinweis') == 'textebene_ausgelassen':
+            ausgelassen[n['seite']] = n.get('anzahl', 0)
+        elif n.get('seite'):
             gruende[n['seite']] = n.get('grund', '')
     ungueltig = set(res.invalid_pages())
     out = []
@@ -1540,16 +1583,23 @@ def _seiten_diagnose(vorher_texte, res, changed, notes, nachher_texte, probleme)
         erkannt = sum(1 for w in p.words if w.text.strip() and w.conf >= 0)
         seite = {'seite': i, 'vorher': len(vorher_texte[i - 1].split()), 'erkannt': erkannt,
                  'nachher': len(nachher_texte[i - 1].split()) if nachher_texte else len(vorher_texte[i - 1].split()),
-                 'quelle': p.source, 'status': 'unveraendert', 'code': '', 'grund': ''}
+                 'quelle': p.source, 'status': 'unveraendert', 'code': '', 'grund': '', 'stufe': ''}
         if i in changed:
             seite.update(status='uebernehmbar', grund='Neue Textebene geprueft')
+            if ausgelassen.get(i):
+                seite['grund'] += f'; {ausgelassen[i]} unsicher erkannte(s) Fragment(e) ohne Textebene'
         elif i in gruende:
-            seite.update(status='abgelehnt', code=ocr_reason_code(gruende[i]), grund=_grund_text(gruende[i]))
+            seite.update(status='abgelehnt', code=ocr_reason_code(gruende[i]), grund=_grund_text(gruende[i]),
+                         stufe=STUFE.get(_grund_key(gruende[i]), ''))
         elif p.error:
-            seite.update(status='fehler', code='OCR_FEHLER', grund='OCR ist auf dieser Seite gescheitert')
-        elif i in ungueltig:
-            seite.update(status='fehler', code='OCR_UNGUELTIG',
-                         grund='Ungueltige OCR-Ausgabe' + (': ' + ', '.join(probleme) + ' fehlt' if probleme else ''))
+            seite.update(status='fehler', code='OCR_FEHLER', grund='Technischer Fehler: OCR ist auf dieser Seite gescheitert',
+                         stufe='Erkennung')
+        elif i in ungueltig and probleme:
+            seite.update(status='fehler', code='OCR_UNGUELTIG', stufe='Erkennung',
+                         grund='Ungueltige OCR-Ausgabe: ' + ', '.join(probleme) + ' fehlt')
+        elif i in ungueltig:                       # K23 (F03): kein technischer Fehler, aber auch keine Leerseite
+            seite.update(code='OCR_UNGUELTIG', stufe='Erkennung',
+                         grund='Keine Schrift erkannt (OCR ohne technischen Fehler; Seite nicht eindeutig leer - bitte ansehen)')
         elif p.kind == 'digital':
             seite.update(code='DIGITAL', grund='Digitaler Text vorhanden; bleibt erhalten')
         elif p.kind == 'leer':

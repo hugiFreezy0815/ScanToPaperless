@@ -72,6 +72,64 @@ def load_abbreviations(root):
         return {}
 
 
+# ---------------------------------------------------------------- K23 (F17/F18/F20): einheitliches Profil Lohnabrechnung
+PROFILE_FILE = 'namensprofile_v480.json'   # eigene Datei: aeltere Versionen ignorieren sie (Rueckstellung bleibt moeglich)
+PAYROLL_TYPES = {'lohnabrechnung', 'gehaltsabrechnung', 'salaerabrechnung', 'salarabrechnung', 'lohnzettel'}
+MONTH_NAMES = ('Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November',
+               'Dezember')
+_MONTH_NO = {**{m.lower(): n for n, m in enumerate(MONTH_NAMES, 1)}, 'maerz': 3, 'marz': 3, 'jänner': 1}
+_M = '(' + '|'.join(sorted(_MONTH_NO, key=len, reverse=True)) + ')'
+_Y = r'(20\d\d)'
+_HEAD = r'(?:lohnabrechnung|gehaltsabrechnung|sal(?:ä|ae|a)rabrechnung|lohnzettel|lohn|gehalt|sal(?:ä|ae|a)r)'
+_LABEL = r'(?:abrechnungsmonat|abrechnungsperiode|abrechnungszeitraum|lohnperiode|lohnmonat|periode|zeitraum|monat)'
+_NOT_PERIOD = ('korrektur', 'nachzahlung', 'rueckrechnung', 'rückrechnung', 'vormonat', 'vorperiode')
+
+
+def load_profiles(root):
+    """Eingeschaltete Namensprofile. Fehlt oder defekt: keines (bisheriges Verhalten)."""
+    try:
+        data = json.loads((Path(root) / 'Programm' / PROFILE_FILE).read_text(encoding='utf-8-sig'))
+        return {'lohnabrechnung': data.get('lohnabrechnung') is True}
+    except (OSError, ValueError, AttributeError):
+        return {'lohnabrechnung': False}
+
+
+def payroll_periods(pages):
+    """Alle ausdruecklich genannten Abrechnungsmonate (Jahr, Monat) der ersten beiden Seiten. Ein Ausstellungs- oder
+    Zahlungsdatum zaehlt nie; Zeilen zu Korrekturen und Vormonaten werden uebergangen."""
+    found = set()
+    for page in pages[:2]:
+        for line in page.splitlines():
+            low = ' '.join(line.lower().split())
+            if not low or any(w in low for w in _NOT_PERIOD):
+                continue
+            for m in re.finditer(_HEAD + r'\b\s*(?:für |fuer |per |vom |- |– |: )?' + _M + r'\s+' + _Y + r'\b', low):
+                found.add((int(m.group(2)), _MONTH_NO[m.group(1)]))
+            for m in re.finditer(r'\b' + _LABEL + r'\b\s*:?\s*' + _M + r'\s+' + _Y + r'\b', low):
+                found.add((int(m.group(2)), _MONTH_NO[m.group(1)]))
+            for m in re.finditer(r'\b' + _LABEL + r'\b\s*:?\s*(0?[1-9]|1[0-2])\s*[./]\s*' + _Y + r'\b', low):
+                found.add((int(m.group(2)), int(m.group(1))))
+            for m in re.finditer(r'\b' + _LABEL + r'\b\s*:?\s*(?:vom )?0?1\.\s*(0?[1-9]|1[0-2])\.\s*' + _Y
+                                 + r'?\s*(?:-|–|bis)\s*(?:28|29|30|31)\.\s*(0?[1-9]|1[0-2])\.\s*' + _Y + r'\b', low):
+                if int(m.group(1)) == int(m.group(3)) and (not m.group(2) or m.group(2) == m.group(4)):
+                    found.add((int(m.group(4)), int(m.group(1))))
+    return sorted(found)
+
+
+def payroll_profile(doctype, pages):
+    """None = Profil nicht zustaendig; sonst {'status': 'angewendet'|'ohne_periode'|'widerspruch', ...}."""
+    if fold(doctype) not in PAYROLL_TYPES:
+        return None
+    periods = payroll_periods(pages)
+    if not periods:
+        return {'status': 'ohne_periode'}           # nichts erfinden: Betreff bleibt wie erkannt
+    if len(periods) > 1:
+        return {'status': 'widerspruch', 'perioden': [f'{MONTH_NAMES[m - 1]} {y}' for y, m in periods]}
+    year, month = periods[0]
+    return {'status': 'angewendet', 'periode': f'{year:04d}-{month:02d}',
+            'betreff': f'{doctype} {MONTH_NAMES[month - 1]} {year}'}
+
+
 def load_short_names(root):
     """K11: Kurznamensregister (nur Dateiname). {gefalteter voller Absender: Kurzname}. Fehlt/defekt -> leer."""
     if not root:

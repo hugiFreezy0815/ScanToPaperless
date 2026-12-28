@@ -40,7 +40,7 @@ import tempfile
 from pathlib import Path
 
 VERSION = 'KI-Scan V4.8.0'
-BUILD = 'V480-K22-20261222'
+BUILD = 'V480-K23-20261223'
 HERE = Path(__file__).resolve().parent
 # K5: Der Installer schreibt keine Bytecode-Dateien (__pycache__) in Programm; eine Rueckstellung hinterlaesst
 # damit exakt den gesicherten Dateibestand (gefunden im Test 'harter Abbruch waehrend der Migration').
@@ -56,7 +56,7 @@ NEW_FILES = ['ki_scan_base_v480.py', 'ki_scan_ocr_v480.py', 'ki_scan_model_v480.
              'ki_scan_bestandspruefung_v480.py', 'Selbsttest_Pruefbericht_V480.py',
              # K22: temporaere Auftragsdateien, Dokument-IDs, Betriebssicherheit, Regressionstests
              'ki_scan_temp_v480.py', 'ki_scan_ids_v480.py', 'ki_scan_betrieb_v480.py', 'ki_scan_rollen_v480.py', 'Selbsttest_K22_V480.py',
-             'Test_K18_T_Ordnervorschau.py']
+             'Test_K18_T_Ordnervorschau.py', 'Selbsttest_K23_V480.py']
 BASE_FILES = ['archive_v4.py', 'ki_scan_v45.py', 'ki_scan_v46.py', 'ki_scan_v473.py', 'ki_scan_core_v473.py', 'ki_scan_progress_v473.py',
               'ki_scan_names_v472.py', 'ki_scan_date_v46.py', 'ki_scan_final_v46.py', 'ki_scan_identity_v46_r26.py',
               'ki_scan_ocr_repair_v46.py', 'ki_scan_ocr_v46.py', 'ki_scan_quality_v46_r24.py', 'ki_scan_review_v46.py',
@@ -64,7 +64,7 @@ BASE_FILES = ['archive_v4.py', 'ki_scan_v45.py', 'ki_scan_v46.py', 'ki_scan_v473
 V473_CORE_HASH = '8e6cf5f7f44ce1a2aa2fed40bc2dd7fc96090f106ac14824ca6b5fba5e38d733'
 DATA_FILES = ['ki_scan_v473_einstellungen.json', 'ki_scan_v480_einstellungen.json', 'namen_v472.json', 'kategorien.json',
               'kategorie_lernen_v480.json', 'ergaenzungen_v480.json', 'abkuerzungen_v480.json', 'migrationen.json', 'korrekturen_v480.jsonl',
-              'kurznamen_v480.json',
+              'kurznamen_v480.json', 'namensprofile_v480.json',
               # K15 (Sicherung/Rueckstellung; der Archivindex ist ein Zwischenspeicher und wird neu aufgebaut)
               'kategorien_benutzer_v480.json', 'ablageregeln_v480.json', 'archivbestand_v480.json', 'abgleich_offen_v480.json']
 OLD_CMDS = ['KI-Scan-V473-starten.cmd', 'KI-Scan-V473-beenden.cmd', 'KI-Scan-V473-Diagnose.cmd', 'KI-Scan-V473-nur-27b.cmd',
@@ -162,6 +162,45 @@ def archive_list(root):
     """K15 (T01/T06): relative Pfade und SHA-256 aller PDFs in 01_Fertig, 02_Pruefen, 03_Originale. Nur lesen."""
     root = Path(root)
     return {p.relative_to(root).as_posix(): sha(p) for p in archive_pdfs(root)}
+
+
+def inventar(root):
+    """K23 (F05): alle Dateien einer Installation (ohne .venv, __pycache__ und Sperrdateien) mit SHA-256. Nur lesen."""
+    out = {}
+    basis = os.path.abspath(str(root))
+    if os.name == 'nt' and not basis.startswith('\\\\'):
+        basis = '\\\\?\\' + basis
+    if not os.path.isdir(basis):
+        raise InstallError(f'Ordner nicht gefunden: {root}')
+
+    def fehler(exc):
+        raise InstallError(f'Ordner nicht lesbar ({exc.__class__.__name__}); Bestandsvergleich nicht moeglich.')
+
+    for ordner, unter, dateien in os.walk(basis, onerror=fehler):
+        unter[:] = sorted(u for u in unter if u.lower() not in ('.venv', '__pycache__'))
+        for name in sorted(dateien):
+            if name.lower().endswith(('.lock', '.pyc')):
+                continue
+            voll = os.path.join(ordner, name)
+            rel = os.path.relpath(voll, basis).replace(os.sep, '/')
+            try:
+                out[rel] = sha(voll)
+            except OSError as exc:
+                out[rel] = 'nicht lesbar: ' + exc.__class__.__name__
+    return out
+
+
+def inventar_summe(dateien):
+    return hashlib.sha256(json.dumps(sorted(dateien.items()), ensure_ascii=False).encode('utf-8', 'surrogatepass')).hexdigest()
+
+
+def bereiche(namen):
+    """Nur Anzahlen je oberstem Ordner; keine Dateinamen in Protokollen."""
+    out = {}
+    for n in namen:
+        b = n.split('/', 1)[0] if '/' in n else '(Hauptordner)'
+        out[b] = out.get(b, 0) + 1
+    return out
 
 
 def archive_compare(before, after):
@@ -542,7 +581,7 @@ def write_cmds(root):
 # ---------------------------------------------------------------- Sicherung, Staging, Umschaltung, Rollback
 V48_DATA = ['ki_scan_v480_einstellungen.json', 'kategorie_lernen_v480.json', 'ergaenzungen_v480.json', 'abkuerzungen_v480.json',
             'migrationen.json', 'kurznamen_v480.json', 'kategorien_benutzer_v480.json', 'ablageregeln_v480.json',
-            'archivbestand_v480.json', 'abgleich_offen_v480.json', 'archivindex_v480.json']
+            'archivbestand_v480.json', 'abgleich_offen_v480.json', 'archivindex_v480.json', 'namensprofile_v480.json']
 V48_DIRS = ['Korrekturen', 'Korrektur-Sicherungen', 'Wiederholungen', 'Stapel', 'Pruefabschluss']
 STATE = 'installation.state.json'
 MARKER = 'processing.pending.json'
@@ -1135,6 +1174,8 @@ def main(argv=None):
         g.add_argument(a, action='store_true')
     g.add_argument('--archivliste', type=Path, metavar='DATEI', help='SHA-256 aller Archiv-PDFs in DATEI schreiben (nur lesen)')
     g.add_argument('--archivvergleich', type=Path, metavar='DATEI', help='aktuellen Stand mit einer Archivliste vergleichen')
+    g.add_argument('--inventar', type=Path, metavar='DATEI', help='SHA-256 aller Dateien der Installation in DATEI (nur lesen)')
+    g.add_argument('--inventarvergleich', type=Path, metavar='DATEI', help='aktuellen Stand mit einem Inventar vergleichen (nur lesen)')
     g.add_argument('--probe-intern', type=Path, metavar='KOPIE', help=argparse.SUPPRESS)
     g.add_argument('--startdateien', action='store_true', help='nur die Startdateien (KI-Scan-V480-*.cmd) dieses Bestands neu schreiben')
     g.add_argument('--vollsicherung', type=Path, metavar='ORDNER', help='vollstaendige gepruefte Sicherung des Bestands in ORDNER')
@@ -1209,6 +1250,25 @@ def main(argv=None):
                            'pdfs': data}, f, ensure_ascii=False, indent=1)
             print(f'{len(data)} PDF(s) erfasst: {a.archivliste}')
             return 0
+        if a.inventar:
+            data = inventar(root)
+            with a.inventar.open('x', encoding='utf-8') as f:
+                json.dump({'build': installed_build(root), 'zeit': dt.datetime.now().astimezone().isoformat(timespec='seconds'),
+                           'dateien': data}, f, ensure_ascii=False, indent=1)
+            print(f'{len(data)} Datei(en) erfasst, Gesamtpruefsumme {inventar_summe(data)}')
+            return 0
+        if a.inventarvergleich:
+            before = json.loads(a.inventarvergleich.read_text(encoding='utf-8'))['dateien']
+            after = inventar(root)
+            res = archive_compare(before, after)
+            print(f"Unveraendert {res['unveraendert']}, geaendert {len(res['geaendert'])}, fehlt {len(res['fehlt'])}, "
+                  f"neu {len(res['neu'])}. Gesamtpruefsumme {inventar_summe(after)}")
+            for art in ('geaendert', 'fehlt', 'neu'):
+                if res[art]:
+                    print(f'  {art} je Bereich: {bereiche(res[art])}')
+            ok = not (res['geaendert'] or res['fehlt'] or res['neu'])
+            print('Bestand unveraendert.' if ok else 'ABWEICHUNG im Bestand.')
+            return 0 if ok else 2
         if a.archivvergleich:
             before = json.loads(a.archivvergleich.read_text(encoding='utf-8'))['pdfs']
             res = archive_compare(before, archive_list(root))

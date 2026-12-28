@@ -39,7 +39,7 @@ REASON_TEXT = {
     'FAHRZEUG_UNBEKANNT': 'Neue Variante eines bekannten Fahrzeugs - einmal bestaetigen',
     'FAHRZEUG_OCR_WIDERSPRUCH': 'Fahrzeug nur in einer OCR-Lesart belegt - bitte am Bild pruefen',
     'FAHRZEUG_MEHRDEUTIG': 'Mehrere Fahrzeuge bzw. Modelle im Dokument - bitte Fahrzeug bestaetigen',
-    'DOKUMENTART_NICHT_BELEGT': 'Dokumentart widerspricht der Ueberschrift - bitte bestaetigen', 'MEHRDEUTIGER_ARCHIVORDNER': 'Mehrdeutiger Archivordner',
+    'DOKUMENTART_NICHT_BELEGT': 'Dokumentart nicht belegt oder widerspruechlich - bitte bestaetigen', 'MEHRDEUTIGER_ARCHIVORDNER': 'Mehrdeutiger Archivordner',
     'NAMENSKONFLIKT_ORDNER': 'Aehnlicher Archivordner vorhanden - Alias klaeren', 'PFAD_ZU_LANG': 'Archivpfad zu lang', 'DATEINAME_FEHLER': 'Dateiname nicht bildbar'}
 DATE_RE = re.compile(r'^(\d{4})-(\d{2})-(\d{2})$')
 
@@ -233,6 +233,9 @@ def finalize_review(root, item, values, config, settings, kind='pruefung_abgesch
                        {'reviewSourceSHA256': base.sha256(item['pdf']), 'fileNameSubject': pv['stem'].split('_', 2)[2],
                         'fileNameProvider': pv['stem'].split('_', 2)[1],
                         'manualCorrection': tx.id, 'sourcePartId': data.get('part_id', ''),
+                        # K23 (F02): Entscheidung 'bewusst unbekannt' auch im Dokument festhalten
+                        **({'documentDateDecision': UNKNOWN_DECISION}
+                           if values.get('datum_bewusst_unbekannt') and pv['index']['precision'] != 'day' else {}),
                         # K17: in der Pruefung wurden alle fachlichen Felder bestaetigt
                         'manualFields': 'absender,betreff,datum,dokumentart,kategorie'})
             if item.get('sidecar') is None and Path(item['pdf']).resolve().is_relative_to((root / '01_Fertig').resolve()):
@@ -336,6 +339,20 @@ def date_state(x, name, data, former=()):
     return 'offen'
 
 
+CONFIRMED_MARK = 'bestaetigt:'     # Registerwert, wenn das Dokument selbst nicht beschrieben werden kann
+
+
+def decision_confirmed(x, name, data, former=()):
+    known = data.get('bewusst_unbekannt') or {}
+    return x.get('documentDateDecision') == UNKNOWN_DECISION or any(
+        str(known.get(k, '')).startswith(CONFIRMED_MARK) for k in (doc_key(x), name, *former) if k)
+
+
+def supplement_unknown_count(root):
+    """K23 (F02): Anzahl Dokumente mit bestaetigt unbekanntem Datum - bleibt als Hinweis sichtbar."""
+    return sum(1 for s in supplement_list(root, include_unknown=True) if s['grund'] == 'BEWUSST_UNBEKANNT')
+
+
 def revoke_unknown(root, pdf):
     """Entscheidung 'bewusst unbekannt' widerrufen (XMP und Register, ruecknehmbar)."""
     _check(root)
@@ -377,14 +394,19 @@ def supplement_list(root, include_unknown=False):
         expected_prefix = {'day': xmp_date, 'month': xmp_date + '-00', 'year': xmp_date + '-00-00', 'unknown': '0000-00-00'}.get(precision, '')
         mismatch = bool(expected_prefix) and name_date != expected_prefix[:10]
         open_date = x.get('documentDateStatus') != 'DATE_VALID'
-        unknown = date_state(x, pdf.name, data, former.get(os.path.normcase(os.path.abspath(pdf)), [])) == UNKNOWN_DECISION
+        frueher = former.get(os.path.normcase(os.path.abspath(pdf)), [])
+        state = date_state(x, pdf.name, data, frueher)
+        # K23 (F02): Nur eine im Dokument (oder ausdruecklich im Register) bestaetigte Entscheidung wird ausgeblendet.
+        # Eine alte, nie im Dokument festgehaltene Entscheidung erscheint in der Standardliste zur Bestaetigung.
+        unknown = state == UNKNOWN_DECISION and decision_confirmed(x, pdf.name, data, frueher)
+        legacy = state == UNKNOWN_DECISION and not unknown
         if unknown and not mismatch and not include_unknown:
             continue
         if open_date or mismatch:
             entry = data['eintraege'].get(doc_key(x), {})  # K5-01: Grundcode und Kandidaten als Beleg
             out.append({'pdf': pdf, 'datum_dateiname': name_date, 'datum_xmp': xmp_date, 'genauigkeit': precision,
-                        'grund': 'ABWEICHUNG_DATEINAME_XMP' if mismatch else ('BEWUSST_UNBEKANNT' if unknown else
-                                                                             (entry.get('grund') or 'DATUM_OFFEN')),
+                        'grund': 'ABWEICHUNG_DATEINAME_XMP' if mismatch else 'BEWUSST_UNBEKANNT' if unknown else
+                        'ALTE_ENTSCHEIDUNG_BESTAETIGEN' if legacy else (entry.get('grund') or 'DATUM_OFFEN'),
                         'kandidaten': entry.get('kandidaten') or []})
     return out
 
@@ -401,9 +423,10 @@ def set_date(root, pdf, datum, settings, unknown_confirmed=False):
                 x0 = scan.read_xmp(pdf)
                 key = doc_key(x0) or pdf.name
                 stamp = dt.datetime.now().astimezone().isoformat(timespec='seconds')
-                _supplement_patch(tx, root, 'bewusst_unbekannt', key, stamp)
+                writable = bool(x0) and not arc.write_check(pdf)
+                _supplement_patch(tx, root, 'bewusst_unbekannt', key, stamp if writable else CONFIRMED_MARK + stamp)
                 # K22-08: Entscheidung zusaetzlich im Dokument; nicht beschreibbare (z.B. signierte) PDFs bleiben unveraendert
-                if x0 and not arc.write_check(pdf):
+                if writable:
                     tx.keep_file(pdf)
                     tmp.parent.mkdir(exist_ok=True)
                     write_xmp_fields(pdf, tmp, {'documentDateDecision': UNKNOWN_DECISION, 'manualCorrection': tx.id,
@@ -628,6 +651,50 @@ def register_action(root, action, *args, override=False):
             fn = {'gleich': reg.confirm_same, 'getrennt': reg.confirm_separate, 'umbenennen': reg.rename_sender,
                   'dokumentart_umbenennen': reg.rename_type, 'dokumentart_zusammenfuehren': reg.merge_type}[action]
             fn(*args, **({'override': True} if override and action == 'gleich' else {}))
+            reg.save(backup=True)
+        tx.json_file(path, write)
+        return tx.id
+
+
+def folder_alias_check(registry, folder, provider):
+    """K23 (F04): Darf der Ordnername als bestaetigte Kurzform des Ausstellers gelten? (True, '') oder (False, Grund).
+    Blockiert wird, wenn der Name zu einem anderen Aussteller gehoert oder nicht aus dem Ausstellernamen stammt."""
+    if registry is None or not provider or not folder:
+        return False, 'Aussteller oder Register nicht lesbar'
+    own = registry.entry_of(provider)
+    want = naming.fold(folder)
+    for name, e in registry.senders.items():
+        if name != own and any(naming.fold(_segment(v)) == want for v in (name, *e['varianten'])):
+            return False, f'Der Ordnername gehoert bereits zum Aussteller "{name}"'
+    parts = [p for p in want.split('-') if p]
+    words = [p for p in naming.fold(_segment(provider)).split('-') if p]
+    acronym = ''.join(w[0] for w in words)
+    if not parts or not (all(p in words for p in parts) or (len(parts) == 1 and len(parts[0]) >= 2 and parts[0] == acronym)):
+        return False, 'Der Ordnername ist keine erkennbare Kurzform des Ausstellers'
+    return True, ''
+
+
+def _segment(text):
+    try:
+        return archive.segment(text)
+    except archive.ArchiveError:
+        return ''
+
+
+def confirm_folder_alias(root, folder, provider):
+    """Kurzform nach Rueckfrage im Register bestaetigen (ruecknehmbar). Keine Datei wird verschoben oder geaendert."""
+    _check(root)
+    path = Path(root) / 'Programm' / base.NAMES_FILE
+    ok, reason = folder_alias_check(names.Registry.load(path), folder, provider)
+    if not ok:
+        raise ActionError(reason)
+    alias = folder.replace('-', ' ')
+    with base.CorrectionJournal(root).transaction('register', f'Ordner-Kurzform: {alias} | {provider}') as tx:
+        def write():
+            reg = names.Registry.load(path)
+            if reg.entry_of(provider) is None:
+                reg.apply([('sender_new', provider)])
+            reg.confirm_same(alias, reg.entry_of(provider) or provider)
             reg.save(backup=True)
         tx.json_file(path, write)
         return tx.id

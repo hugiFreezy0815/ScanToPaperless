@@ -283,7 +283,7 @@ def w01_bis_w04(base, fx):
                             raise NotImplementedError('Ordnerverknuepfung ohne Wirkung')
                 except (OSError, NotImplementedError):
                     arc.reocr_discard(root, pv['id'])
-                    print(f'    W03 {fall}: auf diesem System nicht herstellbar (nicht ausgefuehrt)')
+                    fx.ok('K22-W03', f'NICHT GEPRUEFT - Fall {fall} ist auf diesem System nicht herstellbar')
                     continue
                 try:
                     with Loeschwache() as wache:
@@ -521,14 +521,14 @@ def w06_pfade(base, fx):
             ordner = root / '01_Fertig' / 'Finanzen'
             rest = laenge - len(str(ordner.resolve())) - 1 - len('2026-01-05_Muster-AG_.pdf')
             if rest < 1 or rest > 225:
-                print(f'    Pfadlaenge {laenge}: in diesem Temp-Ordner nicht herstellbar (nicht ausgefuehrt)')
+                fx.ok('K22-W06', f'NICHT GEPRUEFT - Pfadlaenge {laenge} ist in diesem Temp-Ordner nicht herstellbar')
                 continue
             rel = f'Finanzen/2026-01-05_Muster-AG_{"a" * rest}.pdf'
             try:
                 pdf = pdf_mit_xmp(root, rel, ['Langer Pfad'], {'documentdate': '2026-01-05', 'documentDatePrecision': 'day',
                                                              'category': 'Finanzen', 'subject': 'x'})
             except Exception as exc:
-                print(f'    Pfadlaenge {laenge}: Datei auf diesem System nicht anlegbar ({type(exc).__name__}; nicht ausgefuehrt)')
+                fx.ok('K22-W06', f'NICHT GEPRUEFT - Pfadlaenge {laenge}: Datei nicht anlegbar ({type(exc).__name__})')
                 continue
             assert len(str(pdf.parent.resolve() / pdf.name)) == laenge    # nur den kurzen Ordner aufloesen
             vorher = sha(pdf)
@@ -1723,6 +1723,8 @@ def w19_oberflaeche(base, fx):
             r = subprocess.run([sys.executable, '-B', str(HIER / 'Selbsttest_K22_V480.py'), '--oberflaeche', str(ziel), gruppe,
                                 groesse], capture_output=True, text=True, encoding='utf-8', errors='replace', env=env,
                                timeout=600)
+            if r.returncode or 'OBERFLAECHE OK' not in r.stdout:   # K23: vollstaendig ins Protokoll (synthetische Daten)
+                print('--- Oberflaeche', groesse, '---', r.stdout[-3000:], r.stderr[-8000:], sep='\n', file=sys.stderr)
             assert r.returncode == 0 and 'OBERFLAECHE OK' in r.stdout, (groesse, r.stdout[-3000:], r.stderr[-3000:])
             bericht = json.loads(r.stdout.split('OBERFLAECHE OK', 1)[1].strip().splitlines()[0])
     fx.ok('K22-W19', f"Alle {bericht['reiter']} Reiter geoeffnet, Testinstallation im Titel, Fehleruebersicht und Historie "

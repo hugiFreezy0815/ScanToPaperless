@@ -147,6 +147,8 @@ class Reporter(prog.Reporter):
         self.doc_t0 = None
         self.zaehler = {'analysiert': 0, 'abgelegt': 0, 'pruefung': 0, 'fehler': 0}   # K15 (B06)
         self.dauer = []
+        self.gruppe = None
+        self.anfrage_seit = self.letzte_antwort = None   # K23 (F06): laufende KI-Anfrage und letzte Antwort
         super().__init__(*a, **k)
 
     def start_doc(self, pos, name):
@@ -162,6 +164,11 @@ class Reporter(prog.Reporter):
 
     def count(self, key):
         self.zaehler[key] = self.zaehler.get(key, 0) + 1
+        self.write_status()
+
+    def phase_wartet(self):
+        """K23 (F12): diese Datei wartet auf das grosse Modell, bis alle Dateien durch Phase A sind."""
+        self.doc_t0, self.model, self.step, self.stage = None, '', '', 'wartet auf Phase B (27b)'
         self.write_status()
 
     def estimate(self):
@@ -183,6 +190,11 @@ class Reporter(prog.Reporter):
                 'phase': self.stage, 'dokument': self.pos, 'gesamt': self.total, 'fertig': self.done, 'modell': self.model,
                 'schritt': self.step, 'datei': self.doc, 'zaehler': dict(getattr(self, 'zaehler', {})),
                 'rest_s': rest, 'rest_unsicherheit_s': unsicher}
+        if getattr(self, 'gruppe', None) is not None:
+            data['gruppe'] = self.gruppe.stand()
+        for feld in ('anfrage_seit', 'letzte_antwort'):
+            if getattr(self, feld, None):
+                data[feld] = getattr(self, feld)
         try:
             base.atomic_json(self.status_file, data)
         except OSError:
@@ -232,9 +244,10 @@ def prepare_batch(parts, work, settings, root, token, reporter, timer, registry=
               textebene_seiten=changed, textebene_rueckfall=sum(1 for x in notes if x.get('hinweis') == 'textebene_rueckfall'),
               textebene_gruende=[x.get('code', 'TEXTEBENE_ANDERER') for x in notes if x.get('hinweis') == 'textebene_rueckfall'],
               pdf_text=pdf_text)
-        if notes:
+        rueckfaelle = [x for x in notes if x.get('hinweis') == 'textebene_rueckfall']
+        if rueckfaelle:
             reporter.line(f'Teil {n}: Textebene nicht uebernommen fuer Seite(n) '
-                          + ', '.join(f"{x['seite']} ({x.get('code', '')})" for x in notes if x.get('seite'))
+                          + ', '.join(f"{x['seite']} ({x.get('code', '')})" for x in rueckfaelle if x.get('seite'))
                           + '; das PDF behaelt dort die Scanner-Textebene. Analyse nutzt trotzdem den gewaehlten Text.')
         items.append(item)
     total = {k: sum(r.stats()[k] for r in results) for k in ('seiten', 'leer', 'digital', 'neu_erkannt', 'verbessert',
@@ -349,6 +362,24 @@ def destination(root, row, config, settings):
     return folder, stem, fields
 
 
+def apply_payroll_profile(item):
+    """K23 (F18/F20): einheitlicher Betreff 'Lohnabrechnung <Monat> <Jahr>' ohne Empfaengernamen. Der Monat stammt nur
+    aus ausdruecklichen Angaben im Dokument (nie aus dem Ausstellungsdatum). Fehlt er, bleibt der Betreff wie erkannt;
+    nennt das Dokument zwei verschiedene Abrechnungsmonate, geht es zur Pruefung."""
+    row = item['row']
+    result = naming.payroll_profile((row.get('index') or {}).get('dokumentart') or '', item['pages'])
+    if not result:
+        return
+    row['namensprofil'] = result
+    if result['status'] == 'angewendet':
+        row['index']['betreff'] = result['betreff']
+        row['index']['abrechnungsperiode'] = result['periode']
+    elif result['status'] == 'widerspruch':
+        row['status'] = 'REVIEW'
+        row['reason'] = ('Das Dokument nennt verschiedene Abrechnungsmonate (' + ', '.join(result['perioden'])
+                         + ') - bitte Betreff bestaetigen')
+
+
 # ---------------------------------------------------------------- Pruefdatei
 def review_record(dest, row, token, batch_hash, part_hash):
     rec = old.review_record(dest, row, token, batch_hash, part_hash)
@@ -410,6 +441,13 @@ def analyse_date_only(items, rec, config, call, settings, reporter):
 
 
 def analyse_items(items, config, call, registry, settings, progress_for, reporter=None, memory=None, token='bewertung'):
+    for _ in analyse_steps(items, config, call, registry, settings, progress_for, reporter, memory, token):
+        pass
+
+
+def analyse_steps(items, config, call, registry, settings, progress_for, reporter=None, memory=None, token='bewertung'):
+    """Wie analyse_items, haelt aber einmal zwischen Phase A (9b) und Phase B (27b) an (K23 F12: eine Gruppe von Dateien
+    laeuft zuerst vollstaendig durch das 9b, dann durch das 27b)."""
     def safe(fn, item, *args, **kw):
         t = time.monotonic()
         try:
@@ -458,6 +496,8 @@ def analyse_items(items, config, call, registry, settings, progress_for, reporte
                       uebernommen=sorted(item.get('known') or {}))
             done(item)
         open_items = [it for it in items if it.get('todo') and not (it.get('row') or {}).get('status', '').startswith('REVIEW')]
+        if open_items:
+            yield len(open_items)
         if rep and open_items:
             rep.start_stage('Phase B (27b)', len(open_items), '(nur offene Felder)')
         for pos, item in enumerate(open_items, 1):
@@ -657,6 +697,106 @@ PIPE_LOCK_S = 3600  # Verarbeitung wartet hoechstens so lange auf eine laufende 
 def process(src, root, call=None, resume_journal=None):
     """Verarbeitet einen Stapel. resume_journal: Pfad eines unterbrochenen Stapeljournals (F36) - bereits
     veroeffentlichte Teile werden erkannt und nicht doppelt abgelegt."""
+    anspruch = []
+    try:
+        return _bis_ende(_process(src, root, call, resume_journal, anspruch))
+    finally:
+        _freigeben(anspruch)
+
+
+def _bis_ende(lauf):
+    while True:
+        try:
+            next(lauf)
+        except StopIteration as ende:
+            return ende.value
+
+
+def _freigeben(anspruch):
+    for journal in anspruch:          # K23 (F11): Sperre auch bei Fehlern freigeben
+        journal.release()
+
+
+GRUPPE_MAX = 20          # K23 (F12): hoechstens so viele wartende Dateien gemeinsam
+
+
+class Gruppe:
+    """K23 (F12/F14): gemeinsamer Stand mehrerer Dateien - Fortschritt und im Lauf gelernte Schreibweisen."""
+
+    def __init__(self, gesamt):
+        self.gesamt, self.datei, self.fertig, self.registry = gesamt, 0, 0, None
+        self.aktiv, self.wartet_27b = 0, 0
+
+    def stand(self):
+        """K23 (F06): jede Datei zaehlt genau einmal - fertig, in Arbeit, wartet auf 27b oder wartet noch."""
+        return {'gesamt': self.gesamt, 'datei': self.datei, 'fertig': self.fertig, 'aktiv': self.aktiv,
+                'wartet_27b': self.wartet_27b,
+                'wartet': max(0, self.gesamt - self.fertig - self.aktiv - self.wartet_27b)}
+
+    def lernen(self, items):
+        for item in items:
+            if item.get('ops') and not item.get('todo') and not item.get('gruppe_gelernt'):
+                item['gruppe_gelernt'] = True
+                try:
+                    self.registry.apply(item['ops'])       # nur im Arbeitsspeicher; gespeichert wird je Ablage
+                except (names.NamesError, KeyError, ValueError):
+                    pass
+
+
+def process_group(quellen, root, call=None, stop=None):
+    """K23 (F12/F14): mehrere wartende Dateien, jede weiterhin mit eigenem Stapeljournal, eigenen Dokumentgrenzen und
+    eigenem Status. Erst alle Dateien mit dem 9b (ein Ladevorgang), dann die offenen Punkte mit dem 27b. Dateien ohne
+    offenen Punkt werden sofort abgelegt. Bei einem Fehler bleiben die uebrigen Journale offen und fortsetzbar.
+    stop(): vor jeder weiteren Datei geprueft; noch nicht abgelegte Dateien bleiben im Eingang.
+    Rueckgabe: True, wenn keine Datei unvollstaendig blieb."""
+    root = Path(root)
+    eigen = call is None
+    call = call or shared_model(load_settings(root))
+    gruppe = Gruppe(len(quellen))
+    wartend, ok, angehalten = [], True, False
+    try:
+        for nr, src in enumerate(quellen, 1):
+            if stop and stop():
+                angehalten = True
+                break
+            gruppe.datei, gruppe.aktiv = nr, 1
+            anspruch = []
+            lauf = _process(Path(src), root, call, None, anspruch, gruppe)
+            try:
+                next(lauf)
+            except StopIteration as ende:
+                _freigeben(anspruch)
+                ok = bool(ende.value) and ok
+                gruppe.fertig, gruppe.aktiv = gruppe.fertig + 1, 0
+            except BaseException:
+                _freigeben(anspruch)
+                raise
+            else:
+                wartend.append((nr, lauf, anspruch))
+                gruppe.wartet_27b, gruppe.aktiv = len(wartend), 0
+        while wartend:
+            if stop and stop():
+                angehalten = True
+                break
+            nr, lauf, anspruch = wartend[0]
+            gruppe.datei, gruppe.aktiv, gruppe.wartet_27b = nr, 1, len(wartend) - 1
+            ok = bool(_bis_ende(lauf)) and ok
+            gruppe.fertig, gruppe.aktiv = gruppe.fertig + 1, 0
+            _freigeben(anspruch)
+            wartend.pop(0)
+    finally:
+        for _nr, lauf, anspruch in wartend:
+            lauf.close()
+            if angehalten:     # bewusst beendet: nichts abgelegt, Eingang bleibt; beim naechsten Start neu
+                for journal in anspruch:
+                    journal.finish('zurueckgestellt')
+            _freigeben(anspruch)
+        if eigen:
+            call.finish()
+    return ok
+
+
+def _process(src, root, call, resume_journal, anspruch, gruppe=None):
     root = Path(root)
     base.assert_writable(root)
     settings = load_settings(root)
@@ -664,6 +804,9 @@ def process(src, root, call=None, resume_journal=None):
     base.ensure_dirs(root, config)
     persistent = names.Registry.load(root / 'Programm' / NAMES_FILE)
     registry = persistent.copy()
+    if gruppe is not None:
+        gruppe.registry = gruppe.registry or registry
+        registry = gruppe.registry
     # K15 (A06/Nachtrag 1-2): Lernzustand - Regeln, Beobachtungen je Dokument-ID, Schattenbetrieb
     memory = learning.Context(root, settings, config) if settings.get('kategorie_wiederverwenden') else None
     saved_once = False
@@ -671,6 +814,15 @@ def process(src, root, call=None, resume_journal=None):
     started = time.monotonic()
     if resume_journal:
         journal = base.BatchJournal.load(resume_journal)
+        journal.claim()                                   # K23 (F11): nie einen Stapel, an dem gerade gearbeitet wird
+        anspruch.append(journal)
+        besitzer = journal.data['besitzer']
+        journal = base.BatchJournal.load(resume_journal)  # nach dem Sperren erneut lesen: Stand kann sich geaendert haben
+        journal.data['besitzer'] = besitzer
+        anspruch[-1] = journal
+        if journal.data.get('status') != 'laufend':
+            raise base.Locked('Dieser Stapel ist bereits abgeschlossen oder als geklaert markiert.')
+        journal.save()
         token = journal.data['token']
         original = Path(journal.data['original'])
         if not base.gehoert_zu(root, original):
@@ -692,6 +844,8 @@ def process(src, root, call=None, resume_journal=None):
             if digest(original) != before or digest(src) != before:
                 raise RuntimeError('Original verification failed; input retained')
             journal = base.BatchJournal(root, token, original)
+            journal.claim()                               # K23 (F11): Sperre vor dem ersten Speichern
+            anspruch.append(journal)
             journal.data['eingang'] = str(src)
             journal.save()
             skip = set()
@@ -701,10 +855,15 @@ def process(src, root, call=None, resume_journal=None):
     own_model = call is None
     call = call or shared_model(settings)
     reporter = Reporter(LOG, root / 'Programm' / STATUS_FILE)
-    if isinstance(call, prog.MeteredModel):
-        call.reporter = reporter
-        call.on_call = lambda rec: event(token, 'KI-Aufruf', **rec)
-        call.take_stats()
+    reporter.gruppe = gruppe
+
+    def messen():
+        if isinstance(call, prog.MeteredModel):
+            call.reporter = reporter
+            call.on_call = lambda rec: event(token, 'KI-Aufruf', **rec)
+            call.take_stats()
+    messen()
+    messwerte = []
     archived = reviewed = duplicates = 0
     try:
         with tempfile.TemporaryDirectory(prefix=token + '-', dir=root / '05_Temp') as tmp:
@@ -744,7 +903,21 @@ def process(src, root, call=None, resume_journal=None):
                         'sekunden', 'quelle', 'ergebnis', 'schatten')})
                     reporter.event(**kw)
                 return progress
-            analyse_items(items, config, call, registry, settings, progress_for, reporter, memory, token)
+            gewartet = False
+            for offen in analyse_steps(items, config, call, registry, settings, progress_for, reporter, memory, token):
+                if gruppe is not None:          # K23 (F12): erst die uebrigen Dateien der Gruppe durch das 9b
+                    gruppe.lernen(items)
+                    if isinstance(call, prog.MeteredModel):
+                        messwerte.extend(call.take_stats())
+                    reporter.phase_wartet()
+                    yield offen
+                    messen()
+                    gewartet = True
+            if gruppe is not None:
+                gruppe.lernen(items)
+            if gewartet:                        # inzwischen abgelegte Dateien der Gruppe als Duplikate erkennen
+                with base.write_lock(root, PIPE_LOCK_S):
+                    index = published_index(root)
             auto_categories(root, items, settings, token, reporter)
             config = runtime_config(root, settings) if any(it.get('kategorie_neu') for it in items) else config
             questions = [item['row'] for item in items if item['row'].get('status') == 'REVIEW_SENDER']
@@ -755,10 +928,13 @@ def process(src, root, call=None, resume_journal=None):
                         persistent.add_question(row['index']['absender'], row['sender_question'])
                     persistent.save(backup=True)
                     saved_once = True
+            profiles = naming.load_profiles(root)
             for item in items:
                 with base.write_lock(root, PIPE_LOCK_S):  # R13.1: Ablage, Journal, Register je Teil unter der Schreibsperre
                     n, row, best = item['n'], item['row'], item['best']
                     try:
+                        if profiles['lohnabrechnung'] and row['status'] in core.VALID:
+                            apply_payroll_profile(item)         # K23 (F18/F20)
                         if row['status'] not in core.VALID:
                             raise core.Review('Identity or OCR requires review')
                         with timer.step('dateiname'):
@@ -832,7 +1008,10 @@ def process(src, root, call=None, resume_journal=None):
                     info = row.get('dateiname_info') or {}
                     if hasattr(reporter, 'count'):
                         reporter.count('pruefung' if pending else 'abgelegt')
+                    # K23 (F15): metadata_verified = Metadaten im PDF zurueckgelesen (technische Schreibpruefung);
+                    # fachlich_freigegeben = ohne Rueckfrage abgelegt. Beides ist unabhaengig.
                     event(token, 'Part finished' if not pending else 'Part indexed review', part=n, metadata_verified=True,
+                          fachlich_freigegeben=not pending,
                           datum_grund=row['index'].get('date_grund', ''), ablauf=row.get('ablauf', ''),
                           **trace_codes(row),
                           date_status=row['index']['date_status'], date_source=row['index'].get('date_source', ''),
@@ -846,7 +1025,7 @@ def process(src, root, call=None, resume_journal=None):
                           dateiname_laenge=len(dest.name), woerter_entfernt=info.get('woerter_entfernt', 0),
                           ueber_obergrenze=bool(info.get('ueber_obergrenze')), absender_art=info.get('absender_art', ''))
             if isinstance(call, model.Model):
-                for m, values in model.summary(call.take_stats()).items():
+                for m, values in model.summary(messwerte + call.take_stats()).items():
                     event(token, 'KI-Messung', modell=m, **values)
                     reporter.summary(f"KI {m}: {values['aufrufe']} Aufrufe ({values['wiederverwendet']} wiederverwendet), "
                                      f"{values['prompt_token_neu']} Prompt-Token neu in {prog.fmt(values['prompt_s'])}, "
@@ -859,6 +1038,7 @@ def process(src, root, call=None, resume_journal=None):
             call.finish()
     if digest(original) != before or (src is not None and Path(src).exists() and digest(src) != before):
         raise RuntimeError('Input or original changed; retained')
+    _fault('vor_abschluss')                           # K23 (F11): alles abgelegt, Journal und Eingang noch offen
     with base.write_lock(root, PIPE_LOCK_S):
         if src is not None and Path(src).exists():
             Path(src).unlink()

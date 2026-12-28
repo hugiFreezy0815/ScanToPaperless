@@ -49,6 +49,7 @@ PENDING = PROGRAM / 'processing.pending.json'
 LOCK = PROGRAM / 'watcher.lock'
 POLL = 2
 QUIET = 30
+SAMMELN = 120          # K23 (F12): so lange hoechstens auf weitere ankommende Dateien warten (ab erster Sichtung)
 
 
 def signature(path):
@@ -169,6 +170,7 @@ def watch(call):
                 p.suffix.lower() == '.pdf' for p in (ROOT / '00_Eingang').iterdir() if p.is_file()))
         files = sorted(p for p in (ROOT / '00_Eingang').iterdir() if p.is_file() and not p.is_symlink() and p.suffix.lower() == '.pdf')
         seen = {p: v for p, v in seen.items() if p in files}
+        bereit, noch_nicht = [], 0
         for path in files:
             if STOP.exists():
                 return
@@ -180,27 +182,43 @@ def watch(call):
             old = seen.get(path)
             if old is None or old[0] != sig:
                 seen[path] = (sig, now)
+                noch_nicht += 1
                 continue
             if now - old[1] < QUIET or not sig[0] or not closed_for_writing(path):
+                noch_nicht += 1
                 continue
+            bereit.append((path, sig))
+        # K23 (F12): solange weitere Dateien gerade ankommen, kurz warten und dann gemeinsam verarbeiten (hoechstens
+        # SAMMELN Sekunden ab der ersten fertigen Datei)
+        if bereit and noch_nicht and time.monotonic() - min(seen[p][1] for p, _ in bereit) < SAMMELN:
+            bereit = []
+        if bereit:
             if not ollama_ready():
                 scan.event('steuerung', 'Ollama nicht erreichbar', eingabe='behalten')
                 return
-            if signature(path) != sig or not closed_for_writing(path):
-                seen.pop(path, None)
-                continue
+            fertig = []
+            for path, sig in bereit[:scan.GRUPPE_MAX]:
+                if signature(path) != sig or not closed_for_writing(path):
+                    seen.pop(path, None)
+                    continue
+                fertig.append(path)
             if STOP.exists():
                 return
-            with PENDING.open('x', encoding='utf-8') as f:
-                json.dump({'source': str(path), 'started': datetime.datetime.now().astimezone().isoformat(), 'version': scan.VERSION}, f)
-                f.flush()
-                os.fsync(f.fileno())
-            scan.event('steuerung', 'Stapel gestartet')
-            if not scan.process(path, ROOT, call):
-                scan.event('steuerung', 'Stapel unvollstaendig', marker='behalten')
-                return
-            PENDING.unlink()
-            seen.pop(path, None)
+            if fertig:
+                with PENDING.open('x', encoding='utf-8') as f:
+                    json.dump({'source': str(fertig[0]), 'anzahl': len(fertig), 'started': datetime.datetime.now().astimezone().isoformat(),
+                               'version': scan.VERSION}, f)
+                    f.flush()
+                    os.fsync(f.fileno())
+                scan.event('steuerung', 'Stapel gestartet', dateien=len(fertig))
+                ok = scan.process(fertig[0], ROOT, call) if len(fertig) == 1 else \
+                    scan.process_group(fertig, ROOT, call, stop=STOP.exists)
+                if not ok:
+                    scan.event('steuerung', 'Stapel unvollstaendig', marker='behalten')
+                    return
+                PENDING.unlink()
+                for path in fertig:
+                    seen.pop(path, None)
         if not STOP.exists():
             time.sleep(POLL)
 
@@ -263,7 +281,8 @@ def status():
         release(lock)
     data = base.read_json(PROGRAM / scan.STATUS_FILE, {}) or {}
     return {'laeuft': running, 'installationssperre': base.install_locked(ROOT), 'marker': PENDING.exists(),
-            'offene_stapel': [p.name for p in base.open_batches(ROOT)], 'status': data}
+            'offene_stapel': [p.name for p in base.open_batches(ROOT)],
+            'stapel_lage': {k: [p.name for p in v] for k, v in base.stapel_lage(ROOT).items()}, 'status': data}
 
 
 def reset_open_batch():
@@ -273,10 +292,26 @@ def reset_open_batch():
         print('KI-Scan laeuft. Zuerst beenden.')
         return 1
     try:
+        aktiv = 0
         for p in base.open_batches(ROOT):
             j = base.BatchJournal.load(p)
-            j.finish('manuell_geklaert')
-            print('Stapel', j.data['token'], 'als manuell geklaert markiert;', len(j.data['teile']), 'Teil(e) waren veroeffentlicht.')
+            try:
+                j.claim()                                 # K23 (F11): vor jeder Aktion erneut pruefen
+            except base.Locked:
+                aktiv += 1
+                print('Stapel', j.data['token'], 'wird gerade verarbeitet und bleibt unveraendert.')
+                continue
+            try:
+                j = base.BatchJournal.load(p)
+                if j.data.get('status') != 'laufend':
+                    continue
+                j.finish('manuell_geklaert')
+                print('Stapel', j.data['token'], 'als manuell geklaert markiert;', len(j.data['teile']),
+                      'Teil(e) waren veroeffentlicht.')
+            finally:
+                j.release()
+        if aktiv:
+            return 1
         PENDING.unlink(missing_ok=True)
         scan.event('steuerung', 'Stapel zurueckgesetzt')
         return 0
@@ -346,7 +381,7 @@ def main():
             print('Installation oder Migration laeuft. Start nicht moeglich.')
             return 1
         open_journals = base.open_batches(ROOT)
-        if (PENDING.exists() or open_journals) and not (resume and len(open_journals) == 1):
+        if (PENDING.exists() or open_journals) and not (resume and open_journals):
             scan.event('steuerung', 'Unterbrochener Stapel', journale=len(open_journals), marker=PENDING.exists())
             print('Ein Stapel wurde unterbrochen. Bitte in der Oberflaeche pruefen oder --fortsetzen / --zuruecksetzen verwenden.')
             return 1
@@ -412,16 +447,22 @@ def main():
                     return 1
                 scan.evaluate(ROOT, eval_folder, call, STOP, strategy=strategy, label='vergleichstest')
             elif resume:
-                journal = open_journals[0]
-                data = base.read_json(journal, {})
-                src = Path(data.get('eingabe', '')) if data.get('eingabe') else None
-                pending = base.read_json(PENDING, {}) if PENDING.exists() else {}
-                if pending.get('source') and Path(pending['source']).exists():
-                    src = Path(pending['source'])
-                if scan.process(src, ROOT, call, resume_journal=journal):
+                alle = True
+                for journal in open_journals:             # K23 (F11): jeden unterbrochenen Stapel, aeltester zuerst
+                    if STOP.exists():
+                        alle = False
+                        break
+                    if base.batch_state(ROOT, journal) == 'beendet':
+                        continue
+                    data = base.read_json(journal, {})
+                    src = Path(data['eingang']) if data.get('eingang') else None
+                    if scan.process(src, ROOT, call, resume_journal=journal):
+                        scan.event('steuerung', 'Stapel fortgesetzt und abgeschlossen')
+                    else:
+                        alle = False
+                if alle and not base.open_batches(ROOT):
                     PENDING.unlink(missing_ok=True)
-                    scan.event('steuerung', 'Stapel fortgesetzt und abgeschlossen')
-                watch(call)
+                    watch(call)
             else:
                 watch(call)
         return 0 if not PENDING.exists() else 1

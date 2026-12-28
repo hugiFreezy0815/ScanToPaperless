@@ -1,26 +1,68 @@
-"""K22: Windows-Pruefskript. Vor der Installation aus dem entpackten Paket starten; veraendert keine Installation.
+"""K23: Windows-Pruefskript. Vor der Installation aus dem entpackten Paket starten; veraendert keine Installation.
 
 Alle Pruefungen arbeiten nur mit eigenen, synthetischen Daten in neuen Ordnern. Die KI ist in allen Pruefungen
-simuliert. Ergebnis: Ordner mit Pruefbericht_K22.txt und den Einzelprotokollen (nur synthetische Inhalte; der
+simuliert. Ergebnis: Ordner mit Pruefbericht_K23.txt und den Einzelprotokollen (nur synthetische Inhalte; der
 Benutzerordner wird in den Protokollen durch %USERPROFILE% ersetzt). Diesen Ordner zurueckmelden.
 
-Aufruf:  python -B Pruefskript_K22.py [--ausgabe ORDNER] [--ohne-dauerlauf]
-Rueckgabe 0 = alle ausgefuehrten Pruefungen bestanden.
+Aufruf:  python -B Pruefskript_K23.py [--ausgabe ORDNER] [--ohne-dauerlauf]
+
+Jede ausgelassene oder nicht nachgewiesene Pflichtpruefung macht das Ergebnis UNVOLLSTAENDIG und nicht freigabefaehig.
+Drei Pflichtpruefungen kann dieses Skript selbst nicht ausfuehren (AUSSERHALB); sie stehen deshalb immer als offen im
+Bericht, und dieses Skript allein ist nie ein Freigabenachweis.
+
+Rueckgabe 0 = vollstaendig bestanden, 1 = fehlgeschlagen, 2 = Ausgabeordner nicht leer,
+          4 = unvollstaendig, nicht freigabefaehig (nichts fehlgeschlagen, aber Pflichtpruefungen offen).
 """
 import argparse
 import datetime as dt
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+import warnings
 from pathlib import Path
 
 HIER = Path(__file__).resolve().parent
 PROBE = 'Pr\u00fcfung \u00b7 Z\u00fcrich \u2013 61\u2019900 \u20ac'
 NUR_WINDOWS = os.name == 'nt'
+FEHLGESCHLAGEN, UNVOLLSTAENDIG = 1, 4
+# Diese Kennungen muessen im Regressionsprotokoll als ausgefuehrt erscheinen (K22-P0, K23-P0 und Lieferumfang Abschnitt 5).
+# Fehlt eine, gilt die Pruefung als nicht durchgefuehrt - auch wenn kein Fehler gemeldet wurde.
+PFLICHT = ('K18-T', 'K22-W01', 'K22-W02', 'K22-W03', 'K22-W04', 'K22-W05', 'K22-W06', 'K22-W07', 'K22-W08', 'K22-W09', 'K22-W11',
+           'K22-W12', 'K22-W14', 'K22-W17', 'K22-W20', 'K22-W21', 'K22-W22', 'K22-W23', 'K22-W24/W25', 'K18-GUI',
+           'K23-F03-TEXTEBENE', 'K23-F03-OCR', 'K23-F11-ZUSTAND', 'K23-F11-ABBRUCH', 'K23-F11-GUI')
+AUSSERHALB = (('K23-F05', 'Windows-Skript unter Windows PowerShell 5.1: zwei Laeufe, erzwungene Sperre, Abbruch, Exitcodes',
+               'Windows-Abnahmetest der Entwicklung'),
+              ('K22-W10', 'Upgradewege aus aelteren Staenden auf K23, je zweimal', 'Windows-Abnahmetest der Entwicklung'),
+              ('K22-W27', 'Neustart des Rechners waehrend der Verarbeitung', 'nur von Hand auf einem Testrechner'))
+
+
+def nicht_ausgefuehrt(protokoll):
+    """Zeilen eines Einzelprotokolls, die eine ausgelassene Pruefung nennen."""
+    return [z.strip() for z in protokoll.splitlines()
+            if ('NICHT GEPRUEFT' in z or 'nicht ausgefuehrt' in z) and not z.startswith('V4.8.0 Regressionstests')]
+
+
+def fehlende_pflicht(protokoll):
+    """Pflichtkennungen ohne ausgefuehrte Pruefung im Regressionsprotokoll."""
+    da = {m.group(1) for z in protokoll.splitlines() if 'NICHT GEPRUEFT' not in z
+          for m in [re.match(r'\s*\[([^\]]+)\] ', z)] if m}
+    return [k for k in PFLICHT if k not in da]
+
+
+def gesamt(fehlgeschlagen, offen):
+    """(Schlusszeile, Rueckgabecode) aus den fehlgeschlagenen Schritten und den offenen Pflichtpruefungen."""
+    if fehlgeschlagen:
+        return (f"GESAMT: FEHLGESCHLAGEN ({', '.join(fehlgeschlagen)}) - nicht freigabefaehig, nicht installieren, Ordner "
+                'zurueckmelden', FEHLGESCHLAGEN)
+    if offen:
+        return (f'GESAMT: UNVOLLSTAENDIG - nicht freigabefaehig ({len(offen)} Pflichtpruefung(en) offen, siehe Liste)',
+                UNVOLLSTAENDIG)
+    return 'GESAMT: vollstaendig bestanden', 0
 
 
 def bereinigt(text):
@@ -37,7 +79,10 @@ def umgebung(zeilen):
     for mod in ('pymupdf', 'PIL', 'zxingcpp', 'jsonschema', 'tkinter', 'sqlite3', 'qrcode'):
         try:
             m = __import__(mod)
-            zeilen.append(f"  {mod}: {getattr(m, 'VersionBind', '') or getattr(m, '__version__', 'vorhanden')}")
+            with warnings.catch_warnings():                       # z.B. jsonschema.__version__: reine Hinweismeldung
+                warnings.simplefilter('ignore', DeprecationWarning)
+                version = getattr(m, 'VersionBind', '') or getattr(m, '__version__', 'vorhanden')
+            zeilen.append(f"  {mod}: {version}")
         except Exception as exc:
             zeilen.append(f'  {mod}: FEHLT ({type(exc).__name__})')
     zeilen.append('Tesseract: ' + ('gefunden' if shutil.which('tesseract') else 'nicht im Suchpfad (KI-Scan sucht auch die '
@@ -108,7 +153,7 @@ def main():
         except (AttributeError, ValueError):
             pass
     stempel = dt.datetime.now().strftime('%Y%m%d-%H%M%S')
-    ordner = (a.ausgabe or Path.home() / f'KI-Scan-K22-Pruefung-{stempel}').resolve()
+    ordner = (a.ausgabe or Path.home() / f'KI-Scan-K23-Pruefung-{stempel}').resolve()
     if ordner.exists() and any(ordner.iterdir()):
         print('Ausgabeordner ist nicht leer:', ordner)
         return 2
@@ -127,7 +172,11 @@ def main():
                 ('3_K18-T', ['Test_K18_T_Ordnervorschau.py'], 900)]
     if not a.ohne_dauerlauf:
         schritte.append(('4_Dauerlauf_W26', ['Dauerlauf_W26.py', '--bericht', str(ordner / 'Dauerlauf_W26.json')], 3600))
-    ergebnisse = []
+    schritte += [('5_Messvergleich', ['Test_K23_Messvergleich.py'], 1800),
+                 ('6_Pruefergebnis', ['Test_K23_Pruefergebnis.py'], 900)]
+    fehlgeschlagen, offen = [], []
+    if a.ohne_dauerlauf:
+        offen.append('K22-W26: Dauerlauf ausgelassen (--ohne-dauerlauf)')
     with tempfile.TemporaryDirectory(prefix='KI-Scan-Pruefung-', ignore_cleanup_errors=True) as leer:
         env = dict(os.environ, KI_SCAN_ROOT=leer, PYTHONIOENCODING='utf-8:backslashreplace', PYTHONUTF8='1')
         for k in ('KI_SCAN_FEHLERTEST', 'KI_SCAN_ARCHIV_FEHLERTEST', 'PYTHONOPTIMIZE', 'KI_SCAN_INSTALLTEST'):
@@ -135,27 +184,38 @@ def main():
         for name, args, frist in schritte:
             print(f'Pruefung {name} laeuft (kann einige Minuten dauern; dabei kann kurz ein Fenster erscheinen) ...', flush=True)
             code, dauer, log, out = lauf(name, args, ordner, env, frist)
-            status = 'bestanden' if code == 0 else 'fehlgeschlagen'
-            nicht = [z.strip() for z in out.splitlines() if 'NICHT GEPRUEFT' in z]
-            ergebnisse.append(status)
+            nicht = nicht_ausgefuehrt(out)
+            if name == '1_Regression':
+                nicht += [f'{k}: keine ausgefuehrte Pruefung im Protokoll' for k in fehlende_pflicht(out)]
+            if code not in (0, UNVOLLSTAENDIG):
+                status = 'fehlgeschlagen'
+                fehlgeschlagen.append(name)
+            else:
+                if code == UNVOLLSTAENDIG and not nicht:
+                    nicht = [f'{name}: als unvollstaendig gemeldet']
+                status = 'unvollstaendig' if nicht else 'bestanden'
+            offen += nicht
             zeilen.append(f'{name}: {status} (Exitcode {code}, {dauer} s, Protokoll {log})')
-            zeilen += ['    ' + bereinigt(z)[:300] for z in nicht]
             print(f'  {status} ({dauer} s)', flush=True)
         status, einzel = zeichen_pruefen(ordner, env) if NUR_WINDOWS else ('nicht ausgefuehrt (kein Windows)', [])
-        ergebnisse.append(status)
-        zeilen.append(f'5_Zeichen_PowerShell_CMD: {status}')
+        if status == 'fehlgeschlagen':
+            fehlgeschlagen.append('7_Zeichen')
+        elif status != 'bestanden':
+            offen.append(f'Zeichentest PowerShell/CMD: {status}')
+        zeilen.append(f'7_Zeichen_PowerShell_CMD: {status}')
         zeilen += ['    ' + e for e in einzel]
-    zeilen += ['', 'Nicht durch dieses Skript geprueft: echter Scanner/NAPS2 (W16), echte KI-Laeufe mit 9b/27b,',
-               'Systemneustart waehrend der Verarbeitung (W27), Bedienung von Hand (Fenster schliessen, Escape).']
-    fehlschlag = any(e == 'fehlgeschlagen' for e in ergebnisse)
-    zeilen += ['', 'GESAMT: ' + ('MINDESTENS EINE PRUEFUNG FEHLGESCHLAGEN - nicht installieren, Ordner zurueckmelden'
-                                 if fehlschlag else 'alle ausgefuehrten Pruefungen bestanden')]
-    bericht = ordner / 'Pruefbericht_K22.txt'
+    offen += [f'{k}: {was} - durch dieses Skript nicht geprueft ({wo})' for k, was, wo in AUSSERHALB]
+    schluss, code_gesamt = gesamt(fehlgeschlagen, offen)
+    zeilen += ['', 'OFFENE PFLICHTPRUEFUNGEN (nicht ausgefuehrt):']
+    zeilen += ['    ' + bereinigt(z)[:300] for z in dict.fromkeys(offen)]
+    zeilen += ['', 'Ausserdem nicht Teil der Pruefung: echter Scanner/NAPS2 (W16), echte KI-Laeufe mit 9b/27b (KI ueberall',
+               'simuliert), Bedienung von Hand (Fenster schliessen, Escape).', '', schluss]
+    bericht = ordner / 'Pruefbericht_K23.txt'
     bericht.write_text(bereinigt('\n'.join(zeilen)) + '\n', encoding='utf-8-sig')
     print('\n' + zeilen[-1])
     print('Bericht:', bericht)
-    print('Exitcode:', 1 if fehlschlag else 0)
-    return 1 if fehlschlag else 0
+    print('Exitcode:', code_gesamt)
+    return code_gesamt
 
 
 if __name__ == '__main__':

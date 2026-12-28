@@ -98,7 +98,7 @@ DATE_CODES = {'DATUM_KEINE_KANDIDATEN', 'DATUM_ROLLE_UNSICHER', 'DATUM_NUR_ZWEIT
               'DATUM_IN_ZUKUNFT', 'DATUM_ANTWORT_UNGUELTIG', 'DATUM_TECHNISCHER_FEHLER', 'DATUM_KEINE_NEUE_INFORMATION'}
 DOC_VERDICTS = {'belegt', 'nur_text', 'unbelegt', 'unbekannt', 'abweichend', 'register_bestaetigt', 'register_vereinheitlicht',
                 'abschnitt_register'}
-COUNTER_EVIDENCE = {'generisch', 'art_nicht_im_text', 'abschnitt', 'plausibilitaet'}
+COUNTER_EVIDENCE = {'generisch', 'art_nicht_im_text', 'abschnitt', 'plausibilitaet', 'unbelegt'}
 DATE_REJECT = {'KEINE_AUSWAHL', 'IN_ZUKUNFT', 'GEGENPRUEFUNG_UNCERTAIN', 'GEGENPRUEFUNG_CONTRADICTION', 'ROLLE_NICHT_BESTAETIGT',
                'ANTWORT_UNGUELTIG', 'TECHNISCHER_FEHLER'}
 VEHICLE_CODES = {'OK', 'NEU', 'FAHRZEUG_NICHT_ERKANNT', 'FAHRZEUG_NICHT_IM_TEXT', 'FAHRZEUG_UNBEKANNT', 'FAHRZEUG_OCR_WIDERSPRUCH', 'FAHRZEUG_MEHRDEUTIG',

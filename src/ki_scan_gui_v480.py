@@ -5,6 +5,7 @@ Dateinamen | Aussteller und Ordner | Korrekturen (Rueckgaengig) | Einstellungen.
 Die CMD-Startdateien funktionieren weiterhin; das Fenster startet und stoppt denselben Watcher.
 Alle Aenderungen laufen ueber ki_scan_actions_v480 (Journal, Rueckgaengig, keine KI).
 """
+import datetime as dt
 import json
 import os
 import subprocess
@@ -22,6 +23,7 @@ import ki_scan_gui_k15_v480 as k15
 import ki_scan_gui_k16_v480 as k16
 import ki_scan_bestand_v480 as bestand
 import ki_scan_names_v472 as names
+import ki_scan_naming_v480 as naming
 import ki_scan_ocr_v480 as ocr
 import ki_scan_rules_v480 as rules
 
@@ -116,10 +118,101 @@ def split(paned, shares, minimum):
     paned.bind('<Configure>', lambda e: paned.after_idle(place), add='+')
 
 
+STATUS_ALT_S = 180      # aelterer Stand bei laufendem Programm ohne offenen Stapel = letzter Lauf
+
+
+def _alter(zeit, jetzt):
+    try:
+        return max(0, int((jetzt - dt.datetime.fromisoformat(zeit)).total_seconds()))
+    except (TypeError, ValueError):
+        return None
+
+
+def _dauer(sekunden):
+    return f'{sekunden // 60}:{sekunden % 60:02d} min' if sekunden >= 60 else f'{sekunden} s'
+
+
+def status_frisch(data, jetzt=None):
+    alter = _alter(data.get('zeit'), jetzt or dt.datetime.now().astimezone())
+    return bool(data.get('anfrage_seit')) or (alter is not None and alter <= STATUS_ALT_S)
+
+
+def status_zeilen(data, aktiv, eingang, jetzt=None):
+    """K23 (F01/F06/F07): Anzeige des Verarbeitungsstands. Steht nichts an, werden alte Werte ausdruecklich als letzter
+    Lauf bezeichnet (ohne Restzeit, Modell und Schritt). Bei mehreren Dateien Gesamtfortschritt und aktuelle Datei
+    getrennt; bei einer laufenden KI-Anfrage Modell, Schritt, Wartezeit und letzte Antwort."""
+    jetzt = jetzt or dt.datetime.now().astimezone()
+    lines = []
+    if not data:
+        return lines + ([f'Im Eingang warten: {eingang} Datei(en)'] if eingang else [])
+    z = data.get('zaehler') or {}
+    counts = (f"Analysiert: {z.get('analysiert', 0)} | abgelegt: {z.get('abgelegt', 0)} | Pflichtpruefung: "
+              f"{z.get('pruefung', 0)} | Fehler: {z.get('fehler', 0)}")
+    if not aktiv:
+        lines += [f"LETZTER LAUF (Stand {data.get('zeit', '')[:19].replace('T', ' ')}) - zurzeit wird nichts verarbeitet",
+                  '  ' + counts]
+        if eingang:
+            lines.append(f'Im Eingang warten: {eingang} Datei(en)')
+        return lines
+    g = data.get('gruppe') or {}
+    if g.get('gesamt', 0) > 1:
+        lines.append(f"Gesamt: {g['gesamt']} Dateien | fertig {g.get('fertig', 0)} | in Arbeit {g.get('aktiv', 0)} | "
+                     f"warten auf 9b {g.get('wartet', 0)} | warten auf 27b {g.get('wartet_27b', 0)}")
+    elif eingang > 1:
+        lines.append(f'Im Eingang: {eingang} Datei(en), davon 1 in Arbeit')
+    lines += [f"Aktuelle Datei: {data.get('phase', '')} | Teil {data.get('dokument', 0)} von {data.get('gesamt', 0)} | "
+              f"fertig: {data.get('fertig', 0)}", '  ' + counts]
+    seit, antwort = _alter(data.get('anfrage_seit'), jetzt), _alter(data.get('letzte_antwort'), jetzt)
+    if seit is not None:
+        lines.append(f"KI-Anfrage laeuft: Modell {data.get('modell', '')}, Schritt {data.get('schritt', '') or 'Analyse'}, "
+                     f"wartet seit {_dauer(seit)}")
+    else:
+        lines.append(f"Modell: {data.get('modell', '') or '-'} | Schritt: {data.get('schritt', '') or '-'}")
+    if antwort is not None:
+        lines.append(f'Letzte KI-Antwort vor {_dauer(antwort)}')
+    rest = data.get('rest_s')
+    lines.append(('Restzeit dieser Phase: ca. ' + (f'{rest // 60} min (+/- {max(1, data.get("rest_unsicherheit_s") or 0) // 60 or 1} min, '
+                  'Schaetzung)' if rest >= 60 else f'{rest} s (Schaetzung)')) if isinstance(rest, int)
+                 else 'Restzeit: noch keine Schaetzung (zu wenige fertige Dokumente)')
+    lines.append(f"Laufzeit Stapel: {int(data.get('laufzeit_s', 0)) // 60} min"
+                 + (f" | aktuelles Dokument: {_dauer(int(data['dokument_s']))}" if data.get('dokument_s') is not None else ''))
+    return lines
+
+
+def undo_summary(previews, limit=15):
+    """K23 (F10): Text der Sicherheitsabfrage - Anzahl Korrekturen und Dateien, Folgen, spaetere Aenderungen."""
+    files = [f for p in previews for f in p['dateien']]
+    lines = [f"{len(previews)} Korrektur(en) zuruecknehmen: {len({f for f, _ in files})} Datei(en), "
+             f"{sum(p['eintraege'] for p in previews)} Register-/Einstellungsaenderung(en)."]
+    lines += [f'  {path}: {folge}' for path, folge in files[:limit]]
+    if len(files) > limit:
+        lines.append(f'  ... und {len(files) - limit} weitere')
+    blocked = [p for p in previews if p['probleme']]
+    if blocked:
+        lines.append('')
+        lines.append(f'{len(blocked)} Korrektur(en) wurden seither veraendert und werden NICHT zurueckgenommen, solange '
+                     'spaetere Aenderungen bestehen (nichts wird ueberschrieben):')
+        lines += [f"  {p['beschreibung'][:60]}: {p['probleme'][0]}" for p in blocked[:5]]
+    lines.append('')
+    lines.append('Jetzt rueckgaengig machen?')
+    return '\n'.join(lines)
+
+
+def scroll_x(widget):
+    """K23 (F09): waagrechter Rollbalken unter einer Liste; lange Pfade und Betreffs bleiben erreichbar."""
+    bar = ttk.Scrollbar(widget.master, orient='horizontal', command=widget.xview)
+    widget.configure(xscrollcommand=bar.set)
+    bar.pack(side='bottom', fill='x', before=widget)
+    if isinstance(widget, ttk.Treeview):
+        for c in widget['columns']:
+            widget.column(c, stretch=False)
+
+
 class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
     ROOT, PROGRAM = ROOT, PROGRAM
     PagePreviewClass = PagePreview
     split_panes = staticmethod(split)
+    scroll_x_fn = staticmethod(scroll_x)
     open_path = staticmethod(open_path)
     route_choices_fn = staticmethod(actions.route_choices)
     review_docs_fn = staticmethod(actions.review_documents)
@@ -207,6 +300,31 @@ class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
     def error(self, exc):
         messagebox.showerror('KI-Scan', str(exc) or type(exc).__name__)
 
+    def show_document_details(self, pdf):
+        """K23 (F09): Detailfenster mit vollstaendigem Pfad, Datum, Betreff, Schutz und Aenderungen (nur Anzeige)."""
+        if not pdf:
+            return messagebox.showinfo('Details', 'Zuerst ein Dokument markieren.')
+        try:
+            rows = bestand.document_details(ROOT, pdf)
+        except Exception as exc:
+            return self.error(exc)
+        win = tk.Toplevel(self)
+        win.title('Details: ' + Path(pdf).name)
+        win.geometry(f'{min(900, self.winfo_screenwidth() - 40)}x{min(520, self.winfo_screenheight() - 100)}')
+        text = tk.Text(win, wrap='word', font=('Segoe UI', 10))
+        sb = ttk.Scrollbar(win, orient='vertical', command=text.yview)
+        text.configure(yscrollcommand=sb.set)
+        sb.pack(side='right', fill='y')
+        text.pack(fill='both', expand=True, padx=8, pady=8)
+        text.tag_configure('k', font=('Segoe UI', 10, 'bold'))
+        for label, value in rows:
+            text.insert('end', label + ': ', 'k')
+            text.insert('end', value + '\n')
+        text.configure(state='disabled')
+        ttk.Button(win, text='Schliessen', command=win.destroy).pack(pady=(0, 8))
+        win.bind('<Escape>', lambda _e: win.destroy())
+        return win
+
     def refresh_tab(self, label):
         {'Pflichtpruefung': self.load_reviews, 'Ergaenzungen': self.load_supplement,
          'Korrekturen (Historie und Ruecknahme)': self.load_journal, 'Archiv': self.arc_load, 'Kategorien': self.load_categories,
@@ -227,10 +345,12 @@ class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
         self.status_text.pack(fill='both', expand=True, pady=8)
         rec = ttk.LabelFrame(f, text='Unterbrochene Verarbeitung (F36)', padding=6)
         rec.pack(fill='x')
-        self.recover_label = ttk.Label(rec, text='')
-        self.recover_label.pack(side='left')
-        ttk.Button(rec, text='Fortsetzen', command=lambda: self.recover('--fortsetzen')).pack(side='right', padx=3)
-        ttk.Button(rec, text='Als geklaert markieren', command=lambda: self.recover('--zuruecksetzen')).pack(side='right', padx=3)
+        self.recover_label = ttk.Label(rec, text='', wraplength=620, justify='left')
+        self.recover_resume = ttk.Button(rec, text='Fortsetzen', command=lambda: self.recover('--fortsetzen'))
+        self.recover_resume.pack(side='right', padx=3)
+        self.recover_reset = ttk.Button(rec, text='Als geklaert markieren', command=lambda: self.recover('--zuruecksetzen'))
+        self.recover_reset.pack(side='right', padx=3)
+        self.recover_label.pack(side='left')              # nach den Schaltflaechen: diese bleiben immer sichtbar
 
     def poll_status(self):
         try:
@@ -243,20 +363,10 @@ class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
                 self.bst_auto_refresh()
             if base.install_locked(ROOT):
                 lines.append('INSTALLATION/MIGRATION LAEUFT - Verarbeitung und Korrekturen gesperrt')
-            if data:
-                z = data.get('zaehler') or {}
-                rest = data.get('rest_s')
-                lines += [f"Stand: {data.get('zeit', '')}", f"Phase: {data.get('phase', '')}",
-                          f"Dokument: {data.get('dokument', 0)} von {data.get('gesamt', 0)} | fertig: {data.get('fertig', 0)}",
-                          f"Analysiert: {z.get('analysiert', 0)} | abgelegt: {z.get('abgelegt', 0)} | Pflichtpruefung: "
-                          f"{z.get('pruefung', 0)} | Fehler: {z.get('fehler', 0)}",
-                          ('Restzeit dieser Phase: ca. ' + (f"{rest // 60} min" if rest >= 60 else f"{rest} s")
-                           + (f" (+/- {max(1, data.get('rest_unsicherheit_s') or 0) // 60 or 1} min, Schaetzung)" if rest >= 60 else ' (Schaetzung)'))
-                          if isinstance(rest, int) else 'Restzeit: noch keine Schaetzung (zu wenige fertige Dokumente)',
-                          f"Modell: {data.get('modell', '')} | Schritt: {data.get('schritt', '')}",
-                          f"Laufzeit Stapel: {int(data.get('laufzeit_s', 0)) // 60} min"
-                          + (f" | aktuelles Dokument: {int(data['dokument_s']) // 60}:{int(data['dokument_s']) % 60:02d} min"
-                             if data.get('dokument_s') is not None else '')]
+            eingang = len([p for p in (ROOT / '00_Eingang').glob('*.pdf') if not p.name.startswith(('.', '~'))])
+            # ein gesperrter Stapel arbeitet immer - auch eine Fortsetzung ohne laufenden Watcher
+            aktiv = bool(data) and (bool(base.stapel_lage(ROOT)['aktiv']) or running and status_frisch(data))
+            lines += status_zeilen(data, aktiv, eingang)
             if self.settings.get('ocr_modelle') == 'best':   # K15 (B03): fehlende BEST-Modelle/TSV-Konfiguration sichtbar
                 best = ROOT / 'Software' / 'tessdata_best'
                 missing = ocr.tessdata_problems(best, ('deu', 'eng', 'fra', 'ita')) if best.is_dir() else ['Software/tessdata_best']
@@ -265,6 +375,13 @@ class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
                                  'Standardmodellen erkannt.')
             try:   # K16: Stand der Archiv-Neuanalyse
                 nb = bestand.progress(ROOT)
+                if nb['status'].get('ergebnis_bereit') and not nb['offen']:       # K23 (F06): Abschluss sichtbar melden
+                    lines.insert(1, f"ARCHIV-NEUANALYSE ABGESCHLOSSEN - {nb['status']['ergebnis_bereit']} Ergebnis(se) warten "
+                                    "auf Ihre Pruefung (Reiter 'Archiv neu analysieren')")
+                fertig = sum(1 for r in actions.requests(ROOT) if r.get('art') != 'neuanalyse' and r.get('status') == 'ergebnis_bereit')
+                if fertig:
+                    lines.insert(1, f"ERNEUTE ANALYSE ABGESCHLOSSEN - {fertig} Ergebnis(se) warten auf Ihre Pruefung "
+                                    "(Reiter 'Erneute Analyse')")
                 if nb['status']:
                     lines.append(f"Archiv-Neuanalyse: {nb['status'].get('angefordert', 0)} wartend, "
                                  f"{nb['status'].get('pausiert', 0)} pausiert, {nb['status'].get('ergebnis_bereit', 0)} Ergebnis(se) "
@@ -276,9 +393,7 @@ class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
             lines.append(f'Dokumente zur Pruefung: {reviews}')
             self.status_text.delete('1.0', 'end')
             self.status_text.insert('end', '\n'.join(lines))
-            opened = base.open_batches(ROOT)
-            self.recover_label.configure(text=(f'{len(opened)} unterbrochene(r) Stapel: ' + ', '.join(p.stem for p in opened))
-                                         if opened else 'Kein unterbrochener Stapel.')
+            self.show_recovery(running)
         except Exception as exc:
             self.status_text.insert('end', f'\nStatus nicht lesbar: {type(exc).__name__}')
         self.after(2000, self.poll_status)
@@ -302,12 +417,48 @@ class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
                                'Der Scan bleibt erhalten und kann mit "Fortsetzen" erneut verarbeitet werden.'):
             (PROGRAM / 'ki_abbruch.request').write_text('abbruch', encoding='utf-8')
 
+    def recovery_state(self, running):
+        """K23 (F11): (Text, fortsetzen moeglich, als geklaert markieren moeglich). Schreibend nur fuer eindeutig
+        verwaiste Stapel und nur, wenn KI-Scan nicht laeuft."""
+        lage = base.stapel_lage(ROOT)
+        marker = (PROGRAM / 'processing.pending.json').exists()
+        teile = []
+        if lage['aktiv']:
+            teile.append(f"{len(lage['aktiv'])} Stapel wird gerade verarbeitet (keine Aktion noetig).")
+        if lage['verwaist']:
+            teile.append(f"{len(lage['verwaist'])} unterbrochene(r) Stapel: " + ', '.join(p.stem for p in lage['verwaist']) +
+                         (' - Aktionen sind moeglich, sobald KI-Scan beendet ist.' if running else ''))
+        if lage['unklar']:
+            teile.append(f"{len(lage['unklar'])} Stapel mit unklarem Zustand: keine Aktion moeglich. KI-Scan beenden und "
+                         'erneut pruefen.')
+        nur_marker = marker and not any(lage.values()) and not running
+        if nur_marker:
+            teile.append('Ein Stapel wurde abgebrochen, ohne etwas abzulegen; die Datei liegt noch im Eingang.')
+        frei = not running and not lage['aktiv'] and not lage['unklar']
+        return ('\n'.join(teile) or 'Kein unterbrochener Stapel.',
+                frei and bool(lage['verwaist']), frei and (bool(lage['verwaist']) or nur_marker))
+
+    def show_recovery(self, running):
+        text, fortsetzen, klaeren = self.recovery_state(running)
+        self.recover_label.configure(text=text)
+        self.recover_resume.state(['!disabled'] if fortsetzen else ['disabled'])
+        self.recover_reset.state(['!disabled'] if klaeren else ['disabled'])
+
     def recover(self, arg):
-        if not base.open_batches(ROOT):
+        def moeglich():
+            _text, fortsetzen, klaeren = self.recovery_state(self.watcher_active())
+            return fortsetzen if arg == '--fortsetzen' else klaeren
+        if not moeglich():
+            self.show_recovery(self.watcher_active())
+            messagebox.showinfo('KI-Scan', 'Derzeit ist kein unterbrochener Stapel zur Bearbeitung frei:\n\n'
+                                + self.recovery_state(self.watcher_active())[0])
             return
         text = ('Den unterbrochenen Stapel fortsetzen? Bereits abgelegte Teile werden nicht doppelt abgelegt.' if arg == '--fortsetzen'
                 else 'Stapel als manuell geklaert markieren? Abgelegte Teile, Original und Eingang bleiben unveraendert.')
         if messagebox.askyesno('KI-Scan', text):
+            if not moeglich():                            # K23 (F11): vor der Aktion erneut pruefen
+                messagebox.showinfo('KI-Scan', 'Der Zustand hat sich geaendert; es wurde nichts gestartet.')
+                return
             self.watcher = run_control(arg)
 
     def diagnose(self):
@@ -323,6 +474,8 @@ class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
         self.review_list = tk.Listbox(left, width=28, height=10, exportselection=False)   # fuellt die Hoehe
         self.review_list.pack(fill='y', expand=True)
         self.review_list.bind('<<ListboxSelect>>', lambda e: self.select_review())
+        self.review_list.bind('<Double-Button-1>', lambda e: self.show_document_details(self.current and self.current['pdf']))
+        scroll_x(self.review_list)
         # B04: offene Daten und unklare Kategorien getrennt anzeigen
         self.review_filter = tk.StringVar(value='Alle')
         fcb = ttk.Combobox(left, textvariable=self.review_filter, state='readonly',
@@ -407,7 +560,21 @@ class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
         self.review_list.delete(0, 'end')
         for r in self.reviews:
             self.review_list.insert('end', f"{r['pdf'].name[:34]}  {r['grund_code']}")
+        self.clear_review()
+
+    def clear_review(self):
+        """K23 (F09): nach Neuladen keine Werte oder Vorschau eines frueheren Dokuments stehen lassen."""
         self.current = None
+        for var in (*self.fields.values(), self.main_var, self.sub_var, self.entity_var, self.name_var):
+            var.set('')
+        self.unknown_date.set(False)
+        self.review_learn.set('keins')
+        self.reason.configure(text='')
+        self.target_label.configure(text='')
+        self.proposal_label.configure(text='')
+        self.proposal_button.configure(state='disabled')
+        self.vehicle_in_doc = ''
+        self.review_preview.show(None)
 
     def update_sub(self):
         subs = [r for r in self.routes if r['haupt'] == self.main_var.get()]
@@ -698,6 +865,8 @@ class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
         ttk.Button(bar, text='Oeffnen', command=lambda: self.sup_current() and open_path(self.sup_current()['pdf'])).pack(side='left')
         ttk.Button(bar, text='Aktualisieren', command=self.load_supplement).pack(side='left', padx=4)
         k15.flow(bar)
+        self.sup_note = ttk.Label(f, text='')
+        self.sup_note.pack(side='bottom', anchor='w')
         self.sup_items = []
 
     DATE_REASON = {'DATUM_KEINE_KANDIDATEN': 'kein Datum gefunden', 'DATUM_NUR_ZWEITE_LESART': 'nur andere OCR-Lesart',
@@ -706,11 +875,13 @@ class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
                    'DATUM_INVENTAR_ZU_GROSS': 'zu viele Daten', 'DATUM_IN_ZUKUNFT': 'Datum in der Zukunft',
                    'DATUM_ANTWORT_UNGUELTIG': 'ungueltige KI-Antwort', 'DATUM_TECHNISCHER_FEHLER': 'technischer Fehler',
                    'BEWUSST_UNBEKANNT': 'bewusst unbekannt',
+                   'ALTE_ENTSCHEIDUNG_BESTAETIGEN': 'alt "unbekannt": bestaetigen',
                    'ABWEICHUNG_DATEINAME_XMP': 'Dateiname/XMP weichen ab', 'DATUM_OFFEN': 'Datum offen'}
 
     def show_supplement(self):
         s = self.sup_current()
         self.sup_cands.delete(0, 'end')
+        self.sup_date.set('')                       # K23 (F09): kein Datum des vorherigen Dokuments uebernehmen
         if not s:
             return
         self.sup_preview.show(s['pdf'])
@@ -730,8 +901,14 @@ class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
     def load_supplement(self):
         self.sup_items = actions.supplement_list(ROOT, include_unknown=self.sup_unknown.get())
         self.sup_list.delete(0, 'end')
+        self.sup_date.set('')
+        self.sup_cands.delete(0, 'end')
+        self.sup_preview.show(None)
         for s in self.sup_items:
             self.sup_list.insert('end', f"{self.DATE_REASON.get(s['grund'], s['grund']):<32} {s['pdf'].relative_to(ROOT / '01_Fertig')}")
+        n = actions.supplement_unknown_count(ROOT)
+        self.sup_note.configure(text=f'Hinweis: {n} Dokument(e) mit bestaetigt unbekanntem Datum (Anzeige ueber "bewusst '
+                                     'unbekannte anzeigen")' if n else '')
 
     def revoke_date(self):
         s = self.sup_current()
@@ -761,7 +938,8 @@ class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
         ttk.Button(bar, text='Ordner waehlen ...', command=self.pick_rename_folder).pack(side='left')
         ttk.Button(bar, text='Ausgewaehlte umbenennen', command=self.apply_renames).pack(side='left', padx=6)
         ttk.Label(bar, text='Nur Vorschau, bis Sie bestaetigen. Keine KI.').pack(side='left')
-        self.rename_tree = ttk.Treeview(f, columns=('alt', 'neu', 'hinweis'), show='headings', selectmode='extended')
+        self.rename_tree = ttk.Treeview(f, columns=('alt', 'neu', 'hinweis'), show='headings', selectmode='extended',
+                                        height=7)   # K23: Platz fuer das Namensprofil auch bei 1280x640
         for c, w in (('alt', 440), ('neu', 470), ('hinweis', 330)):
             self.rename_tree.heading(c, text={'alt': 'Bisher', 'neu': 'Neu (Zeichen inkl. .pdf)', 'hinweis': 'Ausnahmen / Kollision'}[c])
             self.rename_tree.column(c, width=w)
@@ -772,6 +950,10 @@ class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
         self.setting_form(form, [k for k, m in k15.SETTING_META.items() if m[0] == 'dateinamen'],
                           'Regeln fuer Dateinamen').pack(side='left')
         ttk.Button(form, text='Speichern', command=self.save_settings).pack(side='left', anchor='s', padx=8)
+        self.payroll_profile = tk.BooleanVar(value=naming.load_profiles(ROOT)['lohnabrechnung'])
+        ttk.Checkbutton(f, text='Einheitliche Namen fuer Lohnabrechnungen: "Lohnabrechnung <Monat> <Jahr>" ohne Empfaengername '
+                                '(nur neue Dokumente; Monat nur, wenn er im Dokument steht)',
+                        variable=self.payroll_profile, command=self.save_payroll_profile).pack(anchor='w', pady=(4, 0))
         # K11: Kurznamensregister (nur Dateiname; Ordner, Register und XMP behalten den vollen Namen)
         box = ttk.LabelFrame(f, text='Kurznamen fuer Absender (nur kuenftige Dateinamen; bestehende Dateien bleiben)', padding=6)
         box.pack(fill='x', pady=6)
@@ -946,6 +1128,7 @@ class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
             self.journal_tree.heading(c, text=t)
             self.journal_tree.column(c, width=w)
         self.journal_tree.pack(fill='both', expand=True)
+        scroll_x(self.journal_tree)
         row = ttk.Frame(f)
         row.pack(anchor='w', pady=6)
         ttk.Button(row, text='Ausgewaehlte Korrektur rueckgaengig machen', command=self.undo).pack(side='left')
@@ -954,11 +1137,15 @@ class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
 
     def load_journal(self):
         self.journal_tree.delete(*self.journal_tree.get_children())
+        in_arbeit = base.write_lock_busy(ROOT)
         for e in reversed(base.CorrectionJournal(ROOT).entries()):
+            status = e.get('status')
+            laeuft = in_arbeit and status in ('vorbereitet', 'laufend', 'ruecknahme_laufend')   # K23 (F11)
             self.journal_tree.insert('', 'end', iid=e['id'], values=(e['zeit'][:19], e['art'], e['beschreibung'],
-                                                                     self.JOURNAL_STATES.get(e.get('status'), e.get('status', '')),
+                                                                     'in Arbeit' if laeuft else
+                                                                     self.JOURNAL_STATES.get(status, e.get('status', '')),
                                                                      e.get('gruppe', ''),
-                                                                     k15.JOURNAL_HELP.get(e.get('status'), '')))
+                                                                     '' if laeuft else k15.JOURNAL_HELP.get(status, '')))
 
     JOURNAL_STATES = {'abgeschlossen': 'abgeschlossen', 'rueckgaengig': 'rueckgaengig gemacht', 'laufend': 'unterbrochen',
                       'vorbereitet': 'unterbrochen', 'fehlgeschlagen_zurueckgesetzt': 'Fehler - zurueckgesetzt',
@@ -968,7 +1155,17 @@ class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
                       'abgebrochen_rueckstellung_unvollstaendig': 'ABBRUCH - RUECKSTELLUNG UNVOLLSTAENDIG'}
 
     def undo(self):
-        for iid in self.journal_tree.selection():
+        ids = list(self.journal_tree.selection())
+        if not ids:
+            return
+        try:   # K23 (F10): erst zeigen, was passiert; Abbrechen aendert nichts
+            journal = base.CorrectionJournal(ROOT)
+            previews = [journal.preview_undo(i) for i in ids]
+        except Exception as exc:
+            return self.error(exc)
+        if not messagebox.askokcancel('Rueckgaengig', undo_summary(previews)):
+            return
+        for iid in ids:                     # neueste zuerst (Reihenfolge der Liste)
             try:
                 base.assert_writable(ROOT)
                 base.CorrectionJournal(ROOT).undo(iid)
@@ -1012,6 +1209,18 @@ class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
             if keys:
                 self.setting_form(f, keys, title).pack(fill='x', pady=3)
         ttk.Button(f, text='Speichern (gilt ab dem naechsten Stapel)', command=self.save_settings).pack(anchor='w', pady=8)
+
+    def save_payroll_profile(self):
+        """K23 (F18/F20): eigene Datei mit Ruecknahme ueber den Reiter Korrekturen."""
+        try:
+            base.assert_writable(ROOT)
+            path = PROGRAM / naming.PROFILE_FILE
+            value = {'lohnabrechnung': bool(self.payroll_profile.get())}
+            with base.CorrectionJournal(ROOT).transaction('einstellungen', 'Namensprofil Lohnabrechnung geaendert') as tx:
+                tx.json_file(path, lambda: base.atomic_json(path, value))
+        except Exception as exc:
+            self.payroll_profile.set(naming.load_profiles(ROOT)['lohnabrechnung'])
+            self.error(exc)
 
     def save_settings(self):
         try:

@@ -22,7 +22,7 @@ import uuid
 from pathlib import Path
 
 VERSION = 'KI-Scan V4.8.0'
-BUILD = 'V480-K22-20261222'  # eindeutige Build-Kennung (Auftrag K5 §8.4); VERSION bleibt fuer XMP/Kompatibilitaet
+BUILD = 'V480-K23-20261223'  # eindeutige Build-Kennung (Auftrag K5 §8.4); VERSION bleibt fuer XMP/Kompatibilitaet
 SETTINGS_FILE = 'ki_scan_v480_einstellungen.json'
 OLD_SETTINGS = ('ki_scan_v473_einstellungen.json', 'ki_scan_v472_einstellungen.json', 'ki_scan_v471_einstellungen.json',
                 'ki_scan_v47_einstellungen.json')
@@ -320,6 +320,23 @@ def write_lock_held(root):
     return str((Path(root) / 'Programm' / WRITE_LOCK).resolve()) in _WriteLock._held
 
 
+def write_lock_busy(root):
+    """K23 (F11): Schreibt gerade jemand (dieser oder ein anderer Prozess)? Nur Anzeige; sperrt nichts dauerhaft."""
+    if write_lock_held(root):
+        return True
+    datei = Path(root) / 'Programm' / WRITE_LOCK
+    try:
+        if not datei.exists():
+            return False
+        handle = _sperre_versuchen(datei)
+    except OSError:
+        return True
+    if handle is None:
+        return True
+    _sperre_loesen(handle)
+    return False
+
+
 @contextlib.contextmanager
 def install_lock(root, purpose='Installation'):
     lock = Path(root) / 'Programm' / INSTALL_LOCK
@@ -425,6 +442,110 @@ class BatchJournal:
         self.data['status'] = status
         self.data['beendet'] = dt.datetime.now().astimezone().isoformat(timespec='seconds')
         self.save()
+
+    # K23 (F11): Der verarbeitende Prozess haelt fuer die Dauer seiner Arbeit eine Byte-Sperre auf <Kennung>.aktiv. Endet
+    # der Prozess (auch hart), gibt das Betriebssystem die Sperre frei - so ist "laeuft noch" von "unterbrochen" unterscheidbar.
+    def claim(self, wartezeit=2.0):
+        datei = self.path.with_suffix('.aktiv')
+        key = os.path.normcase(os.path.abspath(datei))
+        if key in _ANSPRUCH:
+            raise Locked('Dieser Stapel wird gerade verarbeitet.')
+        datei.parent.mkdir(parents=True, exist_ok=True)
+        ende = time.monotonic() + wartezeit
+        while True:
+            handle = _sperre_versuchen(datei, anlegen=True)
+            if handle is not None:
+                break
+            if time.monotonic() >= ende:
+                raise Locked('Dieser Stapel wird gerade verarbeitet.')
+            time.sleep(0.05)
+        _ANSPRUCH[key] = handle
+        self.data['besitzer'] = {'pid': os.getpid(), 'seit': dt.datetime.now().astimezone().isoformat(timespec='seconds')}
+
+    def release(self):
+        datei = self.path.with_suffix('.aktiv')
+        handle = _ANSPRUCH.pop(os.path.normcase(os.path.abspath(datei)), None)
+        if handle is None:
+            return
+        _sperre_loesen(handle)
+        if self.data.get('status') != 'laufend':
+            try:
+                datei.unlink()
+            except OSError:
+                pass                                      # bleibt liegen; ohne Sperre bedeutungslos
+
+
+_ANSPRUCH = {}  # Sperrdatei -> offenes Handle dieses Prozesses
+
+
+def _sperre_versuchen(datei, anlegen=False):
+    """Byte-Sperre ohne Warten. Handle bei Erfolg, None wenn belegt; OSError nur, wenn die Datei nicht zu oeffnen ist."""
+    handle = open(lang(datei), 'a+b' if anlegen else 'r+b')
+    try:
+        handle.seek(0, 2)
+        if anlegen and not handle.tell():
+            handle.write(b'0')
+            handle.flush()
+        handle.seek(0)
+        if os.name == 'nt':
+            import msvcrt
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        return None
+    return handle
+
+
+def _sperre_loesen(handle):
+    try:
+        handle.seek(0)
+        if os.name == 'nt':
+            import msvcrt
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_UN)
+    except OSError:
+        pass
+    finally:
+        handle.close()
+
+
+def batch_state(root, path):
+    """'beendet' | 'aktiv' (ein Prozess arbeitet daran) | 'verwaist' (unterbrochen) | 'unklar' (keine Aktion anbieten)."""
+    path = Path(path)
+    data = read_json(path)
+    if not isinstance(data, dict):
+        return 'unklar'
+    if data.get('status') != 'laufend':
+        return 'beendet'
+    datei = path.with_suffix('.aktiv')
+    if os.path.normcase(os.path.abspath(datei)) in _ANSPRUCH:
+        return 'aktiv'
+    try:
+        if datei.exists():
+            handle = _sperre_versuchen(datei)
+            if handle is None:
+                return 'aktiv'
+            _sperre_loesen(handle)
+            return 'verwaist'
+    except OSError:
+        return 'unklar'
+    # Journal ohne Sperrdatei (aelterer Stand): nur eindeutig, wenn fuer diesen Bestand nichts laeuft
+    return 'verwaist' if watcher_running(root) is False else 'unklar'
+
+
+def stapel_lage(root):
+    """Offene Stapeljournale nach Zustand: {'aktiv': [...], 'verwaist': [...], 'unklar': [...]} (Pfade)."""
+    lage = {'aktiv': [], 'verwaist': [], 'unklar': []}
+    for p in open_batches(root):
+        zustand = batch_state(root, p)
+        if zustand in lage:
+            lage[zustand].append(p)
+    return lage
 
 
 def open_batches(root):
@@ -999,6 +1120,37 @@ class CorrectionJournal:
                 return entry_id in (doc.get_xml_metadata() or '')
         except Exception:
             return False
+
+    def preview_undo(self, entry_id):
+        """K23 (F10): Was ein Rueckgaengig bewirken wuerde - nur lesend. {'id', 'beschreibung', 'dateien': [(Pfad, Folge)],
+        'eintraege': Anzahl Register-/Einstellungsaenderungen, 'probleme': [...]} (Probleme = es wuerde nichts veraendert)."""
+        entry = self.get(entry_id)
+        out = {'id': entry_id, 'beschreibung': entry.get('beschreibung', ''), 'dateien': [], 'eintraege': 0, 'probleme': []}
+        if entry.get('status') != 'abgeschlossen':
+            out['probleme'].append('nur abgeschlossene Korrekturen koennen zurueckgenommen werden')
+            return out
+        folgen = {'ablage': 'wird wieder entfernt', 'neu': 'wird wieder entfernt', 'entfernen': 'wird wiederhergestellt',
+                  'ersetzen': 'erhaelt den vorherigen Stand zurueck'}
+        files = {}
+        for op in entry['schritte']:
+            if not op.get('erledigt'):
+                continue
+            if op['art'] in folgen:
+                p = Path(op['pfad'])
+                if p.suffix.lower() == '.pdf' or op['art'] != 'ablage':
+                    files[str(p)] = folgen[op['art']]
+            elif op['art'] in ('json', 'db', 'datei_json'):
+                out['eintraege'] += 1
+        for p, folge in files.items():
+            rel = Path(p)
+            try:
+                rel = rel.relative_to(self.root)
+            except ValueError:
+                pass
+            if not rel.name.startswith('.'):
+                out['dateien'].append((rel.as_posix(), folge))
+        out['probleme'] = self._check(entry) + self._verify_backups(entry, tolerant=False)
+        return out
 
     def undo(self, entry_id, timeout=None):
         """Rueckgaengig. Vorab: Konflikte und Sicherungen pruefen - bei Befund wird nichts veraendert (Conflict).

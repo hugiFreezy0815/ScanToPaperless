@@ -113,9 +113,12 @@ def startpruefung(root, abweichungen=True):
         speicher_ok = False
         add('ARCHIV_NICHT_LESBAR', 'blockiert', 'Der Archivordner 01_Fertig ist nicht vollstaendig lesbar; es wird nichts '
                                                'veraendert.')
-    offen = len(base.open_batches(root)) if (root / 'Programm').is_dir() else 0
-    if offen:
-        add('OFFENE_STAPEL', 'warnung', 'Unterbrochene Verarbeitung: fortsetzen oder als geklaert markieren.', offen)
+    lage = base.stapel_lage(root) if (root / 'Programm').is_dir() else {'verwaist': [], 'unklar': []}
+    if lage['verwaist']:                                  # K23 (F11): ein laufender Stapel ist kein Befund
+        add('OFFENE_STAPEL', 'warnung', 'Unterbrochene Verarbeitung: fortsetzen oder als geklaert markieren.',
+            len(lage['verwaist']))
+    if lage['unklar']:
+        add('OFFENE_STAPEL', 'warnung', 'Stapel mit unklarem Zustand: KI-Scan beenden und erneut pruefen.', len(lage['unklar']))
     halb = len(base.CorrectionJournal(root).incomplete())
     if halb:
         add('OFFENE_KORREKTUREN', 'warnung', 'Unvollstaendig zurueckgestellte Korrektur(en): Reiter Korrekturen.', halb)
@@ -378,11 +381,15 @@ def fehleruebersicht(root):
             'nichts veraendert', 'Fehlende Dateien wiederherstellen' if b['code'] == 'DATEIEN_FEHLEN' else 'siehe Text',
             wiederholen='wiederherstellen' if b['code'] == 'DATEIEN_FEHLEN' else '', kennung=b['code'])
     for p in base.open_batches(root):
+        zustand = base.batch_state(root, p)
+        if zustand in ('aktiv', 'beendet'):
+            continue
         d = base.read_json(p, {}) or {}
         fertig_n = sum(1 for t in (d.get('teile') or {}).values() if t.get('status') == 'veroeffentlicht')
-        add(d.get('gestartet'), 'Verarbeitung', 'Stapel unterbrochen', 'hoch', 'offen',
-            f'{fertig_n} Teil(e) bereits abgelegt; Original und Eingang unveraendert', 'Fortsetzen oder als geklaert markieren',
-            wiederholen='fortsetzen', kennung=p.stem)
+        add(d.get('gestartet'), 'Verarbeitung', 'Stapel unterbrochen' if zustand == 'verwaist' else 'Stapel: Zustand unklar',
+            'hoch', 'offen', f'{fertig_n} Teil(e) bereits abgelegt; Original und Eingang unveraendert',
+            'Fortsetzen oder als geklaert markieren' if zustand == 'verwaist' else 'KI-Scan beenden und erneut pruefen',
+            wiederholen='fortsetzen' if zustand == 'verwaist' else '', kennung=p.stem)
     for e in base.CorrectionJournal(root).entries():
         st = e.get('status', '')
         if st in base.FINAL_BAD.values():

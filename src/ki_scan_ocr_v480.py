@@ -20,6 +20,7 @@ Ablauf je Stapel, vollstaendig VOR dem ersten KI-Aufruf (F113, F117):
 Schreibt nie in die Eingabedatei. Keine KI-Aufrufe (F103, F121).
 """
 import concurrent.futures as cf
+import copy
 import datetime as dt
 import difflib
 import hashlib
@@ -155,7 +156,8 @@ def run_tesseract(png, lang, exe, tessdata=None, timeout=180):
     cmd = [exe, 'stdin', 'stdout', '-l', lang, '--psm', '3']
     if tessdata:
         cmd[1:1] = ['--tessdata-dir', str(tessdata)]
-    r = subprocess.run(cmd + ['tsv'], input=png, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout, check=True)
+    r = subprocess.run(cmd + ['tsv'], input=png, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout, check=True,
+                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))   # K23 (F07): kein Konsolenfenster aus der Oberflaeche
     return parse_tsv(r.stdout.decode('utf-8', errors='replace'))
 
 
@@ -579,8 +581,10 @@ def _render_hash(page):
 
 
 # K5-04: Die unsichtbare Textebene nutzt die eingebaute Schrift (Latin-1). Typografische Zeichen werden in ihre
-# Latin-1-Entsprechung umgesetzt; der Analysetext bleibt unveraendert. Zeichen ohne Entsprechung -> Rueckfall
-# mit Code TEXTEBENE_ZEICHEN (Scanner-Ebene bleibt), nie ein stilles Ersatzzeichen.
+# Latin-1-Entsprechung umgesetzt; der Analysetext bleibt unveraendert. K23 (F03): Woerter mit anderen Zeichen werden
+# unveraendert mit der eingebetteten Unicode-Schrift geschrieben. Kennt auch diese ein Zeichen nicht: bei einem sicher
+# erkannten Wort Rueckfall der Seite (TEXTEBENE_ZEICHEN), sonst bleibt nur dieses Fragment ohne Textebene (gemeldet).
+# Nie ein stilles Ersatzzeichen.
 LAYER_MAP = {'\u2019': "'", '\u2018': "'", '\u201a': "'", '\u2032': "'", '\u00b4': "'", '\u201c': '"', '\u201d': '"', '\u201e': '"',
              '\u2033': '"', '\u2013': '-', '\u2014': '-', '\u2010': '-', '\u2011': '-', '\u2212': '-', '\u20ac': 'EUR', '\u2026': '...',
              '\u2022': '\u00b7', '\u00a0': ' ', '\u202f': ' ', '\u2009': ' ', '\ufb01': 'fi', '\ufb02': 'fl', '\u2039': '<', '\u203a': '>'}
@@ -601,6 +605,34 @@ def reason_code(why):
     """Rueckfallgrund (z.B. 'abweichung_0.85') -> stabiler Grundcode fuer Protokoll und Diagnose."""
     return REASON_CODES.get(why.split('_')[0] if why.startswith(('abweichung', 'fehlende')) and not why.startswith('fehlende_angaben')
                             else ('fehlende_angaben' if why.startswith('fehlende_angaben') else why), 'TEXTEBENE_ANDERER')
+
+
+UNICODE_FONT = 'KIScanU'
+SICHER_KONFIDENZ = 60
+_unicode_font = None
+
+
+def unicode_font():
+    global _unicode_font
+    if _unicode_font is None:
+        _unicode_font = pymupdf.Font('helv')            # in PyMuPDF enthalten; Latin erweitert, Griechisch, Kyrillisch
+    return _unicode_font
+
+
+def ohne_glyphe(text):
+    """Zeichen ausserhalb von Latin-1, die auch die Unicode-Schrift nicht kennt."""
+    return [c for c in layer_text(text)[1] if not unicode_font().has_glyph(ord(c))]
+
+
+def layer_words(words):
+    """(Woerter fuer die Textebene, ausgelassene unsichere Fragmente, sicher erkannte nicht darstellbare Woerter)."""
+    used, skipped, blocking = [], [], []
+    for w in words:
+        if w.conf >= 0 and w.text.strip() and ohne_glyphe(w.text):
+            (blocking if w.conf >= SICHER_KONFIDENZ and any(c.isalnum() for c in w.text) else skipped).append(w)
+        else:
+            used.append(w)
+    return used, skipped, blocking
 
 
 def _tokens(text):
@@ -635,7 +667,10 @@ def verify_page_text(extracted, res, page=None):
     if missing:
         return False, f'fehlende_angaben_{len(missing)}'
     if page is not None:
-        probe = [t for t in _relevant(want) if len(t) >= 4 and t.isalnum()][:3]
+        # K23 (F03): Suchprobe mit der geschriebenen Schreibweise. Die normalisierte Form (casefold) macht aus
+        # "Strasse" mit scharfem s "strasse" und findet das Wort im Dokument nicht.
+        geschrieben = [t for w in res.words if w.conf >= 0 for t in layer_text(w.text)[0].split()]
+        probe = [t for t in geschrieben if len(t) >= 4 and t.isalnum() and (re.search(r'\d', t) or t[0].isalpha())][:3]
         if probe and not all(page.search_for(t) for t in probe):
             return False, 'nicht_durchsuchbar'
     return True, 'ok'
@@ -653,20 +688,34 @@ def _write_layer(src, dest, targets):
                 page.add_redact_annot(page.rect, fill=False)
                 page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,
                                       text=pymupdf.PDF_REDACT_TEXT_REMOVE)
+            unicode_da = False
             for w in res.words:
                 if w.conf < 0 or not w.text.strip():
                     continue
-                text, _ = layer_text(w.text)
+                text, fremd = layer_text(w.text)
+                font = 'helv'
+                if fremd:
+                    if not unicode_da:
+                        page.insert_font(fontname=UNICODE_FONT, fontbuffer=unicode_font().buffer)
+                        unicode_da = True
+                    font = UNICODE_FONT
+                einheit = unicode_font().text_length(text, fontsize=1) if fremd else \
+                    pymupdf.get_text_length(text, fontname='helv', fontsize=1)
+                breite = max(1.0, w.width) * sx
                 size = max(3.0, w.height * sy * 0.85)
+                # K23 (F03): Schrift nie breiter als das Wortfeld setzen und nicht zusammenstauchen. Gestauchte gleiche
+                # Zeichen ("11", "00") liegen sonst uebereinander und gehen beim Auslesen verloren.
+                if einheit:
+                    size = max(1.0, min(size, breite / einheit))
                 x, y = w.left * sx, (w.top + w.height) * sy - w.height * sy * 0.15
                 try:
                     if rot:  # K5-04: gedrehte Seite - Punkt in ungedrehte Koordinaten, Schrift mitdrehen
                         pt = pymupdf.Point(x, y) * page.derotation_matrix
-                        page.insert_text(pt, text, fontname='helv', fontsize=size, render_mode=3, rotate=rot)
+                        page.insert_text(pt, text, fontname=font, fontsize=size, render_mode=3, rotate=rot)
                         continue
-                    tl = pymupdf.get_text_length(text, fontname='helv', fontsize=size)
-                    page.insert_text((x, y), text, fontname='helv', fontsize=size, render_mode=3,
-                                     morph=((pymupdf.Point(x, y), pymupdf.Matrix((w.width * sx) / tl if tl else 1, 1))) if tl else None)
+                    tl = einheit * size
+                    page.insert_text((x, y), text, fontname=font, fontsize=size, render_mode=3,
+                                     morph=((pymupdf.Point(x, y), pymupdf.Matrix(breite / tl, 1))) if tl else None)
                 except (ValueError, RuntimeError):
                     continue
         doc.save(dest, garbage=3, deflate=True)
@@ -683,10 +732,15 @@ def embed_text_layer(src, dest, result):
     def note(pno, why):
         notes.append({'seite': pno, 'hinweis': 'textebene_rueckfall', 'grund': why, 'code': reason_code(why)})
     for pno, res in list(targets.items()):
-        bad = layer_text(' '.join(w.text for w in res.words))[1]
-        if bad:
+        used, skipped, blocking = layer_words(res.words)
+        if blocking:
             note(pno, 'zeichen')
             targets.pop(pno)
+        elif skipped:                                    # Kopie: das Erkennungsergebnis selbst bleibt unveraendert
+            targets[pno] = copy.copy(res)
+            targets[pno].words = used
+            notes.append({'seite': pno, 'hinweis': 'textebene_ausgelassen', 'grund': f'ausgelassen_{len(skipped)}',
+                          'anzahl': len(skipped)})
     with pymupdf.open(src) as doc:
         before = [_render_hash(pg) for pg in doc]
         count = len(doc)
@@ -827,7 +881,7 @@ def selftest():
         assert hashlib.sha256(p.read_bytes()).hexdigest() == h  # Eingabe unveraendert
         # R10: Wort, das die PDF-Schrift nicht darstellen kann -> diese Seite faellt auf das Original zurueck
         bad = res.pages[2]
-        bad.words = bad.words + [Word('Łódź-№5', 95.0, 10, 10, 80, 20, 9, 1, 1)]
+        bad.words = bad.words + [Word('\u5c71\u7530-5', 95.0, 10, 10, 80, 20, 9, 1, 1)]
         out2, changed2, notes2 = embed_text_layer(p, Path(tmp) / 'mit-text-2.pdf', res)
         assert changed2 == [] and out2 == p and any(n['hinweis'] == 'textebene_rueckfall' for n in notes2), notes2
         ok, why = verify_page_text('Muster AG Rechnung Muster AG Rechnung Muster AG Rechnung', res.pages[2])
@@ -878,7 +932,10 @@ def selftest():
         with pymupdf.open(dest) as d:
             assert changed == [1] and 'lmport' not in d[0].get_text() and d[0].get_text().count('Rechnung') == 1
         (outp, changed, notes), dest = k5_embed(k5_scan('k5-polnisch.pdf'), [Word('Łódź', 95.0, 100, 700, 100, 30, 1, 1, 30)])
-        assert changed == [] and notes[0]['code'] == 'TEXTEBENE_ZEICHEN' and outp.name == 'k5-polnisch.pdf'
+        with pymupdf.open(dest) as d:                       # K23: unveraendert mit Unicode-Schrift durchsuchbar
+            assert changed == [1] and not notes and 'Łódź' in d[0].get_text() and d[0].search_for('Łódź'), notes
+        (outp, changed, notes), dest = k5_embed(k5_scan('k5-fremd.pdf'), [Word('\u5c71\u7530', 95.0, 100, 700, 100, 30, 1, 1, 30)])
+        assert changed == [] and notes[0]['code'] == 'TEXTEBENE_ZEICHEN' and outp.name == 'k5-fremd.pdf'
         assert reason_code('abweichung_0.85') == 'TEXTEBENE_ABWEICHUNG' and reason_code('fehlende_angaben_2') == 'TEXTEBENE_FEHLENDE_ANGABEN'
         # R17: Tesseract liefert fuer eine Seite mit sichtbarem Text keine Woerter -> OCR_LEER, Scannertext bleibt
         p3 = Path(tmp) / 'scan-mit-text.pdf'

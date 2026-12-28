@@ -11,6 +11,7 @@ import pymupdf
 import ki_scan_actions_v480 as actions
 import ki_scan_archive_v480 as arc
 import ki_scan_base_v480 as base
+import ki_scan_categories_v480 as cats
 
 GRUPPEN = {'eindeutig': 'eigene Dokument-ID vorhanden', 'ersatz': 'nutzbare Ersatz-ID (Teilkennung) vorhanden',
            'fehlt': 'keine ID - kann ergaenzt werden', 'doppelt': 'ID mehrfach vorhanden - zuerst klaeren',
@@ -121,4 +122,8 @@ def apply(root, items):
     finally:
         for t in tmp:
             t.unlink(missing_ok=True)
+    try:   # K23 (F08): Meldungen 'ohne Dokument-ID' sofort als behoben fuehren
+        arc.refresh_findings(root, cats.load_config(root, base.load_settings(root)))
+    except (OSError, ValueError, arc.ArchiveOpError, base.StorageUnavailable):
+        pass    # naechster Abgleich holt es nach
     return len(items), corr

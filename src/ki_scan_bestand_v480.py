@@ -203,6 +203,56 @@ def protected_fields(x):
     return sorted(out)
 
 
+# ---------------------------------------------------------------- K23 (F08/F09/F15): Detailansicht eines Dokuments
+FIELD_LABELS = {'absender': 'Aussteller', 'dokumentart': 'Dokumentart', 'betreff': 'Betreff', 'datum': 'Datum',
+                'kategorie': 'Kategorie'}
+
+
+def document_details(root, pdf):
+    """[(Bezeichnung, Wert)] fuer ein Archiv- oder Pruefdokument - nur lesend. Technische Schreibpruefung (Metadaten im PDF
+    lesbar) und fachliche Freigabe stehen getrennt."""
+    root, pdf = Path(root), Path(pdf)
+    out = [('Pfad', str(pdf))]
+    try:
+        with arc.pymupdf.open(pdf) as doc:
+            x = arc.xmp_fields(doc.get_xml_metadata())
+    except Exception as exc:
+        return out + [('Lesbarkeit', f'PDF nicht lesbar ({type(exc).__name__})')]
+    value = x.get('documentdate', '')
+    state = {'DATE_VALID': 'taggenau', 'DATE_PENDING': 'offen/unvollstaendig'}.get(x.get('documentDateStatus', ''), '')
+    if x.get('documentDateDecision') == actions.UNKNOWN_DECISION:
+        state = 'bewusst unbekannt (bestaetigt)'
+    out += [('Datum', f'{value or "-"} {("(" + state + ")") if state else ""}'.strip()),
+            ('Aussteller', x.get('provider', '') or '-'), ('Dokumentart', x.get('documentType', '') or '-'),
+            ('Betreff', x.get('subjectFull') or x.get('subject', '') or '-'),
+            ('Kategorie', x.get('archivePath', '') or '-'),
+            ('Technische Schreibpruefung', 'Metadaten im PDF lesbar' if x else 'keine KI-Scan-Metadaten im PDF')]
+    protected = protected_fields(x)
+    if pdf.parent == root / '02_Pruefen':
+        item = next((r for r in actions.review_documents(root) if r['pdf'] == pdf), None)
+        freigabe = 'offen: ' + ((item or {}).get('grund') or 'Pruefung erforderlich')
+    elif protected:
+        freigabe = 'manuell bestaetigt'
+    elif x.get('archiveStatus') == 'assigned':
+        freigabe = 'automatisch abgelegt (nicht manuell bestaetigt)'
+    else:
+        freigabe = 'offen: Kategorie nicht zugeordnet'
+    out.append(('Fachliche Freigabe', freigabe))
+    out.append(('Geschuetzt', (', '.join(FIELD_LABELS.get(f, f) for f in protected) + ' (manuell bestaetigt)') if protected
+                else 'kein Feld (noch nichts manuell bestaetigt)'))
+    own, effective = x.get('documentId', ''), arc.doc_id(x)
+    out.append(('PDF-Dokument-ID', own or 'keine'))
+    out.append(('Index-ID (wirksam)', (effective + ('' if own else ' (Ersatz: Teilkennung)')) if effective else 'keine'))
+    names = [pdf.name, *actions.former_names(root).get(os.path.normcase(os.path.abspath(pdf)), [])]
+    changes = []
+    for e in base.CorrectionJournal(root).entries():
+        files = {Path(op.get('pfad') or '').name for op in e.get('schritte') or []}
+        if files & set(names):
+            changes.append(f"{e['zeit'][:16].replace('T', ' ')} {e['beschreibung']} [{e.get('status')}]")
+    out.append(('Aenderungen', '\n'.join(changes[-10:]) if changes else 'keine'))
+    return out
+
+
 # ---------------------------------------------------------------- Auswahl
 SELECTIONS = {'alle': 'Gesamtes Archiv', 'kategorie': 'Haupt- oder Unterkategorie', 'aussteller': 'Alle Dokumente eines Ausstellers',
               'scanzeitraum': 'Scanzeitraum', 'version': 'Aeltere Softwareversionen', 'befund': 'Fehlende oder widerspruechliche Metadaten',
