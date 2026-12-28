@@ -1,6 +1,6 @@
 # 0002. The database is the source of truth; PDF metadata is a portable copy
 
-- Status: Proposed
+- Status: Accepted (product owner, 2026-12-28)
 - Date: 2026-12-28
 - Issues: #5, #8, #11
 

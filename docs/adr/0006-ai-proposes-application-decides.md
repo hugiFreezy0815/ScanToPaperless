@@ -1,6 +1,6 @@
 # 0006. The AI proposes, the application decides
 
-- Status: Proposed
+- Status: Accepted (product owner, 2026-12-28)
 - Date: 2026-12-28
 - Issues: #2, #7, #8, #13
 
@@ -32,7 +32,7 @@ Responsibilities per step (V5 target; K23 module in brackets where it exists):
 Rules:
 
 - AI output never triggers a file-system action and never becomes a path component without the naming engine.
-- `decide_filing()` has no side effects and is the only place that can send a document to `01_Fertig`.
+- `decide_filing()` has no side effects and is the only place that can send a document to the archive `H:\DigitalDocuments`.
 - The AI's self-reported confidence is never a sufficient condition.
 
 ## Consequences

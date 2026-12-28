@@ -1,6 +1,6 @@
 # 0007. Threat model
 
-- Status: Proposed
+- Status: Accepted (product owner, 2026-12-28), including the accepted risks
 - Date: 2026-12-28
 - Issues: #14 (and #3, #4, #7, #8, #11)
 
