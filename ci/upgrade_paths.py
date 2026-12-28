@@ -44,7 +44,7 @@ def program_hashes(program: Path) -> dict:
 
 def install_step(package: Path, action: str, root: Path, expect_failure: bool = False) -> str:
     result = subprocess.run([sys.executable, '-B', str(CI / 'install_step.py'), str(package), action, str(root)],
-                            capture_output=True, text=True, timeout=1500)
+                            capture_output=True, text=True, timeout=1500, check=False)
     if (result.returncode != 0) != expect_failure:
         print(result.stdout[-3000:], result.stderr[-4000:])
         raise SystemExit(f'Step failed: {action}')
@@ -54,7 +54,8 @@ def install_step(package: Path, action: str, root: Path, expect_failure: bool = 
 def run_python(program: Path, code: str) -> str:
     """Run code in a fresh interpreter that imports from the given program directory."""
     prelude = f'import sys; sys.path.insert(0, {str(program)!r})\nimport json\nfrom pathlib import Path\n'
-    result = subprocess.run([sys.executable, '-B', '-c', prelude + code], capture_output=True, text=True, timeout=600)
+    result = subprocess.run([sys.executable, '-B', '-c', prelude + code], capture_output=True, text=True, timeout=600,
+                            check=False)
     assert result.returncode == 0, result.stderr[-3000:]
     return result.stdout
 
@@ -65,8 +66,8 @@ def read_json(path: Path) -> dict:
 
 def add_documents(root: Path, documents: list) -> None:
     # K14 cannot write archive metadata itself, so the K22 modules create the documents.
-    run_python(K22, f'sys.path.insert(0, {str(CI)!r})\nfrom make_pdf import make_pdf\n'
-               f'for document in {documents!r}:\n    make_pdf(Path({str(root)!r}), *document)\n')
+    run_python(K22, f'sys.path.insert(0, {str(CI)!r})\nfrom make_pdf import Document, make_pdf\n'
+               f'for fields in {documents!r}:\n    make_pdf(Path({str(root)!r}), Document(*fields))\n')
 
 
 def create_k14_installation(root: Path) -> None:
@@ -159,88 +160,107 @@ def prove_failing_selftest_changes_nothing(root: Path, archive_before: dict) -> 
     print('OK: failing self-test aborted the installation without changing it')
 
 
-def main(version: str, mode: str) -> None:
-    # Long folder name with spaces: start files must be written per installation.
-    root = WORK / (version + ' installation with a longer folder name ' + 'x' * 60) / 'KI-Scan-Test'
-    shutil.rmtree(root.parent, ignore_errors=True)
-    program = root / 'Programm'
-    create_k14_installation(root)
-    if version == 'k22':
-        upgrade_to_k22(root)
-    previous_build = 'V480-' + version.upper()
-    assert previous_build in (program / 'ki_scan_base_v480.py').read_text()
+class Upgrade:
+    """One installation of an earlier build that is upgraded to the target package."""
 
-    archive_before = archive_hashes(root)
-    user_files = {name: sha256(program / name) for name in USER_FILES if (program / name).exists()}
-    settings_before = read_json(program / 'ki_scan_v480_einstellungen.json')
-    rules_before = learned_rules(root) if version == 'k22' else ''
-
-    plan = json.loads(install_step(TARGET, 'plan', root).strip().splitlines()[-1])
-    print(version, 'preview: files', len(plan['dateien']), 'migrations', plan['migrationen_offen'])
-    assert 'Selbsttest_K23_V480.py' in plan['dateien'] and 'archive_v4.py' not in plan['dateien'], plan
-    if mode == 'selftest-failure':
-        prove_failing_selftest_changes_nothing(root, archive_before)
-
-    output = install_step(TARGET, 'install_full' if mode == 'full' else 'install', root)
-    assert 'Installation abgeschlossen' in output, output[-3000:]
-    assert TARGET_BUILD in (program / 'ki_scan_base_v480.py').read_text()
-
-    def check_user_data(label: str) -> None:
-        assert archive_hashes(root) == archive_before, f'{label}: archive changed'
-        for name, digest in user_files.items():
-            assert sha256(program / name) == digest, (label, name)
-        now = read_json(program / 'ki_scan_v480_einstellungen.json')
-        assert all(now.get(key) == value for key, value in settings_before.items()), (label, settings_before, now)
+    def __init__(self, version: str):
+        # Long folder name with spaces: start files must be written per installation.
+        self.version = version
+        self.root = WORK / (version + ' installation with a longer folder name ' + 'x' * 60) / 'KI-Scan-Test'
+        self.program = self.root / 'Programm'
+        self.previous_build = 'V480-' + version.upper()
+        shutil.rmtree(self.root.parent, ignore_errors=True)
+        create_k14_installation(self.root)
         if version == 'k22':
-            assert learned_rules(root) == rules_before, label
-        start_files = [path for path in program.glob('KI-Scan-V480-*.cmd') if 'starten' in path.name]
+            upgrade_to_k22(self.root)
+        assert self.previous_build in (self.program / 'ki_scan_base_v480.py').read_text()
+        self.archive_before = archive_hashes(self.root)
+        self.user_files = {name: sha256(self.program / name) for name in USER_FILES if (self.program / name).exists()}
+        self.settings_before = read_json(self.program / 'ki_scan_v480_einstellungen.json')
+        self.rules_before = learned_rules(self.root) if version == 'k22' else ''
+
+    def plan(self) -> dict:
+        return json.loads(install_step(TARGET, 'plan', self.root).strip().splitlines()[-1])
+
+    def installed_build(self) -> str:
+        return (self.program / 'ki_scan_base_v480.py').read_text()
+
+    def check_user_data(self, label: str) -> None:
+        assert archive_hashes(self.root) == self.archive_before, f'{label}: archive changed'
+        for name, digest in self.user_files.items():
+            assert sha256(self.program / name) == digest, (label, name)
+        now = read_json(self.program / 'ki_scan_v480_einstellungen.json')
+        assert all(now.get(key) == value for key, value in self.settings_before.items()), (label, now)
+        if self.version == 'k22':
+            assert learned_rules(self.root) == self.rules_before, label
+        start_files = [path for path in self.program.glob('KI-Scan-V480-*.cmd') if 'starten' in path.name]
         assert start_files, label
         for path in start_files:
             text = path.read_text(encoding='utf-8', errors='replace')
-            assert str(program) in text or str(program).replace('/', '\\') in text, (label, path.name)
+            assert str(self.program) in text or str(self.program).replace('/', '\\') in text, (label, path.name)
 
-    check_user_data('first installation')
-    plan = json.loads(install_step(TARGET, 'plan', root).strip().splitlines()[-1])
-    assert plan == {'dateien': [], 'migrationen_offen': []}, plan
-    output = install_step(TARGET, 'install', root)
-    assert 'Installation abgeschlossen' in output and 'M480-' not in output, output[-2000:]
-    check_user_data('repeated installation')
+    def install_twice(self, mode: str) -> None:
+        plan = self.plan()
+        print(self.version, 'preview: files', len(plan['dateien']), 'migrations', plan['migrationen_offen'])
+        assert 'Selbsttest_K23_V480.py' in plan['dateien'] and 'archive_v4.py' not in plan['dateien'], plan
+        if mode == 'selftest-failure':
+            prove_failing_selftest_changes_nothing(self.root, self.archive_before)
+        output = install_step(TARGET, 'install_full' if mode == 'full' else 'install', self.root)
+        assert 'Installation abgeschlossen' in output, output[-3000:]
+        assert TARGET_BUILD in self.installed_build()
+        self.check_user_data('first installation')
+        assert self.plan() == {'dateien': [], 'migrationen_offen': []}
+        output = install_step(TARGET, 'install', self.root)
+        assert 'Installation abgeschlossen' in output and 'M480-' not in output, output[-2000:]
+        self.check_user_data('repeated installation')
 
-    check = json.loads(run_python(program, 'import ki_scan_betrieb_v480 as operations\n'
-                                  f'print(json.dumps(operations.startpruefung(Path({str(root)!r}))))'))
-    assert not check['blockiert'], check
-    installer = str(TARGET / 'Install_KI_Scan_V480.py')
-    backups = root.parent / 'backup'
-    result = subprocess.run([sys.executable, '-B', installer, '--vollsicherung', str(backups), '--ziel', str(root)],
-                            capture_output=True, text=True)
+    def verify_backup(self) -> None:
+        check = json.loads(run_python(self.program, 'import ki_scan_betrieb_v480 as operations\n'
+                                      f'print(json.dumps(operations.startpruefung(Path({str(self.root)!r}))))'))
+        assert not check['blockiert'], check
+        backups = self.root.parent / 'backup'
+        run_installer('--vollsicherung', str(backups), '--ziel', str(self.root))
+        output = run_installer('--sicherung-pruefen', str(next(backups.iterdir())), '--ziel', str(self.root))
+        assert 'bestanden' in output, output[-2000:]
+
+    def roll_back_and_update_again(self) -> None:
+        """A document filed after the update must survive the rollback of the program."""
+        add_documents(self.root, [('Finanzen/Steuern/Stadt-Ruebendorf/2026-12-22_Stadt-Ruebendorf_Nach-Update.pdf',
+                                   'Stadt Ruebendorf', 'Schreiben', 'Nach Update', '2026-12-22', 'steuer',
+                                   'Stadt-Ruebendorf', 'p9')])
+        archive_with_new_document = archive_hashes(self.root)
+        profile = self.program / 'namensprofile_v480.json'
+        profile.write_text('{"lohnabrechnung": true}')  # K23: switched on under K23
+        install_step(TARGET, 'rollback_latest', self.root)
+        assert self.previous_build in self.installed_build()
+        assert archive_hashes(self.root) == archive_with_new_document
+        for name, digest in self.user_files.items():
+            assert sha256(self.program / name) == digest, ('rollback', name)
+        assert not (self.program / 'Selbsttest_K23_V480.py').exists()
+        assert not profile.exists()
+        assert list(self.root.parent.rglob(profile.name)), 'naming profile was not preserved'
+        code = f'print(json.dumps(base.load_settings(Path({str(self.root)!r})), default=str))'
+        settings = json.loads(run_python(self.program, 'import ki_scan_base_v480 as base\n' + code))
+        assert settings['ocr_modelle'] == 'best'
+        install_step(TARGET, 'install', self.root)
+        assert TARGET_BUILD in self.installed_build()
+        assert archive_hashes(self.root) == archive_with_new_document
+
+
+def run_installer(*arguments: str) -> str:
+    result = subprocess.run([sys.executable, '-B', str(TARGET / 'Install_KI_Scan_V480.py'), *arguments],
+                            capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-2000:]
-    result = subprocess.run([sys.executable, '-B', installer, '--sicherung-pruefen', str(next(backups.iterdir())),
-                             '--ziel', str(root)], capture_output=True, text=True)
-    assert result.returncode == 0 and 'bestanden' in result.stdout, result.stdout[-2000:]
+    return result.stdout
 
-    # A document filed after the update must survive the rollback of the program.
-    add_documents(root, [('Finanzen/Steuern/Stadt-Ruebendorf/2026-12-22_Stadt-Ruebendorf_Nach-Update.pdf',
-                          'Stadt Ruebendorf', 'Schreiben', 'Nach Update', '2026-12-22', 'steuer', 'Stadt-Ruebendorf',
-                          'p9')])
-    archive_with_new_document = archive_hashes(root)
-    (program / 'namensprofile_v480.json').write_text('{"lohnabrechnung": true}')  # K23: switched on under K23
-    install_step(TARGET, 'rollback_latest', root)
-    assert previous_build in (program / 'ki_scan_base_v480.py').read_text()
-    assert archive_hashes(root) == archive_with_new_document
-    for name, digest in user_files.items():
-        assert sha256(program / name) == digest, ('rollback', name)
-    assert not (program / 'Selbsttest_K23_V480.py').exists()
-    assert not (program / 'namensprofile_v480.json').exists()
-    assert list(root.parent.rglob('namensprofile_v480.json')), 'naming profile was not preserved'
-    settings = json.loads(run_python(program, 'import ki_scan_base_v480 as base\n'
-                                     f'print(json.dumps(base.load_settings(Path({str(root)!r})), default=str))'))
-    assert settings['ocr_modelle'] == 'best'
 
-    install_step(TARGET, 'install', root)
-    assert TARGET_BUILD in (program / 'ki_scan_base_v480.py').read_text()
-    assert archive_hashes(root) == archive_with_new_document
+def main(version: str, mode: str) -> None:
+    upgrade = Upgrade(version)
+    upgrade.install_twice(mode)
+    upgrade.verify_backup()
+    upgrade.roll_back_and_update_again()
     print(f'{version} OK: installed twice, user data and archive unchanged, backup verified, '
-          f'rollback to {previous_build} keeps new documents, updated again')
+          f'rollback to {upgrade.previous_build} keeps new documents, updated again')
 
 
 if __name__ == '__main__':

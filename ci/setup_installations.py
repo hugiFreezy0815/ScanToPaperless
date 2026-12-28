@@ -41,8 +41,8 @@ def create_installation(root: Path, version: str) -> None:
     subprocess.run([sys.executable, '-B', str(CI / 'install_step.py'), str(TREE / version), 'install', str(root)],
                    check=True)
     code = ('import json, sys\nfrom pathlib import Path\nsys.path[:0] = [sys.argv[1], sys.argv[2]]\n'
-            'from make_pdf import make_pdf\n'
-            'for document in json.loads(sys.argv[4]):\n    make_pdf(Path(sys.argv[3]), *document)\n')
+            'from make_pdf import Document, make_pdf\n'
+            'for fields in json.loads(sys.argv[4]):\n    make_pdf(Path(sys.argv[3]), Document(*fields))\n')
     subprocess.run([sys.executable, '-B', '-c', code, str(CI), str(TREE / 'k22'), str(root), json.dumps(DOCUMENTS)],
                    check=True, env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1'))
 
