@@ -1,0 +1,292 @@
+<#
+.SYNOPSIS
+  K23 acceptance test under Windows PowerShell 5.1, using synthetic data only.
+.DESCRIPTION
+  Exercises the delivered control script KI-Scan-K23-R2.ps1 (finding F05) and the upgrade paths (W10).
+  Run it from a tree created by materialize_versions.py.
+  Exit code 0 = all cases passed, 1 = at least one case failed.
+#>
+param(
+    [string]$WorkDirectory = 'C:\kitest',
+    [string]$Python = 'C:\kitest\venv\Scripts\python.exe'
+)
+Set-StrictMode -Version 2
+$ErrorActionPreference = 'Stop'
+$env:PYTHONUTF8 = '1'
+$env:PYTHONIOENCODING = 'utf-8'
+$ciDirectory = $PSScriptRoot
+$treeDirectory = Split-Path -Parent $ciDirectory
+$packageDirectory = Join-Path $WorkDirectory 'pkg'
+$production = Join-Path $WorkDirectory 'prod\KI-Scan'
+$testInstallation = Join-Path $WorkDirectory 'test\KI-Scan-Test'
+$logDirectory = Join-Path $WorkDirectory 'prot'
+$reportDirectory = Join-Path $WorkDirectory 'bericht'
+[void][IO.Directory]::CreateDirectory($reportDirectory)
+$script:Results = New-Object 'System.Collections.Generic.List[string]'
+$script:Failures = 0
+$script:RunNumber = 0
+
+function Add-Result([string]$Name, [bool]$Passed, [string]$Actual) {
+    if ($Passed) { $line = 'PASSED  ' + $Name }
+    else { $line = 'FAILED  ' + $Name + '  (actual: ' + $Actual + ')'; $script:Failures++ }
+    $script:Results.Add($line)
+    Write-Host ('=== ' + $line)
+}
+
+function Get-InstalledBuild([string]$Root) {
+    $t = Select-String -LiteralPath (Join-Path $Root 'Programm\ki_scan_base_v480.py') -Pattern "^BUILD = '([^']+)'" | Select-Object -First 1
+    if ($null -eq $t) { return '' }
+    return $t.Matches[0].Groups[1].Value
+}
+
+function Get-Snapshot([string]$Root, [string]$Filter = '*') {
+    $lines = @(Get-ChildItem -LiteralPath $Root -Recurse -File -Filter $Filter -Force | Sort-Object FullName | ForEach-Object {
+        $_.FullName.Substring($Root.Length) + ' ' + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash })
+    return ($lines -join "`n")
+}
+
+function Get-CommonArguments([string]$Target) {
+    return @('-Zip', (Join-Path $packageDirectory 'KI-Scan-V480-K23-R2.zip'), '-Ziel', $Target, '-Produktion', $production,
+             '-ProduktionBuild', 'V480-K14-20261220', '-Python', $Python, '-Arbeitsordner', (Join-Path $WorkDirectory 'ks'),
+             '-SicherungNach', (Join-Path $WorkDirectory 'sich'), '-Protokollordner', $logDirectory)
+}
+
+function Get-ScriptArguments([string]$Action, [string[]]$Extra) {
+    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $packageDirectory 'KI-Scan-K23-R2.ps1'), '-Aktion', $Action)
+    return $arguments + $Extra
+}
+
+# One run of the delivered script in its own powershell.exe (5.1); output goes to a file.
+function Invoke-Run([string]$Action, [string[]]$Extra = $null) {
+    $script:RunNumber++
+    if ($null -eq $Extra) { $Extra = Get-CommonArguments $testInstallation }
+    $arguments = Get-ScriptArguments $Action $Extra
+    $file = Join-Path $reportDirectory ('run-{0:00}-{1}.txt' -f $script:RunNumber, $Action)
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    & powershell.exe @arguments 2>&1 | ForEach-Object { [string]$_ } | Out-File -LiteralPath $file -Encoding utf8
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    Write-Host ('Run {0} {1}: exit code {2}' -f $script:RunNumber, $Action, $code)
+    return New-Object PSObject -Property @{ Code = $code; File = $file; Text = [IO.File]::ReadAllText($file) }
+}
+
+# Background run, so that the test can interfere while it is running.
+function Start-Run([string]$Action) {
+    $script:RunNumber++
+    $arguments = Get-ScriptArguments $Action (Get-CommonArguments $testInstallation)
+    $commandLine = ($arguments | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
+    $file = Join-Path $reportDirectory ('run-{0:00}-{1}.txt' -f $script:RunNumber, $Action)
+    $process = Start-Process -FilePath 'powershell.exe' -ArgumentList $commandLine -PassThru -NoNewWindow -RedirectStandardOutput $file
+    [void]$process.Handle       # otherwise ExitCode stays empty later
+    return New-Object PSObject -Property @{ Process = $process; File = $file }
+}
+
+function Get-NewLogs([string]$Action, [string[]]$Known) {
+    return @(Get-ChildItem -LiteralPath $logDirectory -Filter ('K23_' + $Action + '_*.log') | Where-Object { $Known -notcontains $_.FullName } | ForEach-Object { $_.FullName })
+}
+
+function Get-AllLogs {
+    if (-not (Test-Path -LiteralPath $logDirectory)) { return @() }
+    return @(Get-ChildItem -LiteralPath $logDirectory -File | ForEach-Object { $_.FullName })
+}
+
+function Wait-ForText([string]$File, [string]$Pattern, $Process, [int]$Seconds = 1800) {
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ((Get-Date) -lt $deadline) {
+        if (Test-Path -LiteralPath $File) {
+            $stream = New-Object IO.FileStream($File, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+            $reader = New-Object IO.StreamReader($stream)
+            $content = $reader.ReadToEnd()
+            $reader.Dispose()
+            if ($content -match $Pattern) { return $true }
+        }
+        if ($Process.HasExited) { return $false }
+        Start-Sleep -Milliseconds 200
+    }
+    return $false
+}
+
+function Get-ChildPython {
+    return @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.CommandLine -like ('*' + $WorkDirectory + '*') })
+}
+
+# ---------------------------------------------------------------- Setup
+Write-Host ('PowerShell ' + $PSVersionTable.PSVersion + ', ' + [Environment]::OSVersion.VersionString)
+& $Python -B (Join-Path $ciDirectory 'build_packages.py') $packageDirectory
+if ($LASTEXITCODE -ne 0) { throw 'Building the packages failed' }
+& $Python -B (Join-Path $ciDirectory 'setup_installations.py') $production 'k14'
+if ($LASTEXITCODE -ne 0) { throw 'Setting up production (K14) failed' }
+& $Python -B (Join-Path $ciDirectory 'setup_installations.py') $testInstallation 'k22'
+if ($LASTEXITCODE -ne 0) { throw 'Setting up the test installation (K22) failed' }
+$productionBefore = Get-Snapshot $production
+$archiveBefore = Get-Snapshot $testInstallation '*.pdf'
+Add-Result 'T00 Windows PowerShell 5.1' ($PSVersionTable.PSVersion.Major -eq 5) ([string]$PSVersionTable.PSVersion)
+
+# ---------------------------------------------------------------- T01/T02: two checks
+foreach ($i in 1, 2) {
+    $known = @(Get-AllLogs)
+    $hashes = @($known | ForEach-Object { (Get-FileHash -LiteralPath $_).Hash }) -join ','
+    $run = Invoke-Run 'Pruefen'
+    $new = @(Get-AllLogs | Where-Object { $known -notcontains $_ })
+    Add-Result "T0$i check no. $i ends with exit code 4 (incomplete)" ($run.Code -eq 4) ([string]$run.Code)
+    $unchanged = (@($known | ForEach-Object { (Get-FileHash -LiteralPath $_).Hash }) -join ',') -eq $hashes
+    Add-Result "T0$i own log and summary file, earlier ones unchanged" ((@($new | Where-Object { $_ -like '*K23_Pruefen_*.log' }).Count -eq 1) -and (@($new | Where-Object { $_ -like '*Abschluss_Pruefen_*.txt' }).Count -eq 1) -and $unchanged) ($new -join '; ')
+    $match = [regex]::Match($run.Text, 'Pruefbericht: (.+Pruefbericht_K23\.txt)')
+    if (-not $match.Success) {
+        Add-Result "T0$i test report exists" $false 'not found'
+        continue
+    }
+    $reportFile = $match.Groups[1].Value.Trim()
+    Copy-Item -LiteralPath (Split-Path -Parent $reportFile) -Destination (Join-Path $reportDirectory "check-$i") -Recurse
+    $lines = @(Get-Content -LiteralPath $reportFile -Encoding UTF8)
+    $open = @()
+    $inOpenBlock = $false
+    foreach ($line in $lines) {
+        if ($line -like 'OFFENE PFLICHTPRUEFUNGEN*') { $inOpenBlock = $true; continue }
+        if ($inOpenBlock -and $line.Trim() -eq '') { $inOpenBlock = $false }
+        if ($inOpenBlock) { $open += $line.Trim() }
+    }
+    $openIds = (@($open | ForEach-Object { ($_ -split ':')[0] }) -join ',')
+    Add-Result "T0$i open are exactly K23-F05, K22-W10, K22-W27" ($openIds -eq 'K23-F05,K22-W10,K22-W27') ($open -join ' | ')
+    Add-Result "T0$i no step failed, character test passed" ((-not ($lines -match '^\d_\S+: fehlgeschlagen')) -and ($lines -match '^7_Zeichen_PowerShell_CMD: bestanden')) (($lines -match '^\d_') -join ' | ')
+    Add-Result "T0$i verdict is incomplete and not releasable" ([bool]($lines -match '^GESAMT: UNVOLLSTAENDIG - nicht freigabefaehig')) (($lines -match '^GESAMT') -join '')
+}
+
+# ---------------------------------------------------------------- T03/T04: two test installations
+$run = Invoke-Run 'Testinstallation'
+Add-Result 'T03 test installation K22 -> K23: exit code 0, build K23' (($run.Code -eq 0) -and ((Get-InstalledBuild $testInstallation) -eq 'V480-K23-20261223')) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
+$known = @(Get-AllLogs)
+$run = Invoke-Run 'Testinstallation'
+Add-Result 'T04 second test installation: exit code 0, own log' (($run.Code -eq 0) -and (@(Get-NewLogs 'Testinstallation' $known).Count -eq 1)) ([string]$run.Code)
+Add-Result 'T04 archived PDFs and production unchanged' (((Get-Snapshot $testInstallation '*.pdf') -eq $archiveBefore) -and ((Get-Snapshot $production) -eq $productionBefore)) 'difference'
+
+# ---------------------------------------------------------------- T05: concurrent reader; T06: forced write lock
+$known = @(Get-AllLogs)
+$background = Start-Run 'Sicherung'
+$readCount = 0
+while (-not $background.Process.HasExited) {
+    foreach ($logFile in @(Get-NewLogs 'Sicherung' $known)) {
+        $stream = New-Object IO.FileStream($logFile, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+        $reader = New-Object IO.StreamReader($stream)
+        [void]$reader.ReadToEnd()
+        Start-Sleep -Milliseconds 300
+        $reader.Dispose()
+        $readCount++
+    }
+    Start-Sleep -Milliseconds 100
+}
+$background.Process.WaitForExit()
+Add-Result 'T05 log is read by another program during the run: exit code 0' (($background.Process.ExitCode -eq 0) -and ($readCount -gt 0)) ('code ' + $background.Process.ExitCode + ', reads ' + $readCount)
+
+$known = @(Get-AllLogs)
+$background = Start-Run 'Sicherung'
+$lock = $null
+while (($null -eq $lock) -and (-not $background.Process.HasExited)) {
+    $new = @(Get-NewLogs 'Sicherung' $known)
+    if ($new.Count -gt 0) {
+        $lock = New-Object IO.FileStream($new[0], [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+        $lock.Lock(0, [long]::MaxValue)
+    }
+    else { Start-Sleep -Milliseconds 20 }
+}
+$background.Process.WaitForExit()
+if ($null -ne $lock) { $lock.Unlock(0, [long]::MaxValue); $lock.Dispose() }
+$new = @(Get-NewLogs 'Sicherung' $known)
+$summaries = @(Get-ChildItem -LiteralPath $logDirectory -Filter 'Abschluss_Sicherung_*.txt' | Where-Object { $known -notcontains $_.FullName })
+$content = ''
+if ($summaries.Count -eq 1) { $content = [IO.File]::ReadAllText($summaries[0].FullName) }
+Add-Result 'T06 forced lock on the log file: run ends regularly with exit code 0' (($null -ne $lock) -and ($background.Process.ExitCode -eq 0)) ('code ' + $background.Process.ExitCode)
+Add-Result 'T06 fallback file created, summary complete and names the write error' (($new.Count -ge 2) -and ($content -match 'Schreibfehler') -and ($content -match 'Exitcode: 0') -and ($content -match 'Rueckstellprobe')) ('files ' + $new.Count)
+
+# ---------------------------------------------------------------- T07: unusable log folder
+$notAFolder = Join-Path $WorkDirectory 'not-a-folder'
+Set-Content -LiteralPath $notAFolder -Value 'x'
+$arguments = Get-CommonArguments $testInstallation
+$arguments[$arguments.Count - 1] = $notAFolder
+$run = Invoke-Run 'Vorabcheck' $arguments
+Add-Result 'T07 log folder cannot be created: fallback in TEMP, exit code 0' (($run.Code -eq 0) -and ($run.Text -match 'Datei nicht verfuegbar') -and ($run.Text -match 'KI-Scan-K23-Protokolle')) ([string]$run.Code)
+
+# ---------------------------------------------------------------- T08: wrong checksum; T09: production as target
+$tampered = Join-Path $WorkDirectory 'tampered'
+[void][IO.Directory]::CreateDirectory($tampered)
+Copy-Item (Join-Path $packageDirectory 'KI-Scan-V480-K23-R2.zip*') $tampered
+[IO.File]::AppendAllText((Join-Path $tampered 'KI-Scan-V480-K23-R2.zip'), 'x')
+$arguments = Get-CommonArguments $testInstallation
+$arguments[1] = Join-Path $tampered 'KI-Scan-V480-K23-R2.zip'
+$programBefore = Get-Snapshot (Join-Path $testInstallation 'Programm') '*.py'
+$run = Invoke-Run 'Testinstallation' $arguments
+Add-Result 'T08 modified package: exit code 1, nothing changed' (($run.Code -eq 1) -and ((Get-Snapshot (Join-Path $testInstallation 'Programm') '*.py') -eq $programBefore)) ([string]$run.Code)
+$run = Invoke-Run 'Testinstallation' (Get-CommonArguments $production)
+Add-Result 'T09 production folder as target: exit code 1, production unchanged' (($run.Code -eq 1) -and ((Get-Snapshot $production) -eq $productionBefore)) ([string]$run.Code)
+
+# ---------------------------------------------------------------- T10: rollback; T11: hard abort while staging
+$run = Invoke-Run 'Rueckstellung'
+Add-Result 'T10 rollback: exit code 0, build K22, archive unchanged' (($run.Code -eq 0) -and ((Get-InstalledBuild $testInstallation) -eq 'V480-K22-20261222') -and ((Get-Snapshot $testInstallation '*.pdf') -eq $archiveBefore)) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
+
+$background = Start-Run 'Testinstallation'
+$staging = Join-Path $testInstallation 'Programm\.staging-v480'
+while ((-not (Test-Path -LiteralPath $staging)) -and (-not $background.Process.HasExited)) { Start-Sleep -Milliseconds 500 }
+$reached = Test-Path -LiteralPath $staging
+Start-Sleep -Seconds 20
+foreach ($attempt in 1..3) {
+    foreach ($process in Get-ChildPython) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 1
+}
+$background.Process.WaitForExit()
+Add-Result 'T11 installation killed during its tests: exit code 2' ($reached -and ($background.Process.ExitCode -eq 2)) ('reached ' + $reached + ', code ' + $background.Process.ExitCode)
+Add-Result 'T11 previous build and archive preserved' (((Get-InstalledBuild $testInstallation) -eq 'V480-K22-20261222') -and ((Get-Snapshot $testInstallation '*.pdf') -eq $archiveBefore)) (Get-InstalledBuild $testInstallation)
+Start-Sleep -Seconds 3
+$run = Invoke-Run 'Testinstallation'
+Add-Result 'T11 next call detects the open operation: exit code 1 and points to rollback' (($run.Code -eq 1) -and ($run.Text -match 'Aktion Rueckstellung')) ([string]$run.Code)
+$run = Invoke-Run 'Rueckstellung'
+Add-Result 'T11 rollback after the abort: exit code 0, build K22' (($run.Code -eq 0) -and ((Get-InstalledBuild $testInstallation) -eq 'V480-K22-20261222')) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
+
+# ---------------------------------------------------------------- T12: hard abort in the middle of the switch
+$env:KI_SCAN_INSTALL_FEHLER = 'umschaltung:exit'
+$previous = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+& $Python -B (Join-Path $ciDirectory 'install_step.py') (Join-Path $treeDirectory 'k23') 'install' $testInstallation 2>&1 | Out-File -LiteralPath (Join-Path $reportDirectory 'abort-during-switch.txt') -Encoding utf8
+$code = $LASTEXITCODE
+$ErrorActionPreference = $previous
+Remove-Item Env:KI_SCAN_INSTALL_FEHLER
+$stateFile = Join-Path $testInstallation 'Programm\installation.state.json'
+Add-Result 'T12 abort in the middle of the switch produced' (($code -eq 9) -and (Test-Path -LiteralPath $stateFile)) ([string]$code)
+$run = Invoke-Run 'Rueckstellung'
+Add-Result 'T12 rollback restores K22: exit code 0' (($run.Code -eq 0) -and ((Get-InstalledBuild $testInstallation) -eq 'V480-K22-20261222') -and (-not (Test-Path -LiteralPath $stateFile))) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
+$run = Invoke-Run 'Testinstallation'
+Add-Result 'T12 repetition succeeds: exit code 0, build K23, archive unchanged' (($run.Code -eq 0) -and ((Get-InstalledBuild $testInstallation) -eq 'V480-K23-20261223') -and ((Get-Snapshot $testInstallation '*.pdf') -eq $archiveBefore)) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
+
+# ---------------------------------------------------------------- T13: production changes during a run
+$foreignFile = Join-Path $production '01_Fertig\foreign.txt'
+$background = Start-Run 'Sicherung'
+$reached = Wait-ForText $background.File 'Vollsicherung der Testinstallation' $background.Process
+Set-Content -LiteralPath $foreignFile -Value 'created during the run'
+$background.Process.WaitForExit()
+Remove-Item -LiteralPath $foreignFile
+Add-Result 'T13 change in production is reported: exit code 3' ($reached -and ($background.Process.ExitCode -eq 3)) ('code ' + $background.Process.ExitCode)
+Add-Result 'T13 production back in its initial state' ((Get-Snapshot $production) -eq $productionBefore) 'difference'
+
+# ---------------------------------------------------------------- W10: upgrade paths, each twice; failing self-test
+$env:KI_SCAN_PAKET = Join-Path $treeDirectory 'k23'
+$env:KI_SCAN_ARBEIT = Join-Path $WorkDirectory 'up'
+foreach ($case in @(@('k14', 'full'), @('k22', 'full'), @('k22', 'selftest-failure'))) {
+    $name = $case[0] + '-' + $case[1]
+    $outputFile = Join-Path $reportDirectory "upgrade-$name.txt"
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    & $Python -B (Join-Path $ciDirectory 'upgrade_paths.py') $case[0] $case[1] 2>&1 | ForEach-Object { [string]$_ } | Out-File -LiteralPath $outputFile -Encoding utf8
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    Add-Result "W10 upgrade path $name" ($code -eq 0) ((Get-Content -LiteralPath $outputFile -Tail 6) -join ' | ')
+}
+
+# ---------------------------------------------------------------- Report
+if ($script:Failures -eq 0) { $verdict = 'F05 and W10: all cases passed. K22-W27 (restart of the computer) stays open: overall result remains INCOMPLETE.' }
+else { $verdict = "$($script:Failures) case(s) FAILED." }
+$report = @('KI-Scan K23 - Windows acceptance test, ' + (Get-Date -Format 'yyyy-MM-dd HH:mm'),
+            'PowerShell ' + $PSVersionTable.PSVersion + ', ' + [Environment]::OSVersion.VersionString, '') + @($script:Results.ToArray()) + @('', $verdict)
+[IO.File]::WriteAllLines((Join-Path $reportDirectory 'acceptance_report.txt'), [string[]]$report, (New-Object Text.UTF8Encoding($true)))
+$report | ForEach-Object { Write-Host $_ }
+if ($script:Failures -gt 0) { exit 1 }
+exit 0

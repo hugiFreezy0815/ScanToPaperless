@@ -1,0 +1,63 @@
+name: windows-acceptance
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/**'
+      - 'ci/**'
+      - '.github/workflows/windows-acceptance.yml'
+
+concurrency:
+  group: windows-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # older versions are taken from their tags
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.15'
+          allow-prereleases: true
+      - name: Tesseract and language models
+        shell: powershell
+        run: |
+          choco install tesseract -y --no-progress
+          $data = 'C:\Program Files\Tesseract-OCR\tessdata'
+          foreach ($language in 'deu', 'eng', 'fra', 'ita', 'osd') {
+            Invoke-WebRequest "https://github.com/tesseract-ocr/tessdata_fast/raw/main/$language.traineddata" -OutFile "$data\$language.traineddata"
+          }
+          & 'C:\Program Files\Tesseract-OCR\tesseract.exe' --version
+          & 'C:\Program Files\Tesseract-OCR\tesseract.exe' --list-langs
+      - name: Python environment
+        shell: powershell
+        run: |
+          python -m venv C:\kitest\venv
+          C:\kitest\venv\Scripts\python.exe -m pip install -q pymupdf==1.28.2 pillow zxing-cpp jsonschema qrcode
+          C:\kitest\venv\Scripts\python.exe -c "import sys, pymupdf, tkinter; print(sys.version)"
+      - name: Lay out product versions
+        shell: powershell
+        run: C:\kitest\venv\Scripts\python.exe -B ci\materialize_versions.py C:\kitest\tree
+      - name: Acceptance test (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\kitest\tree\ci\acceptance_windows.ps1 -WorkDirectory C:\kitest -Python C:\kitest\venv\Scripts\python.exe
+          exit $LASTEXITCODE
+      - name: Upload reports and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-reports
+          path: |
+            C:\kitest\bericht
+            C:\kitest\prot
+          if-no-files-found: warn
+          retention-days: 14
