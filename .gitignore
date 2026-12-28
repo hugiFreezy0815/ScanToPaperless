@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+*.zip
+*.log
+*.db
+*.db-wal
+*.db-shm
