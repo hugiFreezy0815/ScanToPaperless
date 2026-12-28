@@ -1,0 +1,42 @@
+# 0007. Threat model
+
+- Status: Proposed
+- Date: 2026-12-28
+- Issues: #14 (and #3, #4, #7, #8, #11)
+
+## Scope and assumptions
+
+One Windows PC, one user, local internal drive H:, local model (Ollama), private GitHub repository with Windows CI.
+Inputs: own scans and PDFs downloaded from portals (bank, insurer, authorities). Portal PDFs are untrusted input.
+
+## Assets
+
+| Asset | Why it matters |
+|---|---|
+| Personal documents, originals, OCR text, metadata | Private and financial data |
+| Correct name and folder | The two primary goals; a silent misfiling is a release blocker |
+| Archive availability | Only one disk holds the working data |
+| Integrity of program, dependencies and model | A compromised component can leak or corrupt documents |
+
+## Threats and controls
+
+| # | Threat | Existing control (K23) | V5 control |
+|---|---|---|---|
+| T1 | Document data leaves the PC | Model on `127.0.0.1`, proxy bypassed (`ki_scan_model_v480`); diagnostic export by positive list | Start check that Ollama listens only on loopback; cloud features off; network-blocked test (#7) |
+| T2 | Personal data committed to GitHub or in CI artifacts | Synthetic test data; isolation guard in self-tests | Secret and PII scans in CI; only synthetic data in artifacts (#14) |
+| T3 | Prompt injection changes a value (sender, date, name) | Text passed as data; schema output; sender must appear in text; document roles | Attack tests (#3); text-layer vs. render check (#7); `decide_filing()` (#13) |
+| T4 | Hidden or extra text in a portal PDF | – | Compare text layer with OCR of the rendered page (#7) |
+| T5 | Path injection through recognised values | `segment()` sanitiser, model returns IDs not paths | Full sanitising rules and inside-root check (#8) |
+| T6 | Malicious or oversized PDF (crash, hang, memory) | Timeouts on AI calls | Size, page, pixel and time limits; parsing in a worker process (#14) |
+| T7 | JavaScript, launch actions, embedded files | Not executed by PyMuPDF | Explicitly ignored and never extracted (#4) |
+| T8 | Signature lost or document altered | Original secured; corrections refuse signed PDFs | Byte copy plus incremental metadata (ADR-0003) |
+| T9 | Disk failure, theft, fire | Daily database backup with rotation | 3-2-1 backup, off-site copy, BitLocker on H: and backups (#11) |
+| T10 | Ransomware encrypts archive and backup | – | Versioned backups, one copy not permanently connected (#11) |
+| T11 | Compromised dependency, language file, model or installer | `pymupdf` pinned | Hash-pinned dependencies, verified downloads, Actions pinned by SHA, model digest, signed hash manifest for packages (#14) |
+| T12 | Other local process uses the unauthenticated Ollama API | Loopback only | Accepted risk for a single-user PC; documented |
+| T13 | Logs or database reveal content | No document text in logs; diagnostic positive list | Remove stored full text with the search (D-05); log review in #14 |
+
+## Accepted risks
+
+- T12 (local processes can reach Ollama) on a single-user PC.
+- Signed PDFs whose viewer rejects incremental updates keep their category in the database only (D-04).

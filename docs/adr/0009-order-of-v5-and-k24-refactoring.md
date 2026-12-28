@@ -1,0 +1,29 @@
+# 0009. Order of V5 and the K24 refactoring
+
+- Status: Proposed (depends on D-09 and D-10)
+- Date: 2026-12-28
+- Issues: #2; [refactoring plan](../refactoring-plan.md)
+
+## Context
+
+The K24 refactoring plan (product owner, 2026-12-28) is scheduled after the K23 acceptance: golden results,
+package structure, replacing the V4.6–V4.7.3 modules, English identifiers, a migration of persisted names (including
+top-level folders), and ruff for the whole code base. V5 changes the same modules. Doing both independently means
+two large rewrites of the same code and two archive migrations.
+
+## Decision
+
+1. Finish the K23 acceptance (unchanged).
+2. K24 steps 1–3: characterisation (golden results), package structure, replacement of the V4.6–V4.7.3 modules.
+   The V5 reference tests (#3) start here and reuse the golden results.
+3. V5 features (#4–#13) on the cleaned modules, written in English to CONTRIBUTING.md.
+4. One combined migration (#15 together with K24 step 5): new V5 root with English persisted names, registers and
+   rules converted, K14 root untouched (ADR-0008).
+5. K24 step 6 (ruff for everything) as part of the V5 CI baseline (#14).
+
+## Consequences
+
+- The K24 plan's risk "renaming the top-level folders moves every archived PDF" disappears: the new root is created
+  with the new names, legacy files are not moved.
+- The K24 assumption that category folders stay German is replaced by ADR-0004 (no category folders).
+- The refactoring plan needs an update after this record is accepted.
