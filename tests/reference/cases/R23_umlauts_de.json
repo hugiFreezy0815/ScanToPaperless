@@ -1,0 +1,50 @@
+{
+ "id": "R23_umlauts_de",
+ "purpose": "Umlauts stay in the folder name and in the metadata, the file name uses the compact style (D-01)",
+ "language": "de",
+ "sender_status": "known",
+ "tags": [
+  "umlauts"
+ ],
+ "setup": {
+  "confirmed": {
+   "Stadtwerke Mühlbeispiel AG": [
+    "Rechnung"
+   ]
+  },
+  "short_names": {
+   "Stadtwerke Mühlbeispiel AG": "Stadtwerke Mühlbeispiel"
+  }
+ },
+ "pages": [
+  [
+   "Stadtwerke Mühlbeispiel AG",
+   "Bachstrasse 3, 00000 Mühlbeispiel",
+   "Mühlbeispiel, 31. März 2026",
+   "Rechnung Strom März 2026",
+   "Betrag EUR 71.30",
+   "Stadtwerke Mühlbeispiel AG, Bachstrasse 3"
+  ]
+ ],
+ "model": {
+  "sender": "Stadtwerke Mühlbeispiel AG",
+  "doctype": "Rechnung",
+  "subject": "Rechnung Strom März 2026",
+  "route": "wohnen_energie",
+  "date": "2026-03-31"
+ },
+ "expected": {
+  "outcome": "filed",
+  "sender": "Stadtwerke Mühlbeispiel AG",
+  "date": "2026-03-31",
+  "doctype": "Rechnung",
+  "subject": "Strom März 2026",
+  "category": [
+   "Wohnen",
+   "Energie"
+  ],
+  "folder": "Stadtwerke Mühlbeispiel",
+  "name": "2026-03-31_Stadtwerke-Muehlbeispiel_Rechnung-Strom-Maerz-2026.pdf"
+ },
+ "set": "evaluation"
+}

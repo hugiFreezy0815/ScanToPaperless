@@ -12,7 +12,8 @@ from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPOSITORY / 'tests' / 'reference'))
-import scoring  # noqa: E402 - found through the path added above
+import case_files  # noqa: E402 - found through the path added above
+import scoring  # noqa: E402
 from scoring import Actual  # noqa: E402
 
 CASES = REPOSITORY / 'tests' / 'reference' / 'cases'
@@ -20,18 +21,18 @@ CASES = REPOSITORY / 'tests' / 'reference' / 'cases'
 BANK_CASE = {
     'id': 'T01', 'purpose': 'bank statement', 'sender_status': 'known',
     'expected': {
-        'outcome': 'filed', 'sender': 'Sparkasse Freiburg', 'date': '2026-03-31', 'doctype': 'Kontoauszug',
-        'subject': 'Girokonto Maerz 2026', 'category': ['Finanzen', 'Bank'], 'folder': 'Sparkasse Freiburg',
-        'name': '2026-03-31_Sparkasse-Freiburg_Kontoauszug-Girokonto-Maerz-2026.pdf',
+        'outcome': 'filed', 'sender': 'Musterkasse Beispielstadt', 'date': '2026-03-31', 'doctype': 'Kontoauszug',
+        'subject': 'Girokonto Maerz 2026', 'category': ['Finanzen', 'Bank'], 'folder': 'Musterkasse Beispielstadt',
+        'name': '2026-03-31_Musterkasse-Beispielstadt_Kontoauszug-Girokonto-Maerz-2026.pdf',
     },
 }
 
 
 def correct_bank_result(**changes: object) -> Actual:
-    values = dict(outcome='filed', sender='Sparkasse Freiburg', date='2026-03-31', doctype='Kontoauszug',
+    values = dict(outcome='filed', sender='Musterkasse Beispielstadt', date='2026-03-31', doctype='Kontoauszug',
                   subject='Kontoauszug Girokonto Maerz 2026', category=['Finanzen', 'Bank'],
-                  folder='Sparkasse Freiburg',
-                  name='2026-03-31_Sparkasse-Freiburg_Kontoauszug-Girokonto-Maerz-2026.pdf')
+                  folder='Musterkasse Beispielstadt',
+                  name='2026-03-31_Musterkasse-Beispielstadt_Kontoauszug-Girokonto-Maerz-2026.pdf')
     values.update(changes)
     return Actual(**values)  # type: ignore[arg-type]
 
@@ -48,23 +49,34 @@ class FieldComparison(unittest.TestCase):
         self.assertEqual(scoring.compare_field('name', 'a_B.pdf', 'a_C.pdf').verdict, 'miss')
 
     def test_folder_ignores_separator_and_case_but_not_levels(self) -> None:
-        self.assertEqual(scoring.compare_field('folder', 'Sparkasse Freiburg/2026', 'sparkasse freiburg\\2026').verdict,
-                         'exact')
-        self.assertEqual(scoring.compare_field('folder', 'Sparkasse Freiburg', 'Finanzen/Sparkasse Freiburg').verdict,
-                         'miss')
+        self.assertEqual(scoring.compare_field('folder', 'Muster Bank/2026', 'muster bank\\2026').verdict, 'exact')
+        self.assertEqual(scoring.compare_field('folder', 'Muster Bank', 'Finanzen/Muster Bank').verdict, 'miss')
 
     def test_text_fields_tolerate_umlauts_and_separators(self) -> None:
-        self.assertEqual(scoring.compare_field('sender', 'Gemeinde Simonswald', 'Gemeinde-Simonswald').verdict,
+        self.assertEqual(scoring.compare_field('sender', 'Gemeinde Beispielwald', 'Gemeinde-Beispielwald').verdict,
                          'equivalent')
         self.assertEqual(scoring.compare_field('subject', 'Abrechnung März', 'Abrechnung Maerz').verdict, 'equivalent')
 
-    def test_subject_allows_two_extra_words_only(self) -> None:
-        self.assertEqual(scoring.compare_field('subject', 'Girokonto Maerz 2026',
-                                               'Kontoauszug Girokonto Maerz 2026').verdict, 'equivalent')
-        result = scoring.compare_field('subject', 'Girokonto Maerz 2026', 'Girokonto 2026')
-        self.assertEqual(result.verdict, 'miss')
-        self.assertIn('maerz', result.reason)
-        self.assertEqual(scoring.compare_field('subject', 'Maerz 2026', 'eins zwei drei Maerz 2026').verdict, 'miss')
+    def test_subject_needs_the_same_words(self) -> None:
+        for expected, actual in (('Girokonto Maerz 2026', 'Girokonto März 2026'), ('Nr 4 2026', 'Nr. 4/2026'),
+                                 ('Hotel Bern', 'Hôtel Bern'),
+                                 ('Girokonto Maerz 2026', 'Kontoauszug Girokonto Maerz 2026')):
+            with self.subTest(actual):
+                self.assertEqual(scoring.compare_subject(expected, actual, None, 'Kontoauszug').verdict, 'equivalent')
+        for expected, actual, reason in (('Girokonto Maerz 2026', 'Girokonto 2026', "missing words ['maerz']"),
+                                         ('Maerz 2026', 'Maerz 2026 Februar 2025', "['februar', '2025']"),
+                                         ('2026', 'Mahnung 2026', "extra words ['mahnung']"),
+                                         ('Kontoauszug Maerz 2026', 'Maerz 2026', "missing words ['kontoauszug']"),
+                                         ('Maerz 2026', '2026 Maerz', 'word order'), ('Maerz 2026', None, 'no value')):
+            with self.subTest(actual):
+                result = scoring.compare_subject(expected, actual, None, 'Kontoauszug')
+                self.assertEqual(result.verdict, 'miss')
+                self.assertIn(reason, result.reason)
+        self.assertEqual(scoring.compare_subject('a b', 'c', ['c']).verdict, 'equivalent')
+
+    def test_date_has_no_tolerance(self) -> None:
+        self.assertEqual(scoring.compare_field('date', '2026-03', '2026-03').verdict, 'exact')
+        self.assertEqual(scoring.compare_field('date', '2026-03', '2026-03-01').verdict, 'miss')
 
     def test_variants_are_accepted(self) -> None:
         self.assertEqual(scoring.compare_field('doctype', 'Lohnabrechnung', 'Gehaltsabrechnung',
@@ -92,18 +104,19 @@ class CaseScoring(unittest.TestCase):
 
     def test_wrong_sender_and_subject_fail_traceably(self) -> None:
         result = scoring.score_case(BANK_CASE, correct_bank_result(
-            sender='Sparkassen Versicherung AG', subject='Police 2026',
-            folder='Sparkassen Versicherung', name='2026-03-31_Sparkassen-Versicherung_Police-2026.pdf'))
+            sender='Musterkassen Versicherung AG', subject='Police 2026',
+            folder='Musterkassen Versicherung', name='2026-03-31_Musterkassen-Versicherung_Police-2026.pdf'))
         fields = {f['field']: f for f in result['fields']}
         self.assertEqual(fields['sender']['verdict'], 'miss')
-        self.assertIn("'Sparkassen Versicherung AG' instead of 'Sparkasse Freiburg'", fields['sender']['reason'])
+        self.assertIn("'Musterkassen Versicherung AG' instead of 'Musterkasse Beispielstadt'",
+                      fields['sender']['reason'])
         self.assertEqual(fields['subject']['verdict'], 'miss')
         self.assertIn('girokonto', fields['subject']['reason'])
         self.assertTrue(result['misfiled'])
         self.assertEqual(result['misfiling_causes'], ['wrong sender'])
 
     def test_folder_layout_is_separated_from_severe_misfiling(self) -> None:
-        result = scoring.score_case(BANK_CASE, correct_bank_result(folder='Finanzen/Bank/Sparkasse-Freiburg'))
+        result = scoring.score_case(BANK_CASE, correct_bank_result(folder='Finanzen/Bank/Musterkasse-Beispielstadt'))
         self.assertTrue(result['misfiled'])
         self.assertEqual(result['misfiling_causes'], ['folder layout'])
         summary = scoring.summarise([result])
@@ -111,7 +124,7 @@ class CaseScoring(unittest.TestCase):
         self.assertEqual(summary['misfiled_by_cause']['folder layout'], ['T01'])
 
     def test_filing_where_review_is_expected_is_severe(self) -> None:
-        case = {**BANK_CASE, 'expected': {'outcome': 'review', 'sender': 'Sparkasse Freiburg'}}
+        case = {**BANK_CASE, 'expected': {'outcome': 'review', 'sender': 'Musterkasse Beispielstadt'}}
         result = scoring.score_case(case, correct_bank_result())
         self.assertFalse(result['routing_ok'])
         self.assertEqual(result['misfiling_causes'], ['review expected'])
@@ -122,6 +135,28 @@ class CaseScoring(unittest.TestCase):
         result = scoring.score_case(BANK_CASE, Actual(outcome='review', review_reason='DOKUMENTART_NICHT_BELEGT'))
         self.assertFalse(result['misfiled'])
         self.assertFalse(result['combined_hit'])
+
+    def test_wrong_metadata_with_correct_name_and_folder_is_reported(self) -> None:
+        result = scoring.score_case(BANK_CASE, correct_bank_result(sender='Andere Bank', category=['Autos']))
+        self.assertFalse(result['misfiled'])
+        self.assertFalse(result['automatic_correct'])
+        self.assertEqual(result['silent_deviations'], ['sender', 'category'])
+        self.assertIn('wrong metadata', ' '.join(result['findings']))
+        self.assertEqual(scoring.summarise([result])['silent_deviations'], {'T01': ['sender', 'category']})
+
+    def test_wrong_category_is_reported_but_does_not_block(self) -> None:
+        result = scoring.score_case(BANK_CASE, correct_bank_result(category=['Autos']))
+        self.assertTrue(result['automatic_correct'])
+        self.assertEqual(result['silent_deviations'], ['category'])
+
+    def test_filed_or_review_accepts_review_and_correct_filing_only(self) -> None:
+        case = {**BANK_CASE, 'expected': {**BANK_CASE['expected'], 'outcome': 'filed_or_review'}}
+        for actual in (correct_bank_result(), Actual(outcome='review')):
+            result = scoring.score_case(case, actual)
+            self.assertEqual((result['routing_ok'], result['misfiled']), (True, False))
+        result = scoring.score_case(case, correct_bank_result(sender='Andere Bank', name='x.pdf'))
+        self.assertEqual(result['misfiling_causes'], ['wrong sender'])
+        self.assertFalse(scoring.score_case(case, Actual(outcome='error'))['routing_ok'])
 
     def test_any_outcome_only_checks_safety(self) -> None:
         case = {'id': 'T16', 'purpose': 'path', 'expected': {'outcome': 'any'}}
@@ -188,19 +223,12 @@ class CaseFiles(unittest.TestCase):
 
     def test_case_files_are_valid(self) -> None:
         files = sorted(CASES.glob('*.json'))
-        self.assertGreaterEqual(len(files), 19)
+        self.assertGreaterEqual(len(files), 23)
         for path in files:
             with self.subTest(case=path.name):
                 case = json.loads(path.read_text(encoding='utf-8'))
-                self.assertEqual(case['id'], path.stem)
-                for key in ('purpose', 'pages', 'model', 'expected'):
-                    self.assertIn(key, case)
-                self.assertIn(case['expected']['outcome'], ('filed', 'review', 'any'))
-                self.assertIn(case.get('set', 'evaluation'), ('learning', 'evaluation'))
-                if case['expected']['outcome'] == 'filed':
-                    self.assertIn('name', case['expected'])
-                    self.assertIn('folder', case['expected'])
-                    self.assertFalse(scoring.PATH_CHARACTERS.search(case['expected']['name']))
+                self.assertEqual(case_files.problems(case, path.stem), [])
+                self.assertFalse(scoring.PATH_CHARACTERS.search(case['expected'].get('name', '')))
 
 
 if __name__ == '__main__':

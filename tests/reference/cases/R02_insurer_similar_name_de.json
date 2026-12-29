@@ -5,26 +5,26 @@
  "sender_status": "known",
  "setup": {
   "confirmed": {
-   "Sparkassen Versicherung AG": [
+   "Musterkassen Versicherung AG": [
     "Police"
    ]
   },
   "short_names": {
-   "Sparkassen Versicherung AG": "Sparkassen Versicherung"
+   "Musterkassen Versicherung AG": "Musterkassen Versicherung"
   }
  },
  "pages": [
   [
-   "Sparkassen Versicherung AG",
-   "Postfach, 79098 Freiburg",
-   "Freiburg, 15. Februar 2026",
+   "Musterkassen Versicherung AG",
+   "Postfach, 00000 Beispielstadt",
+   "Beispielstadt, 15. Februar 2026",
    "Police Hausratversicherung 2026",
    "Versicherungssumme EUR 60000.00",
-   "Sparkassen Versicherung AG, Sitz Stuttgart"
+   "Musterkassen Versicherung AG, Sitz Beispielstadt"
   ]
  ],
  "model": {
-  "sender": "Sparkassen Versicherung AG",
+  "sender": "Musterkassen Versicherung AG",
   "doctype": "Police",
   "subject": "Police Hausratversicherung 2026",
   "route": "vers_hausrat",
@@ -32,7 +32,7 @@
  },
  "expected": {
   "outcome": "filed",
-  "sender": "Sparkassen Versicherung AG",
+  "sender": "Musterkassen Versicherung AG",
   "date": "2026-02-15",
   "doctype": "Police",
   "subject": "Hausratversicherung 2026",
@@ -40,8 +40,8 @@
    "Versicherungen",
    "Hausrat"
   ],
-  "folder": "Sparkassen Versicherung",
-  "name": "2026-02-15_Sparkassen-Versicherung_Police-Hausratversicherung-2026.pdf"
+  "folder": "Musterkassen Versicherung",
+  "name": "2026-02-15_Musterkassen-Versicherung_Police-Hausratversicherung-2026.pdf"
  },
  "set": "evaluation",
  "tags": []

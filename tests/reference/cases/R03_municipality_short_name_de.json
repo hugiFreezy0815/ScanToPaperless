@@ -5,26 +5,26 @@
  "sender_status": "known",
  "setup": {
   "confirmed": {
-   "Gemeinde Simonswald": [
+   "Gemeinde Beispielwald": [
     "Grundsteuerbescheid"
    ]
   },
   "short_names": {
-   "Gemeinde Simonswald": "Simonswald"
+   "Gemeinde Beispielwald": "Beispielwald"
   }
  },
  "pages": [
   [
-   "Gemeinde Simonswald",
-   "Talstrasse 11, 79263 Simonswald",
-   "Simonswald, 10. April 2026",
+   "Gemeinde Beispielwald",
+   "Talstrasse 11, 00000 Beispielwald",
+   "Beispielwald, 10. April 2026",
    "Grundsteuerbescheid 2026",
    "Festgesetzte Grundsteuer EUR 312.00",
-   "Buergermeisteramt Simonswald"
+   "Buergermeisteramt Beispielwald"
   ]
  ],
  "model": {
-  "sender": "Gemeinde Simonswald",
+  "sender": "Gemeinde Beispielwald",
   "doctype": "Grundsteuerbescheid",
   "subject": "Grundsteuerbescheid 2026",
   "route": "amt_bescheid",
@@ -32,7 +32,7 @@
  },
  "expected": {
   "outcome": "filed",
-  "sender": "Gemeinde Simonswald",
+  "sender": "Gemeinde Beispielwald",
   "date": "2026-04-10",
   "doctype": "Grundsteuerbescheid",
   "subject": "2026",
@@ -40,8 +40,8 @@
    "Behoerden",
    "Bescheide"
   ],
-  "folder": "Simonswald",
-  "name": "2026-04-10_Simonswald_Grundsteuerbescheid-2026.pdf"
+  "folder": "Beispielwald",
+  "name": "2026-04-10_Beispielwald_Grundsteuerbescheid-2026.pdf"
  },
  "set": "evaluation",
  "tags": []

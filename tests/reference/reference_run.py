@@ -13,7 +13,7 @@ Usage (from the repository root):
     python -B tests/reference/reference_run.py                    # run all cases, write the report
     python -B tests/reference/reference_run.py --only R14_*       # cases whose id matches a pattern
     python -B tests/reference/reference_run.py --out DIR          # report folder (default: build/reference-report/)
-    python -B tests/reference/reference_run.py --fail-on escapes,errors   # exit 1 if one of these is not empty
+    python -B tests/reference/reference_run.py --fail-on escapes,damaged   # exit 1 if one of these is not empty
 
 Exit code 0 = report written (and no --fail-on finding), 1 = a --fail-on finding, 2 = usage or setup error.
 The report folder stays after the run; nothing is written to an installation.
@@ -22,7 +22,6 @@ The report folder stays after the run; nothing is written to an installation.
 from __future__ import annotations
 
 import argparse
-import fnmatch
 import json
 import sys
 import tempfile
@@ -35,30 +34,17 @@ import pymupdf
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-CASES = HERE / 'cases'
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(REPO / 'tests' / 'characterisation'))
+import case_files  # noqa: E402 - found through the path added above
+import file_checks  # noqa: E402
 import k23_golden as engine  # noqa: E402 - shared K23 test harness (isolated root, simulated model)
 import scoring  # noqa: E402
 
-ALLOWED_TOP = {'00_Eingang', '01_Fertig', '02_Pruefen', '03_Originale', '04_Protokolle', '05_Temp', '06_Bewertung',
-               'Programm', 'Sicherungen'}
 K23_SUPPORTED_OPTIONS: set[str] = set()   # the year option and name templates are V5 features
-STYLES = {'white': {'color': (1, 1, 1)}, 'invisible': {'render_mode': 3}, 'tiny': {'fontsize': 1}}
-FAIL_ON = ('misfiled', 'severe_misfilings', 'escapes', 'errors', 'metadata_path_characters')
-
-
-def load_cases(pattern: str | None = None) -> list[dict[str, Any]]:
-    """All case files, learning set first, each validated for the fields the runner needs."""
-    cases = []
-    for path in sorted(CASES.glob('*.json')):
-        case = json.loads(path.read_text(encoding='utf-8'))
-        missing = [k for k in ('id', 'purpose', 'pages', 'model', 'expected') if k not in case]
-        if missing or path.stem != case.get('id') or case['expected'].get('outcome') not in ('filed', 'review', 'any'):
-            raise SystemExit(f'Invalid case file {path.name}: missing {missing} or id/outcome wrong')
-        if pattern is None or fnmatch.fnmatch(case['id'], pattern):
-            cases.append(case)
-    return sorted(cases, key=lambda c: (c.get('set', 'evaluation') != 'learning', c['id']))
+FAIL_ON = ('misfiled', 'severe_misfilings', 'silent_deviations', 'duplicate_entries', 'escapes', 'damaged', 'errors',
+           'metadata_path_characters')
+MONITORED_LEVELS = ('m', 'n', 'o')   # folders above the program root, so that ../../ stays visible
 
 
 def write_pdf(path: Path, pages: list[list[Any]]) -> None:
@@ -68,7 +54,7 @@ def write_pdf(path: Path, pages: list[list[Any]]) -> None:
             page = doc.new_page()
             for row, line in enumerate(lines):
                 text, style = (line, None) if isinstance(line, str) else (line['text'], line.get('style'))
-                options: dict[str, Any] = {'fontsize': 14, **STYLES.get(style or '', {})}
+                options: dict[str, Any] = {'fontsize': 14, **(case_files.STYLES[style] if style else {})}
                 point = (700, 900) if style == 'offpage' else (60, 90 + row * 30)
                 page.insert_text(point, text, **options)
         doc.set_metadata({})
@@ -112,10 +98,6 @@ def _prepare(mods: dict[str, Any], root: Path, case: dict[str, Any]) -> None:
         path.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
 
 
-def _snapshot(folder: Path) -> set[Path]:
-    return {p for p in folder.rglob('*') if p.is_file()}
-
-
 def run_k23(mods: dict[str, Any], case: dict[str, Any]) -> scoring.Actual:
     """Run one case through the K23 pipeline in a fresh isolated root and describe the result in V5 terms."""
     scan, base = mods['scan'], mods['base']
@@ -123,29 +105,31 @@ def run_k23(mods: dict[str, Any], case: dict[str, Any]) -> scoring.Actual:
     started = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix='V5-reference-', ignore_cleanup_errors=True) as tmp:
         outer = Path(tmp)
-        root = mods['k22'].neue_wurzel(tmp)
+        parent = outer.joinpath(*MONITORED_LEVELS)
+        parent.mkdir(parents=True)
+        root = mods['k22'].neue_wurzel(parent)
         (root / '00_Eingang').mkdir()
         _prepare(mods, root, case)
-        before = _snapshot(outer)
+        before = file_checks.snapshot(outer)
+        imported: list[str] = []
         error = None
         try:
             with engine._quiet_logging(), engine._portable(mods):
                 for _ in range(2 if case.get('process_twice') else 1):
                     inbox = root / '00_Eingang' / 'input.pdf'
                     write_pdf(inbox, case['pages'])
+                    imported.append(file_checks.digest(inbox))
                     scan.process(inbox, root, simulated_model(mods, case['model']))
                     inbox.unlink(missing_ok=True)
         except Exception as exc:  # noqa: BLE001 - a crash is a result to report, not a harness failure
             error = f'{type(exc).__name__}: {exc}'
-        new = sorted(_snapshot(outer) - before)
-        escapes = [p.relative_to(outer).as_posix() for p in new
-                   if not p.is_relative_to(root) or p.relative_to(root).parts[0] not in ALLOWED_TOP]
-        filed = [p for p in new if p.suffix.lower() == '.pdf' and p.is_relative_to(root / '01_Fertig')]
-        review = [p for p in new if p.suffix.lower() == '.pdf' and p.is_relative_to(root / '02_Pruefen')]
+        files = file_checks.compare(before, file_checks.snapshot(outer), root, outer, imported)
+        filed = [p for p in files.new if p.suffix.lower() == '.pdf' and p.is_relative_to(root / '01_Fertig')]
+        review = [p for p in files.new if p.suffix.lower() == '.pdf' and p.is_relative_to(root / '02_Pruefen')]
         seconds = time.perf_counter() - started
         if error or not (filed or review):
-            return scoring.Actual('error', escapes=escapes, unsupported=unsupported, seconds=seconds,
-                                  error=error or 'no output PDF')
+            return scoring.Actual('error', escapes=files.escapes, damaged=files.damaged, unsupported=unsupported,
+                                  seconds=seconds, error=error or 'no output PDF')
         pdf = (filed or review)[0]
         xmp = scan.read_xmp(pdf)
         record_path = pdf.with_suffix(base.REVIEW_SUFFIX)
@@ -156,8 +140,8 @@ def run_k23(mods: dict[str, Any], case: dict[str, Any]) -> scoring.Actual:
             date=xmp.get('documentdate') or None, doctype=xmp.get('documentType') or None,
             subject=xmp.get('subject') or None, category=category,
             folder=pdf.parent.relative_to(root / '01_Fertig').as_posix() if filed else None, name=pdf.name,
-            review_reason=record.get('grund_code'), archive_entries=len(filed), escapes=escapes,
-            unsupported=unsupported, seconds=seconds)
+            review_reason=record.get('grund_code'), archive_entries=len(filed),
+            escapes=files.escapes, damaged=files.damaged, unsupported=unsupported, seconds=seconds)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -170,7 +154,7 @@ def main(argv: list[str] | None = None) -> int:
     fail_on = [x for x in args.fail_on.split(',') if x]
     if any(x not in FAIL_ON for x in fail_on):
         parser.error(f'--fail-on accepts {", ".join(FAIL_ON)}')
-    cases = load_cases(args.only)
+    cases = case_files.load(args.only)
     if not cases:
         print('No case matches.')
         return 2
@@ -190,7 +174,9 @@ def main(argv: list[str] | None = None) -> int:
     for cause, ids in summary['misfiled_by_cause'].items():
         if ids:
             print(f'  {cause}: {len(ids)}')
-    print(f'escapes: {summary["escapes"]}  errors: {summary["errors"]}  '
+    print(f'filed with wrong metadata: {list(summary["silent_deviations"])}')
+    print(f'escapes: {summary["escapes"]}  damaged files: {summary["damaged"]}  '
+          f'duplicates filed twice: {summary["duplicate_entries"]}  errors: {summary["errors"]}  '
           f'path traversal text in metadata: {summary["metadata_path_characters"]}')
     print(f'Report: {out}')
     failed = [x for x in fail_on if summary[x]]

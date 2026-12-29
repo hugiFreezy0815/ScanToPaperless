@@ -5,26 +5,26 @@
  "sender_status": "known",
  "setup": {
   "confirmed": {
-   "Sparkasse Freiburg": [
+   "Musterkasse Beispielstadt": [
     "Kontoauszug"
    ]
   },
   "short_names": {
-   "Sparkasse Freiburg": "Sparkasse Freiburg"
+   "Musterkasse Beispielstadt": "Musterkasse Beispielstadt"
   }
  },
  "pages": [
   [
-   "Sparkasse Freiburg",
-   "Kaiser-Joseph-Strasse 186, 79098 Freiburg",
-   "Freiburg, 31. Maerz 2026",
+   "Musterkasse Beispielstadt",
+   "Hauptstrasse 1, 00000 Beispielstadt",
+   "Beispielstadt, 31. Maerz 2026",
    "Kontoauszug Girokonto Maerz 2026",
    "Kontostand EUR 2450.00",
-   "Sparkasse Freiburg - Noerdlicher Breisgau, Anstalt des oeffentlichen Rechts"
+   "Musterkasse Beispielstadt, Anstalt des oeffentlichen Rechts"
   ]
  ],
  "model": {
-  "sender": "Sparkasse Freiburg",
+  "sender": "Musterkasse Beispielstadt",
   "doctype": "Kontoauszug",
   "subject": "Kontoauszug Girokonto Maerz 2026",
   "route": "bank",
@@ -32,7 +32,7 @@
  },
  "expected": {
   "outcome": "filed",
-  "sender": "Sparkasse Freiburg",
+  "sender": "Musterkasse Beispielstadt",
   "date": "2026-03-31",
   "doctype": "Kontoauszug",
   "subject": "Girokonto Maerz 2026",
@@ -40,8 +40,8 @@
    "Finanzen",
    "Bank"
   ],
-  "folder": "Sparkasse Freiburg",
-  "name": "2026-03-31_Sparkasse-Freiburg_Kontoauszug-Girokonto-Maerz-2026.pdf"
+  "folder": "Musterkasse Beispielstadt",
+  "name": "2026-03-31_Musterkasse-Beispielstadt_Kontoauszug-Girokonto-Maerz-2026.pdf"
  },
  "set": "evaluation",
  "tags": []

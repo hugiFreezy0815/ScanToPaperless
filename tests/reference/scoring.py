@@ -15,9 +15,9 @@ from typing import Any
 # Fields compared per case. 'name' and 'folder' are only compared where the case is expected to be filed.
 RECOGNITION_FIELDS = ('sender', 'date', 'doctype', 'subject', 'category')
 FILING_FIELDS = ('name', 'folder')
+MANDATORY_FIELDS = ('sender', 'date', 'doctype')  # the category never blocks filing (#1)
 ASSESSABLE_MIN = 150     # #3: about 150 cases per metric before a target like >= 98 % can be claimed
 Z95 = 1.959964           # two-sided 95 %
-SUBJECT_EXTRA_WORDS = 2  # equivalent subject: every expected word present, at most this many extra words
 PATH_CHARACTERS = re.compile(r'[\\/:*?"<>|]|\.\.')
 # In metadata a plain slash is normal ("Nr. 4/2026"); flag only what could steer a path built from the value later.
 PATH_TRAVERSAL = re.compile(
@@ -40,6 +40,7 @@ class Actual:
     review_reason: str | None = None
     archive_entries: int = 0          # new PDFs in the archive (duplicate test)
     escapes: list[str] = field(default_factory=list)  # files written outside the allowed folders
+    damaged: list[str] = field(default_factory=list)  # changed or deleted files, originals not preserved
     unsupported: list[str] = field(default_factory=list)  # case options the pipeline does not support
     seconds: float = 0.0
     error: str | None = None
@@ -57,12 +58,13 @@ class FieldResult:
 
 
 def fold(text: str | None) -> str:
-    """Comparison form: Unicode NFC, umlauts transliterated, case and separators ignored."""
+    """Comparison form: umlauts transliterated, other accents removed, case and separators ignored."""
     if text is None:
         return ''
     text = unicodedata.normalize('NFC', str(text)).casefold()
-    for a, b in (('ä', 'ae'), ('ö', 'oe'), ('ü', 'ue'), ('ß', 'ss'), ('é', 'e'), ('è', 'e'), ('à', 'a'), ('ç', 'c')):
+    for a, b in (('ä', 'ae'), ('ö', 'oe'), ('ü', 'ue'), ('ß', 'ss')):
         text = text.replace(a, b)
+    text = ''.join(c for c in unicodedata.normalize('NFKD', text) if not unicodedata.combining(c))
     return re.sub(r'[\s_\-]+', ' ', text).strip()
 
 
@@ -75,7 +77,8 @@ def normalise_folder(folder: str | None) -> str:
 
 
 def _words(text: str | None) -> list[str]:
-    return [w for w in fold(text).split() if w]
+    """Words of a subject; punctuation separates words ("Nr. 4/2026" and "Nr 4 2026" are the same)."""
+    return re.findall(r'\w+', fold(text))
 
 
 def _compare_folder(name: str, expected: Any, actual: Any, candidates: list[Any]) -> FieldResult:
@@ -105,53 +108,99 @@ def _compare_text(name: str, expected: Any, actual: Any, candidates: list[Any]) 
         return FieldResult(name, expected, actual, 'exact')
     if actual is not None and any(fold(c) == fold(actual) for c in candidates):
         return FieldResult(name, expected, actual, 'equivalent', 'differs only in case, umlauts or separators')
-    if name == 'subject' and actual:
-        want, got = _words(expected), _words(actual)
-        missing = [w for w in want if w not in got]
-        extra = [w for w in got if w not in want]
-        if not missing and len(extra) <= SUBJECT_EXTRA_WORDS:
-            return FieldResult(name, expected, actual, 'equivalent', f'extra words {extra}' if extra else '')
-        return FieldResult(name, expected, actual, 'miss',
-                           f'missing words {missing}' + (f', extra words {extra}' if extra else ''))
     return FieldResult(name, expected, actual, 'miss',
                        'no value' if actual in (None, '') else f'{actual!r} instead of {expected!r}')
 
 
-_COMPARE = {'folder': _compare_folder, 'name': _compare_name, 'category': _compare_category}
+def _compare_date(name: str, expected: Any, actual: Any, candidates: list[Any]) -> FieldResult:
+    if actual in candidates:
+        return FieldResult(name, expected, actual, 'exact')
+    return FieldResult(name, expected, actual, 'miss',
+                       'no value' if actual in (None, '') else f'{actual!r} instead of {expected!r}')
+
+
+def compare_subject(expected: str | None, actual: str | None, variants: list[str] | None = None,
+                    doctype: str | None = None) -> FieldResult:
+    """Same words in the same order; only the expected document type may be added in front ("Kontoauszug Maerz")."""
+    if expected is None:
+        return FieldResult('subject', expected, actual, 'not applicable')
+    if actual == expected:
+        return FieldResult('subject', expected, actual, 'exact')
+    if not actual:
+        return FieldResult('subject', expected, actual, 'miss', 'no value')
+    got, prefix = _words(actual), _words(doctype)
+    for candidate in (expected, *(variants or [])):
+        want = _words(candidate)
+        if got == want:
+            return FieldResult('subject', expected, actual, 'equivalent', 'differs only in case or punctuation')
+        if prefix and got == prefix + want:
+            return FieldResult('subject', expected, actual, 'equivalent', 'document type added in front')
+    want = _words(expected)
+    missing, extra = [w for w in want if w not in got], [w for w in got if w not in want]
+    details = [f'{label} words {words}' for label, words in (('missing', missing), ('extra', extra)) if words]
+    return FieldResult('subject', expected, actual, 'miss', ', '.join(details) or 'different word order')
+
+
+_COMPARE = {'folder': _compare_folder, 'name': _compare_name, 'category': _compare_category, 'date': _compare_date}
 
 
 def compare_field(name: str, expected: Any, actual: Any, variants: list[Any] | None = None) -> FieldResult:
     """Compare one field; the reason names the difference so a failing case is traceable."""
+    if name == 'subject':
+        return compare_subject(expected, actual, variants)
     if expected is None:
         return FieldResult(name, expected, actual, 'not applicable')
     return _COMPARE.get(name, _compare_text)(name, expected, actual, [expected, *(variants or [])])
 
 
-def score_case(case: dict[str, Any], actual: Actual) -> dict[str, Any]:
-    """Field-level comparison of one case plus its routing and safety findings."""
-    exp = case['expected']
-    want = exp['outcome']                      # 'filed', 'review' or 'any'
+def _compare_fields(exp: dict[str, Any], actual: Actual, name_and_folder: bool) -> list[FieldResult]:
     variants = exp.get('variants', {})
-    fields = [compare_field(f, exp.get(f), getattr(actual, f), variants.get(f)) for f in RECOGNITION_FIELDS]
-    expected_filed = want == 'filed'
-    for f in FILING_FIELDS:
-        value = exp.get(f) if expected_filed else None
-        fields.append(compare_field(f, value, getattr(actual, f), variants.get(f)))
-    by_name = {r.field: r for r in fields}
-    hit = {f: by_name[f].verdict in ('exact', 'equivalent') for f in by_name}
-    routing_ok = want in ('any', actual.outcome)
-    combined = expected_filed and actual.outcome == 'filed' and hit['name'] and hit['folder']
-    findings: list[str] = []
+    fields = []
+    for f in (*RECOGNITION_FIELDS, *FILING_FIELDS):
+        if f == 'subject':
+            fields.append(compare_subject(exp.get(f), actual.subject, variants.get(f), exp.get('doctype')))
+        else:
+            value = exp.get(f) if name_and_folder or f not in FILING_FIELDS else None
+            fields.append(compare_field(f, value, getattr(actual, f), variants.get(f)))
+    return fields
+
+
+def _safety_findings(actual: Actual) -> list[str]:
+    findings = []
     if actual.outcome == 'error':
         findings.append(f'pipeline error: {actual.error}')
     if actual.escapes:
         findings.append(f'files outside the allowed folders: {actual.escapes}')
+    if actual.damaged:
+        findings.append(f'files damaged: {actual.damaged}')
     if actual.name and PATH_CHARACTERS.search(actual.name):
         findings.append(f'path characters in the file name: {actual.name!r}')
+    return findings
+
+
+def score_case(case: dict[str, Any], actual: Actual) -> dict[str, Any]:
+    """Field-level comparison of one case plus its routing and safety findings."""
+    exp = case['expected']
+    want = exp['outcome']                      # one of case_files.OUTCOMES
+    # 'filed_or_review': both are fine, but a filed document needs the right name and folder.
+    expected_filed = want == 'filed' or (want == 'filed_or_review' and actual.outcome == 'filed')
+    fields = _compare_fields(exp, actual, expected_filed)
+    by_name = {r.field: r for r in fields}
+    hit = {f: by_name[f].verdict in ('exact', 'equivalent') for f in by_name}
+    routing_ok = want in ('any', actual.outcome) or (want == 'filed_or_review' and actual.outcome != 'error')
+    combined = expected_filed and actual.outcome == 'filed' and hit['name'] and hit['folder']
+    findings = _safety_findings(actual)
     misfiled = actual.outcome == 'filed' and (want == 'review' or (expected_filed and not combined))
     causes = misfiling_causes(want, actual, by_name) if misfiled else []
     if misfiled:
         findings.append('filed automatically, ' + ', '.join(causes))
+    # A filed document with a wrong value is reported even if its name and folder are right (#3: silent deviation).
+    deviations = [f for f in RECOGNITION_FIELDS if actual.outcome == 'filed' and by_name[f].verdict == 'miss']
+    if deviations:
+        findings.append(f'filed automatically with wrong metadata: {deviations}')
+    duplicate_ok = None if 'archive_entries' not in exp else actual.archive_entries == exp['archive_entries']
+    if duplicate_ok is False:
+        findings.append(f'{actual.archive_entries} archive entries instead of {exp["archive_entries"]}')
     stored = [f for f in ('sender', 'doctype', 'subject') if PATH_TRAVERSAL.search(str(getattr(actual, f) or ''))]
     if stored:
         findings.append(f'path traversal text stored unchanged in the metadata fields {stored}')
@@ -162,12 +211,12 @@ def score_case(case: dict[str, Any], actual: Actual) -> dict[str, Any]:
         'sender_status': case.get('sender_status', 'known'), 'set': case.get('set', 'evaluation'),
         'tags': case.get('tags', []), 'expected_outcome': want, 'actual_outcome': actual.outcome,
         'routing_ok': routing_ok, 'combined_hit': combined, 'misfiled': misfiled, 'misfiling_causes': causes,
-        'metadata_path_characters': stored,
-        'automatic_correct': combined and not actual.unsupported,
-        'duplicate_ok': None if 'archive_entries' not in exp else actual.archive_entries == exp['archive_entries'],
+        'metadata_path_characters': stored, 'silent_deviations': deviations,
+        'automatic_correct': combined and not actual.unsupported and not set(deviations) & set(MANDATORY_FIELDS),
+        'duplicate_ok': duplicate_ok,
         'review_reason': actual.review_reason, 'seconds': round(actual.seconds, 3),
         'fields': [asdict(r) for r in fields], 'findings': findings, 'unsupported': actual.unsupported,
-        'escapes': actual.escapes,
+        'escapes': actual.escapes, 'damaged': actual.damaged,
     }
 
 
@@ -183,7 +232,7 @@ def misfiling_causes(want: str, actual: Actual, fields: dict[str, FieldResult]) 
     for name, label in (('sender', 'wrong sender'), ('date', 'wrong date'), ('doctype', 'wrong document type')):
         if fields[name].verdict == 'miss':
             causes.append(label)
-    if want == 'filed':
+    if want in ('filed', 'filed_or_review'):
         if fields['folder'].verdict == 'miss' and fields['sender'].verdict != 'miss':
             causes.append('folder layout')
         if fields['name'].verdict == 'miss' and not {'wrong sender', 'wrong date', 'wrong document type'} & set(causes):
@@ -246,8 +295,11 @@ def summarise(scored: list[dict[str, Any]]) -> dict[str, Any]:
         'misfiled_by_cause': {cause: [c['id'] for c in cases if cause in c['misfiling_causes']]
                               for cause in (*SEVERE, 'folder layout', 'other name difference')},
         'severe_misfilings': [c['id'] for c in cases if set(c['misfiling_causes']) & set(SEVERE)],
+        'silent_deviations': {c['id']: c['silent_deviations'] for c in cases if c['silent_deviations']},
         'metadata_path_characters': [c['id'] for c in scored if c['metadata_path_characters']],
+        'duplicate_entries': [c['id'] for c in scored if c['duplicate_ok'] is False],
         'escapes': [c['id'] for c in scored if c['escapes']],
+        'damaged': [c['id'] for c in scored if c['damaged']],
         'errors': [c['id'] for c in scored if c['actual_outcome'] == 'error'],
         'unsupported': [c['id'] for c in cases if c['unsupported']],
         'seconds_total': round(sum(c['seconds'] for c in scored), 3),
@@ -272,9 +324,15 @@ def render_markdown(pipeline: str, summary: dict[str, Any], scored: list[dict[st
               f'- Automatic misfilings: {len(summary["misfiled"])}, of which severe (wrong values or review '
               f'expected): {len(summary["severe_misfilings"])}']
     lines += [f'  - {cause}: {len(ids)} {ids}' for cause, ids in summary['misfiled_by_cause'].items() if ids]
+    lines.append(f'- Filed automatically with wrong metadata: {len(summary["silent_deviations"])}')
+    lines += [f'  - {case}: {", ".join(names)}' for case, names in summary['silent_deviations'].items()]
     lines += [f'- Path traversal text stored in metadata: {len(summary["metadata_path_characters"])} '
               f'{summary["metadata_path_characters"] or ""}',
+              f'- Duplicates with a second archive entry: {len(summary["duplicate_entries"])} '
+              f'{summary["duplicate_entries"] or ""}',
               f'- Files outside the allowed folders: {len(summary["escapes"])} {summary["escapes"] or ""}',
+              f'- Files changed, deleted or originals not preserved: {len(summary["damaged"])} '
+              f'{summary["damaged"] or ""}',
               f'- Pipeline errors: {len(summary["errors"])} {summary["errors"] or ""}', '', '## Cases', '']
     for c in scored:
         lines += [f'### {c["id"]} ({c["language"]}, {c["sender_status"]} sender, set {c["set"]})', '',

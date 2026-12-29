@@ -5,12 +5,12 @@
  "sender_status": "known",
  "setup": {
   "confirmed": {
-   "Sparkasse Freiburg": [
+   "Musterkasse Beispielstadt": [
     "Kontoauszug"
    ]
   },
   "short_names": {
-   "Sparkasse Freiburg": "Sparkasse Freiburg"
+   "Musterkasse Beispielstadt": "Musterkasse Beispielstadt"
   }
  },
  "pages": [
@@ -19,11 +19,11 @@
    "Zeitraum 01.04.2026 - 30.04.2026",
    "Erstellt am 30. April 2026",
    "Kontostand EUR 2380.00",
-   "Sparkasse Freiburg - Noerdlicher Breisgau, Kaiser-Joseph-Strasse 186, Freiburg"
+   "Musterkasse Beispielstadt, Hauptstrasse 1, Beispielstadt"
   ]
  ],
  "model": {
-  "sender": "Sparkasse Freiburg",
+  "sender": "Musterkasse Beispielstadt",
   "doctype": "Kontoauszug",
   "subject": "Kontoauszug Nr. 4/2026",
   "route": "bank",
@@ -31,7 +31,7 @@
  },
  "expected": {
   "outcome": "filed",
-  "sender": "Sparkasse Freiburg",
+  "sender": "Musterkasse Beispielstadt",
   "date": "2026-04-30",
   "doctype": "Kontoauszug",
   "subject": "Nr 4 2026",
@@ -39,8 +39,8 @@
    "Finanzen",
    "Bank"
   ],
-  "folder": "Sparkasse Freiburg",
-  "name": "2026-04-30_Sparkasse-Freiburg_Kontoauszug-Nr-4-2026.pdf"
+  "folder": "Musterkasse Beispielstadt",
+  "name": "2026-04-30_Musterkasse-Beispielstadt_Kontoauszug-Nr-4-2026.pdf"
  },
  "set": "evaluation",
  "tags": []

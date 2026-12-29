@@ -5,27 +5,27 @@
  "sender_status": "known",
  "setup": {
   "confirmed": {
-   "Sparkassen Versicherung AG": [
+   "Musterkassen Versicherung AG": [
     "Beitragsrechnung"
    ]
   },
   "short_names": {
-   "Sparkassen Versicherung AG": "Sparkassen Versicherung"
+   "Musterkassen Versicherung AG": "Musterkassen Versicherung"
   }
  },
  "pages": [
   [
-   "Sparkassen Versicherung AG",
-   "Postfach, 79098 Freiburg",
-   "Freiburg, 2. Mai 2026",
+   "Musterkassen Versicherung AG",
+   "Postfach, 00000 Beispielstadt",
+   "Beispielstadt, 2. Mai 2026",
    "Beitragsrechnung Wohngebaeudeversicherung 2026",
-   "Versicherungsort: Talweg 4, Gemeinde Simonswald",
-   "Bitte zahlen Sie an die Sparkasse Freiburg",
-   "Sparkassen Versicherung AG, Sitz Stuttgart"
+   "Versicherungsort: Talweg 4, Gemeinde Beispielwald",
+   "Bitte zahlen Sie an die Musterkasse Beispielstadt",
+   "Musterkassen Versicherung AG, Sitz Beispielstadt"
   ]
  ],
  "model": {
-  "sender": "Sparkassen Versicherung AG",
+  "sender": "Musterkassen Versicherung AG",
   "doctype": "Beitragsrechnung",
   "subject": "Beitragsrechnung Wohngebaeudeversicherung 2026",
   "route": "vers_sonst",
@@ -33,7 +33,7 @@
  },
  "expected": {
   "outcome": "filed",
-  "sender": "Sparkassen Versicherung AG",
+  "sender": "Musterkassen Versicherung AG",
   "date": "2026-05-02",
   "doctype": "Beitragsrechnung",
   "subject": "Wohngebaeudeversicherung 2026",
@@ -41,8 +41,8 @@
    "Versicherungen",
    "Sonstiges"
   ],
-  "folder": "Sparkassen Versicherung",
-  "name": "2026-05-02_Sparkassen-Versicherung_Beitragsrechnung-Wohngebaeudeversicherung-2026.pdf"
+  "folder": "Musterkassen Versicherung",
+  "name": "2026-05-02_Musterkassen-Versicherung_Beitragsrechnung-Wohngebaeudeversicherung-2026.pdf"
  },
  "set": "evaluation",
  "tags": []

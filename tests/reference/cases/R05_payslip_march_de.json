@@ -1,6 +1,6 @@
 {
  "id": "R05_payslip_march_de",
- "purpose": "Payslip: issue date in front, period in the subject (D-08)",
+ "purpose": "Payslip: issue date in front, period in the subject (D-08), the metadata subject keeps the document type (#3 R1)",
  "language": "de",
  "sender_status": "known",
  "setup": {
@@ -35,7 +35,7 @@
   "sender": "Alpenblick Treuhand AG",
   "date": "2026-03-25",
   "doctype": "Lohnabrechnung",
-  "subject": "Maerz 2026",
+  "subject": "Lohnabrechnung Maerz 2026",
   "category": [
    "Arbeit",
    "Lohnabrechnungen"
