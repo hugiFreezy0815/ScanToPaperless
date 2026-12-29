@@ -32,14 +32,28 @@ every push: start it by hand at the end of the step (see "Test levels" in the [R
      `ki_scan_retry_v46`, `ki_scan_control_v473`, `ki_scan_review_v46`, `ki_scan_diagnose_v4732`, their two
      self-tests and the installers for V4.7.3 and V4.7.3.2. Installed copies on existing installations are left
      untouched, as the installer does for every file it does not list.
-   - **3b**: fold the remaining old layers into the V4.8 modules from the bottom up, one layer per pull request,
-     each with the golden results and the regression suite unchanged: (1) `ki_scan_text_v46`,
-     `ki_scan_ocr_v46`, `ki_scan_ocr_repair_v46` into the V4.8 OCR and text code; (2) `ki_scan_quality_v46_r24`,
-     `ki_scan_identity_v46_r26`, `ki_scan_final_v46` into the analysis core; (3) `ki_scan_scoring_v473` and
-     `ki_scan_core_v473` (with `ki_scan_ursache_v480`'s use of it); (4) `ki_scan_v473`, `ki_scan_v46`,
-     `ki_scan_v45` into the V4.8 pipeline and archive modules. `ki_scan_date_v46`, `ki_scan_names_v472`,
-     `ki_scan_progress_v473` and `archive_v4` are kept and only renamed in step 4. Each folded file leaves
-     `BASE_FILES` in the installer, its function moves to a `NEW_FILES` module.
+   - **3b**: remove the remaining old layers **from the top down**, one item per pull request, each with the golden
+     results and the regression suite unchanged. Delete what V4.8 does not use; move only what it does use:
+     1. Move the helpers `ki_scan_v480` still takes from `ki_scan_v473` into the V4.8 modules (`is_marker`,
+        `folder_reason`, `note_folder_problem`, `review_record`, `REASON_CODES`, `FIELDS`, `precision_of`, and
+        `inspect_page`, which comes from `ki_scan_ocr_v46`), then delete `ki_scan_v473` and `ki_scan_scoring_v473`.
+     2. Drop the V4.7.3 comparison from `ki_scan_ursache_v480`, then delete `ki_scan_core_v473`. Since step 3a no
+        test runs the analysis in this module, so items 1 and 2 come first.
+     3. `ki_scan_v46` and `ki_scan_v45`: move what V4.8 uses into the pipeline and archive modules.
+     4. `ki_scan_final_v46`, `ki_scan_identity_v46_r26` and `ki_scan_quality_v46_r24` into the analysis core.
+     5. `ki_scan_ocr_repair_v46`, `ki_scan_ocr_v46` and `ki_scan_text_v46` into the V4.8 OCR and text code.
+
+     `ki_scan_date_v46`, `ki_scan_names_v472`, `ki_scan_progress_v473` and `archive_v4` are kept and only renamed in
+     step 4.
+
+     **Rule for old files:** the installer compares every file in `BASE_FILES` with the installed copy and refuses
+     the upgrade if they differ (`preflight`). A deleted file leaves `BASE_FILES`. A file that has to be edited, for
+     example because a module it imports moves, goes from `BASE_FILES` to `NEW_FILES` in the same pull request. In both
+     cases its entry in `BASIS` (`Selbsttest_K22_V480.py`) is removed. This is why the order is top down: bottom up,
+     every file above the folded layer would have to be edited first.
+   - **Build name:** since step 3a the package differs from K23 R2 but still has its build ID (`V480-K23-20261223`)
+     and ZIP name. Before a package built from `main` is installed anywhere, it needs its own build ID and file name
+     (`ki_scan_base_v480.py`, `Install_KI_Scan_V480.py`, `KI-Scan-K23.ps1`, `ci/`).
 4. Rename identifiers and comments module by module. Persisted names stay as they are in this step.
 5. Versioned data migration to English names: backup first, dry run, verification, rollback.
 6. Turn on ruff for the whole code base in CI.

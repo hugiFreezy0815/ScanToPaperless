@@ -35,7 +35,8 @@ Earlier builds are available as import commits:
 
 The installed program, the release ZIP and the regression tests work with one flat folder, because the files import
 each other by name and the installer copies them as a set. `tools/assemble_package.py` builds that folder from the
-repository layout; the result is byte-identical to the flat `src/` folder of K23 R2 (ADR-0010).
+repository layout (ADR-0010). Until refactoring step 2a the result was byte-identical to K23 R2; since step 3a it
+contains fewer files. The original K23 R2 is commit `c85736f`.
 
 ## Running the tests
 

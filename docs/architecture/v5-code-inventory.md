@@ -146,8 +146,9 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 
 ### 3.8 Unused code
 
-All removed in refactoring step 3a. `ki_scan_diagnose_v480.PROGRAM_FILES` still names them, so diagnostics keep
-recognising the copies left on upgraded installations.
+All removed in refactoring step 3a. `ki_scan_diagnose_v480.PROGRAM_FILES` still names `ki_scan_review_v46`,
+`ki_scan_control_v473` and `ki_scan_diagnose_v4732`, so diagnostics keep recognising the copies left on upgraded
+installations. The other three were never in that list; diagnostics only count such files.
 
 | Module | Finding | V5 decision |
 |---|---|---|
@@ -173,7 +174,7 @@ recognising the copies left on upgraded installations.
 | Payroll profile ("Lohnabrechnung <Monat> <Jahr>") | `ki_scan_naming_v480.payroll_profile`, `ki_scan_v480.apply_payroll_profile` | Special case per document type | Generalise into date rules per document type (#6) |
 | Vehicle special case (register, base model in file name) | `ki_scan_rules_v480`, `ki_scan_naming_v480`, `ki_scan_core_v480`, `ki_scan_v480` (≈160 references) | Vehicle folders and name part | Object reference in metadata; name part is an open decision (D-07) |
 | Tesseract path `C:\Program Files\Tesseract-OCR\tesseract.exe`; Ghostscript `D:\Program Files\gs\gs10.08.0\bin` | `ki_scan_ocr_v480.py`, `ki_scan_ocr_repair_v46.py`, `ki_scan_control_v480.py` | Fixed tool paths | Configurable with a start check (#14) |
-| Root `H:\KI-Scan` | `KI-Scan-K23.ps1` defaults, `ki_scan_diagnose_v4732.py` | Default paths | Root is already derived from the program folder or `KI_SCAN_ROOT`; keep script defaults as parameters |
+| Root `H:\KI-Scan` | `KI-Scan-K23.ps1` defaults | Default paths | Root is already derived from the program folder or `KI_SCAN_ROOT`; keep script defaults as parameters |
 | Organisation and place names (Steueramt Zürich, AXA, Mobiliar, Swisscom, UBS, Sanitas, Bern) | Built-in `selftest()` functions inside `ki_scan_naming_v480`, `ki_scan_names_v472`, `ki_scan_core_v480`, `ki_scan_core_v473` | Test fixtures only, **no effect on processing** | Move into the test package during K24-2 |
 
 No hard-coded sender list, month or layout drives processing logic.
