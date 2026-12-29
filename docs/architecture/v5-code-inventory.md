@@ -47,8 +47,9 @@ The decision is spread over several places (motivation for #13):
   (`ki_scan_v480.destination`); alternative setting `kategorie_unsicher = 'absender_ordner'` files into
   `01_Fertig/Unsortiert/<Sender>`.
 - `row['freigabe']` set by later checks, e.g. `DOKUMENTART_NICHT_BELEGT`, `PFAD_ZU_LANG` → review.
-- A missing date does **not** block: the document is filed without a date prefix and added to the supplement list
-  (`DATUM_OFFEN`, `supplement_add`).
+- A missing date does **not** block: the document is filed with the placeholder prefix `0000-00-00_` and added to
+  the supplement list (`DATUM_OFFEN`, `supplement_add`); the XMP date stays empty with status `DATE_PENDING`
+  (golden cases C09 and C14 in `tests/characterisation/`).
 
 ## 3. Module inventory
 

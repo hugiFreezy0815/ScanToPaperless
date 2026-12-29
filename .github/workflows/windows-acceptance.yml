@@ -6,6 +6,8 @@ on:
     paths:
       - 'src/**'
       - 'ci/**'
+      - 'tests/**'
+      - 'pyproject.toml'
       - '.github/workflows/windows-acceptance.yml'
 
 concurrency:
@@ -43,6 +45,11 @@ jobs:
           python -m venv C:\kitest\venv
           C:\kitest\venv\Scripts\python.exe -m pip install -q pymupdf==1.28.2 pillow zxing-cpp jsonschema qrcode
           C:\kitest\venv\Scripts\python.exe -c "import sys, pymupdf, tkinter; print(sys.version)"
+      - name: Golden results of the K23 pipeline (real Windows publishing)
+        shell: powershell
+        run: |
+          C:\kitest\venv\Scripts\python.exe -B tests\characterisation\k23_golden.py --check
+          exit $LASTEXITCODE
       - name: Lay out product versions
         shell: powershell
         run: C:\kitest\venv\Scripts\python.exe -B ci\materialize_versions.py C:\kitest\tree
