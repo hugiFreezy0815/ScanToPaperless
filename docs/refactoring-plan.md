@@ -16,7 +16,8 @@ functions documented, about 4,750 findings of a strict ruff run (more than half 
 
 ## Order of work
 
-Each step ends with the regression tests and the Windows acceptance test passing.
+Each step ends with the regression tests and the Windows acceptance test passing. The acceptance test no longer runs on
+every push: start it by hand at the end of the step (see "Test levels" in the [README](../README.md)).
 
 1. Characterisation: freeze the behaviour of K23 (archive paths, file names, XMP, database content) as golden
    results on synthetic data.

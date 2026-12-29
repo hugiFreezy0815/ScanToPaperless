@@ -1,16 +1,12 @@
 name: windows-acceptance
 
+# Test level 3 (see README, "Test levels"): the full acceptance test, about 70 minutes. It does not run on every push.
+# Start it by hand (Actions > windows-acceptance > Run workflow) before a new version, at the end of each refactoring
+# step, and for changes to installer/ or ci/. A version tag (v...) starts it automatically.
 on:
   workflow_dispatch:
   push:
-    paths:
-      - 'src/**'
-      - 'ci/**'
-      - 'tests/**'
-      - 'tools/**'
-      - 'installer/**'
-      - 'pyproject.toml'
-      - '.github/workflows/windows-acceptance.yml'
+    tags: ['v*', 'V*']
 
 concurrency:
   group: windows-acceptance-${{ github.ref }}

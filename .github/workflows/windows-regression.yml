@@ -1,0 +1,70 @@
+name: windows-regression
+
+# Test level 2 (see README, "Test levels"): the regression suite once on Windows, for pull requests that change files of
+# the program package. Installation, upgrade, rollback and the long run are part of level 3 (windows-acceptance.yml).
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/regression/**'
+      - 'tools/**'
+      - 'installer/**'
+      - '.github/workflows/windows-regression.yml'
+
+concurrency:
+  group: windows-regression-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: 'utf-8:backslashreplace'
+    defaults:
+      run:
+        shell: powershell
+        working-directory: C:\kitest\k23
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.15'
+          allow-prereleases: true
+      - name: Tesseract and language models
+        working-directory: ${{ github.workspace }}
+        run: |
+          choco install tesseract -y --no-progress
+          $data = 'C:\Program Files\Tesseract-OCR\tessdata'
+          foreach ($language in 'deu', 'eng', 'fra', 'ita', 'osd') {
+            Invoke-WebRequest "https://github.com/tesseract-ocr/tessdata_fast/raw/main/$language.traineddata" -OutFile "$data\$language.traineddata"
+          }
+          & 'C:\Program Files\Tesseract-OCR\tesseract.exe' --list-langs
+      - name: Python environment
+        working-directory: ${{ github.workspace }}
+        run: python -m pip install -q pymupdf==1.28.2 pillow zxing-cpp jsonschema qrcode
+      - name: Assemble the program folder
+        working-directory: ${{ github.workspace }}
+        run: python -B tools\assemble_package.py C:\kitest\k23
+      # Exit code 4 (incomplete) also fails: on Windows every mandatory check of these scripts has to run.
+      # The later tests run even if an earlier one fails, so one run shows all failures.
+      - name: Regression tests
+        id: regression
+        run: python -B Selbsttest_KI_Scan_V480.py --windows
+      - name: Diagnosis
+        if: ${{ !cancelled() && steps.regression.conclusion != 'skipped' }}
+        run: python -B Selbsttest_Diagnose_V480.py
+      - name: Folder preview (K18-T)
+        if: ${{ !cancelled() && steps.regression.conclusion != 'skipped' }}
+        run: python -B Test_K18_T_Ordnervorschau.py
+      - name: Performance comparison script
+        if: ${{ !cancelled() && steps.regression.conclusion != 'skipped' }}
+        run: python -B Test_K23_Messvergleich.py
+      - name: Check report script
+        if: ${{ !cancelled() && steps.regression.conclusion != 'skipped' }}
+        run: python -B Test_K23_Pruefergebnis.py
