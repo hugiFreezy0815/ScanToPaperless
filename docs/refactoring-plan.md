@@ -52,10 +52,10 @@ every push: start it by hand at the end of the step (see "Test levels" in the [R
      example because a module it imports moves, goes from `BASE_FILES` to `NEW_FILES` in the same pull request. In both
      cases its entry in `BASIS` (`Selbsttest_K22_V480.py`) is removed. This is why the order is top down: bottom up,
      every file above the folded layer would have to be edited first.
-   - **Build name:** since step 3a the package differs from K23 R2 but still has its build ID (`V480-K23-20261223`)
-     and ZIP name. Before a package built from `main` is installed anywhere, it needs its own build ID and file name
-     (`ki_scan_base_v480.py`, `Install_KI_Scan_V480.py`, `KI-Scan-K23.ps1`, `ci/`). Otherwise a rollback skips the
-     backup of the installed K23, because the installer only considers backups of a different build.
+   - **Build name (done):** `main` has its own build ID `V480-K24-20261229`, package name and control script
+     (`KI-Scan-K24.ps1`), because a rollback skips backups of the same build. The date is the day the ID was
+     introduced. Give every package that is really installed a build ID of its own; `tests/unit/test_build_id.py`
+     checks that all files agree.
 4. Rename identifiers and comments module by module. Persisted names stay as they are in this step.
 5. Versioned data migration to English names: backup first, dry run, verification, rollback.
 6. Turn on ruff for the whole code base in CI.

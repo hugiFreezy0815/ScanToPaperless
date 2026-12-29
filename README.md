@@ -6,8 +6,9 @@ All processing stays on the local machine.
 
 ## Status
 
-Version 4.8.0, build K23 (second test candidate). **Not released and not in productive use** (product owner,
-2026-12-29). Work on V5.0 has started; see issue #1 and [docs/refactoring-plan.md](docs/refactoring-plan.md).
+Version 4.8.0, build K24 (`V480-K24-20261229`): the test candidate K23 R2 with refactored code. **Not released and not
+in productive use** (product owner, 2026-12-29). Work on V5.0 has started; see issue #1 and
+[docs/refactoring-plan.md](docs/refactoring-plan.md).
 
 ## Layout
 
@@ -45,8 +46,8 @@ Requirements: Python 3.15, Tesseract 5 with the `deu` language model,
 `pip install pymupdf==1.28.2 pillow zxing-cpp jsonschema qrcode`.
 
 ```text
-python -B tools/assemble_package.py build/k23                     # flat program folder; delete build/k23 before repeating
-cd build/k23
+python -B tools/assemble_package.py build/k24                     # flat program folder; delete build/k24 before repeating
+cd build/k24
 python -B Selbsttest_KI_Scan_V480.py --portable kategorien.json   # regression tests
 python -B Pruefskript_K23.py --ausgabe <empty-folder>            # full technical check
 cd ../..

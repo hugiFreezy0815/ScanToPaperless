@@ -1,8 +1,8 @@
 <#
 .SYNOPSIS
-  K23 acceptance test under Windows PowerShell 5.1, using synthetic data only.
+  K24 acceptance test under Windows PowerShell 5.1, using synthetic data only.
 .DESCRIPTION
-  Exercises the delivered control script KI-Scan-K23-R2.ps1 (finding F05) and the upgrade paths (W10).
+  Exercises the delivered control script KI-Scan-K24.ps1 (finding F05) and the upgrade paths (W10).
   Run it from a tree created by materialize_versions.py.
   Exit code 0 = all cases passed, 1 = at least one case failed.
 #>
@@ -24,6 +24,7 @@ $reportDirectory = Join-Path $WorkDirectory 'bericht'
 [void][IO.Directory]::CreateDirectory($reportDirectory)
 $script:Results = New-Object 'System.Collections.Generic.List[string]'
 $script:Failures = 0
+$targetBuild = 'V480-K24-20261229'
 $script:RunNumber = 0
 
 function Add-Result([string]$Name, [bool]$Passed, [string]$Actual) {
@@ -46,13 +47,13 @@ function Get-Snapshot([string]$Root, [string]$Filter = '*') {
 }
 
 function Get-CommonArguments([string]$Target) {
-    return @('-Zip', (Join-Path $packageDirectory 'KI-Scan-V480-K23-R2.zip'), '-Ziel', $Target, '-Produktion', $production,
+    return @('-Zip', (Join-Path $packageDirectory 'KI-Scan-V480-K24.zip'), '-Ziel', $Target, '-Produktion', $production,
              '-ProduktionBuild', 'V480-K14-20261220', '-Python', $Python, '-Arbeitsordner', (Join-Path $WorkDirectory 'ks'),
              '-SicherungNach', (Join-Path $WorkDirectory 'sich'), '-Protokollordner', $logDirectory)
 }
 
 function Get-ScriptArguments([string]$Action, [string[]]$Extra) {
-    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $packageDirectory 'KI-Scan-K23-R2.ps1'), '-Aktion', $Action)
+    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $packageDirectory 'KI-Scan-K24.ps1'), '-Aktion', $Action)
     return $arguments + $Extra
 }
 
@@ -83,7 +84,7 @@ function Start-Run([string]$Action) {
 }
 
 function Get-NewLogs([string]$Action, [string[]]$Known) {
-    return @(Get-ChildItem -LiteralPath $logDirectory -Filter ('K23_' + $Action + '_*.log') | Where-Object { $Known -notcontains $_.FullName } | ForEach-Object { $_.FullName })
+    return @(Get-ChildItem -LiteralPath $logDirectory -Filter ('K24_' + $Action + '_*.log') | Where-Object { $Known -notcontains $_.FullName } | ForEach-Object { $_.FullName })
 }
 
 function Get-AllLogs {
@@ -131,7 +132,7 @@ foreach ($i in 1, 2) {
     $new = @(Get-AllLogs | Where-Object { $known -notcontains $_ })
     Add-Result "T0$i check no. $i ends with exit code 4 (incomplete)" ($run.Code -eq 4) ([string]$run.Code)
     $unchanged = (@($known | ForEach-Object { (Get-FileHash -LiteralPath $_).Hash }) -join ',') -eq $hashes
-    Add-Result "T0$i own log and summary file, earlier ones unchanged" ((@($new | Where-Object { $_ -like '*K23_Pruefen_*.log' }).Count -eq 1) -and (@($new | Where-Object { $_ -like '*Abschluss_Pruefen_*.txt' }).Count -eq 1) -and $unchanged) ($new -join '; ')
+    Add-Result "T0$i own log and summary file, earlier ones unchanged" ((@($new | Where-Object { $_ -like '*K24_Pruefen_*.log' }).Count -eq 1) -and (@($new | Where-Object { $_ -like '*Abschluss_Pruefen_*.txt' }).Count -eq 1) -and $unchanged) ($new -join '; ')
     $match = [regex]::Match($run.Text, 'Pruefbericht: (.+Pruefbericht_K23\.txt)')
     if (-not $match.Success) {
         Add-Result "T0$i test report exists" $false 'not found'
@@ -155,7 +156,7 @@ foreach ($i in 1, 2) {
 
 # ---------------------------------------------------------------- T03/T04: two test installations
 $run = Invoke-Run 'Testinstallation'
-Add-Result 'T03 test installation K22 -> K23: exit code 0, build K23' (($run.Code -eq 0) -and ((Get-InstalledBuild $testInstallation) -eq 'V480-K23-20261223')) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
+Add-Result 'T03 test installation K22 -> K24: exit code 0, build K24' (($run.Code -eq 0) -and ((Get-InstalledBuild $testInstallation) -eq $targetBuild)) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
 $known = @(Get-AllLogs)
 $run = Invoke-Run 'Testinstallation'
 Add-Result 'T04 second test installation: exit code 0, own log' (($run.Code -eq 0) -and (@(Get-NewLogs 'Testinstallation' $known).Count -eq 1)) ([string]$run.Code)
@@ -205,15 +206,15 @@ Set-Content -LiteralPath $notAFolder -Value 'x'
 $arguments = Get-CommonArguments $testInstallation
 $arguments[$arguments.Count - 1] = $notAFolder
 $run = Invoke-Run 'Vorabcheck' $arguments
-Add-Result 'T07 log folder cannot be created: fallback in TEMP, exit code 0' (($run.Code -eq 0) -and ($run.Text -match 'Datei nicht verfuegbar') -and ($run.Text -match 'KI-Scan-K23-Protokolle')) ([string]$run.Code)
+Add-Result 'T07 log folder cannot be created: fallback in TEMP, exit code 0' (($run.Code -eq 0) -and ($run.Text -match 'Datei nicht verfuegbar') -and ($run.Text -match 'KI-Scan-K24-Protokolle')) ([string]$run.Code)
 
 # ---------------------------------------------------------------- T08: wrong checksum; T09: production as target
 $tampered = Join-Path $WorkDirectory 'tampered'
 [void][IO.Directory]::CreateDirectory($tampered)
-Copy-Item (Join-Path $packageDirectory 'KI-Scan-V480-K23-R2.zip*') $tampered
-[IO.File]::AppendAllText((Join-Path $tampered 'KI-Scan-V480-K23-R2.zip'), 'x')
+Copy-Item (Join-Path $packageDirectory 'KI-Scan-V480-K24.zip*') $tampered
+[IO.File]::AppendAllText((Join-Path $tampered 'KI-Scan-V480-K24.zip'), 'x')
 $arguments = Get-CommonArguments $testInstallation
-$arguments[1] = Join-Path $tampered 'KI-Scan-V480-K23-R2.zip'
+$arguments[1] = Join-Path $tampered 'KI-Scan-V480-K24.zip'
 $programBefore = Get-Snapshot (Join-Path $testInstallation 'Programm') '*.py'
 $run = Invoke-Run 'Testinstallation' $arguments
 Add-Result 'T08 modified package: exit code 1, nothing changed' (($run.Code -eq 1) -and ((Get-Snapshot (Join-Path $testInstallation 'Programm') '*.py') -eq $programBefore)) ([string]$run.Code)
@@ -246,7 +247,7 @@ Add-Result 'T11 rollback after the abort: exit code 0, build K22' (($run.Code -e
 $env:KI_SCAN_INSTALL_FEHLER = 'umschaltung:exit'
 $previous = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
-& $Python -B (Join-Path $ciDirectory 'install_step.py') (Join-Path $treeDirectory 'k23') 'install' $testInstallation 2>&1 | Out-File -LiteralPath (Join-Path $reportDirectory 'abort-during-switch.txt') -Encoding utf8
+& $Python -B (Join-Path $ciDirectory 'install_step.py') (Join-Path $treeDirectory 'k24') 'install' $testInstallation 2>&1 | Out-File -LiteralPath (Join-Path $reportDirectory 'abort-during-switch.txt') -Encoding utf8
 $code = $LASTEXITCODE
 $ErrorActionPreference = $previous
 Remove-Item Env:KI_SCAN_INSTALL_FEHLER
@@ -255,7 +256,7 @@ Add-Result 'T12 abort in the middle of the switch produced' (($code -eq 9) -and 
 $run = Invoke-Run 'Rueckstellung'
 Add-Result 'T12 rollback restores K22: exit code 0' (($run.Code -eq 0) -and ((Get-InstalledBuild $testInstallation) -eq 'V480-K22-20261222') -and (-not (Test-Path -LiteralPath $stateFile))) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
 $run = Invoke-Run 'Testinstallation'
-Add-Result 'T12 repetition succeeds: exit code 0, build K23, archive unchanged' (($run.Code -eq 0) -and ((Get-InstalledBuild $testInstallation) -eq 'V480-K23-20261223') -and ((Get-Snapshot $testInstallation '*.pdf') -eq $archiveBefore)) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
+Add-Result 'T12 repetition succeeds: exit code 0, build K24, archive unchanged' (($run.Code -eq 0) -and ((Get-InstalledBuild $testInstallation) -eq $targetBuild) -and ((Get-Snapshot $testInstallation '*.pdf') -eq $archiveBefore)) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
 
 # ---------------------------------------------------------------- T13: production changes during a run
 $foreignFile = Join-Path $production '01_Fertig\foreign.txt'
@@ -268,9 +269,9 @@ Add-Result 'T13 change in production is reported: exit code 3' ($reached -and ($
 Add-Result 'T13 production back in its initial state' ((Get-Snapshot $production) -eq $productionBefore) 'difference'
 
 # ---------------------------------------------------------------- W10: upgrade paths, each twice; failing self-test
-$env:KI_SCAN_PAKET = Join-Path $treeDirectory 'k23'
+$env:KI_SCAN_PAKET = Join-Path $treeDirectory 'k24'
 $env:KI_SCAN_ARBEIT = Join-Path $WorkDirectory 'up'
-foreach ($case in @(@('k14', 'full'), @('k22', 'full'), @('k22', 'selftest-failure'))) {
+foreach ($case in @(@('k14', 'full'), @('k22', 'full'), @('k22', 'selftest-failure'), @('k23', 'quick'))) {
     $name = $case[0] + '-' + $case[1]
     $outputFile = Join-Path $reportDirectory "upgrade-$name.txt"
     $previous = $ErrorActionPreference
@@ -284,7 +285,7 @@ foreach ($case in @(@('k14', 'full'), @('k22', 'full'), @('k22', 'selftest-failu
 # ---------------------------------------------------------------- Report
 if ($script:Failures -eq 0) { $verdict = 'F05 and W10: all cases passed. K22-W27 (restart of the computer) stays open: overall result remains INCOMPLETE.' }
 else { $verdict = "$($script:Failures) case(s) FAILED." }
-$report = @('KI-Scan K23 - Windows acceptance test, ' + (Get-Date -Format 'yyyy-MM-dd HH:mm'),
+$report = @('KI-Scan K24 - Windows acceptance test, ' + (Get-Date -Format 'yyyy-MM-dd HH:mm'),
             'PowerShell ' + $PSVersionTable.PSVersion + ', ' + [Environment]::OSVersion.VersionString, '') + @($script:Results.ToArray()) + @('', $verdict)
 [IO.File]::WriteAllLines((Join-Path $reportDirectory 'acceptance_report.txt'), [string[]]$report, (New-Object Text.UTF8Encoding($true)))
 $report | ForEach-Object { Write-Host $_ }

@@ -1,5 +1,5 @@
 ﻿<#
-KI-Scan V4.8.0 K23 - Paket pruefen und Schritte ausfuehren (Windows PowerShell 5.1)
+KI-Scan V4.8.0 K24 - Paket pruefen und Schritte ausfuehren (Windows PowerShell 5.1)
 
   -Aktion Vorabcheck        nur Pruefsumme und alle Vorbedingungen der Testinstallation (aendert nichts)
   -Aktion Pruefen           Pruefsumme, Entpacken, Windows-Pruefung mit eigenen Testdaten (aendert keine Installation)
@@ -8,7 +8,7 @@ KI-Scan V4.8.0 K23 - Paket pruefen und Schritte ausfuehren (Windows PowerShell 5
   -Aktion Rueckstellung     Testinstallation sichern und auf den vorherigen Stand zuruecksetzen
   -Aktion Testdaten         synthetische Dokumente und Vergleichsliste fuer die fachliche Abnahme erzeugen;
                             legt eine Scan-PDF im Archiv der TESTINSTALLATION ab
-  -Aktion Messung           K22 gegen K23: elf synthetische Monatsabrechnungen mit der echten lokalen KI (mehrere
+  -Aktion Messung           K22 gegen K24: elf synthetische Monatsabrechnungen mit der echten lokalen KI (mehrere
                             Stunden; aendert keine Installation; braucht zusaetzlich das K22-Paket)
 
 Jeder Lauf schreibt ein eigenes Protokoll und einen Abschlussbericht. Die Produktion wird nur gelesen; ihr
@@ -46,10 +46,11 @@ $env:PYTHONUTF8 = '1'
 $env:PYTHONIOENCODING = 'utf-8'
 
 $Paketpruefsumme = '@@PAKET_SHA256@@'          # wird beim Erstellen der Lieferung eingesetzt
-$Paketname = 'KI-Scan-V480-K23-R2.zip'
+$Paketname = 'KI-Scan-V480-K24.zip'
 $K22Pruefsumme = 'cd3f10e717c2a8fe0502b0724885e9ca5422533e9ec90ddaf70eefd5c8812a60'
-$NeuerBuild = 'V480-K23-20261223'
-$Ausgangsbuilds = @('V480-K14-20261220', 'V480-K21-20261222', 'V480-K22-20261222', 'V480-K23-20261223')
+$NeuerBuild = 'V480-K24-20261229'
+$Ausgangsbuilds = @('V480-K14-20261220', 'V480-K21-20261222', 'V480-K22-20261222', 'V480-K23-20261223',
+                   'V480-K24-20261229')
 
 $Beginn = Get-Date
 $Kennung = $Beginn.ToString('yyyyMMdd-HHmmss') + '-' + $PID + '-' + [guid]::NewGuid().ToString('N').Substring(0, 6)
@@ -70,8 +71,8 @@ $script:LetzterCode = 0
 function Protokollorte {
     $orte = @()
     if ($Protokollordner) { $orte += $Protokollordner }
-    elseif ($env:USERPROFILE) { $orte += [IO.Path]::Combine($env:USERPROFILE, 'KI-Scan-K23-Protokolle') }
-    $orte += [IO.Path]::Combine([IO.Path]::GetTempPath(), 'KI-Scan-K23-Protokolle')
+    elseif ($env:USERPROFILE) { $orte += [IO.Path]::Combine($env:USERPROFILE, 'KI-Scan-K24-Protokolle') }
+    $orte += [IO.Path]::Combine([IO.Path]::GetTempPath(), 'KI-Scan-K24-Protokolle')
     return $orte
 }
 
@@ -88,7 +89,7 @@ function Open-Protokoll {
         $w = $null
         try {
             [void][IO.Directory]::CreateDirectory($ordner)
-            $datei = [IO.Path]::Combine($ordner, ('K23_{0}_{1}_{2}.log' -f $Aktion, $Kennung, $nr))
+            $datei = [IO.Path]::Combine($ordner, ('K24_{0}_{1}_{2}.log' -f $Aktion, $Kennung, $nr))
             $strom = New-Object IO.FileStream($datei, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)
             $w = New-Object IO.StreamWriter($strom, (New-Object Text.UTF8Encoding($true)))
             foreach ($z in $script:Zeilen) { $w.WriteLine($z) }
@@ -208,7 +209,7 @@ $zielBuildVorher = ''
 $schreibend = @('Testinstallation', 'Sicherung', 'Rueckstellung') -contains $Aktion
 try {
     Open-Protokoll
-    Protokoll ('KI-Scan K23, Aktion ' + $Aktion + ', ' + $Beginn.ToString('yyyy-MM-dd HH:mm:ss'))
+    Protokoll ('KI-Scan K24, Aktion ' + $Aktion + ', ' + $Beginn.ToString('yyyy-MM-dd HH:mm:ss'))
     Protokoll ('Windows: ' + [Environment]::OSVersion.VersionString + ', PowerShell ' + $PSVersionTable.PSVersion)
     if ($null -eq $script:Writer) { throw 'Es kann kein Protokoll geschrieben werden. Es wurde nichts ausgefuehrt.' }
     if ($env:KI_SCAN_ROOT) { throw 'KI_SCAN_ROOT ist gesetzt. Bitte in einer neuen Sitzung ohne diese Variable starten.' }
@@ -216,7 +217,7 @@ try {
     if (-not $Zip) { $Zip = Join-Path $PSScriptRoot $Paketname }
     $Ziel = Pfad $Ziel
     if (($Ziel -split '\\') -contains 'KI-Scan') {
-        throw ('Das Ziel "' + $Ziel + '" liegt in einem Ordner "KI-Scan" (Produktion). K23 wird nur in einer Testinstallation verwendet.')
+        throw ('Das Ziel "' + $Ziel + '" liegt in einem Ordner "KI-Scan" (Produktion). K24 wird nur in einer Testinstallation verwendet.')
     }
     if ($OhneProduktion) { $Produktion = '' } else { $Produktion = Pfad $Produktion }
     if ($Produktion -and ((Liegt-In $Ziel $Produktion) -or (Liegt-In $Produktion $Ziel))) {
@@ -228,8 +229,8 @@ try {
     $Python = (Resolve-Path -LiteralPath $Python).ProviderPath
 
     $laufwerk = Split-Path -Qualifier $Ziel
-    if (-not $Arbeitsordner) { $Arbeitsordner = $laufwerk + '\KS23' }
-    if (-not $SicherungNach) { $SicherungNach = $laufwerk + '\KS23\Sicherungen' }
+    if (-not $Arbeitsordner) { $Arbeitsordner = $laufwerk + '\KS24' }
+    if (-not $SicherungNach) { $SicherungNach = $laufwerk + '\KS24\Sicherungen' }
     $Arbeitsordner = Pfad $Arbeitsordner
     $SicherungNach = Pfad $SicherungNach
     foreach ($o in @($Arbeitsordner, $SicherungNach)) {
@@ -347,7 +348,7 @@ try {
         $k22 = Join-Path $Arbeitsordner ($Kennung + '-K22')
         Expand-Archive -LiteralPath $VergleichsZip -DestinationPath $k22
         $bericht = Join-Path $berichtordner ('Messung_' + $Kennung)
-        Schritt 'Messlauf K22 gegen K23 (echte lokale KI; mehrere Stunden)' @((Join-Path $entpackt 'Messlauf_K23.py'), '--paket', $k22, '--paket', $entpackt, '--ausgabe', $bericht, '--installation', $Ziel) @(0, 1)
+        Schritt 'Messlauf K22 gegen K24 (echte lokale KI; mehrere Stunden)' @((Join-Path $entpackt 'Messlauf_K23.py'), '--paket', $k22, '--paket', $entpackt, '--ausgabe', $bericht, '--installation', $Ziel) @(0, 1)
         if ($script:LetzterCode -eq 1) {
             if (-not (Test-Path -LiteralPath (Join-Path $bericht 'Messbericht_K23.txt'))) { throw 'Der Messlauf wurde nicht abgeschlossen.' }
             $befund = 5
@@ -411,7 +412,7 @@ finally {
     }
 
     $abschluss = New-Object 'System.Collections.Generic.List[string]'
-    $abschluss.Add('=== Abschlussbericht KI-Scan K23 ===')
+    $abschluss.Add('=== Abschlussbericht KI-Scan K24 ===')
     $abschluss.Add('Aktion: ' + $Aktion)
     $abschluss.Add('Beginn: ' + $Beginn.ToString('yyyy-MM-dd HH:mm:ss') + ', Ende: ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
     if ($ergebnis -eq 0) { $abschluss.Add('Ergebnis: ERFOLGREICH') }
