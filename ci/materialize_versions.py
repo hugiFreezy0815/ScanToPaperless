@@ -1,6 +1,7 @@
 """Lay out all product versions side by side for packaging and upgrade tests.
 
-Older versions are taken from their import commits, the current version from the working tree.
+Older versions are taken from their import commits, the current version is assembled from the working tree
+(tools/assemble_package.py, ADR-0010) into the same flat folder the older versions have.
 Usage: python materialize_versions.py <target-directory>
 """
 import io
@@ -27,8 +28,11 @@ def materialize(target: Path) -> None:
                                  check=True, capture_output=True).stdout
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             tar.extractall(target / folder, filter='data')
+    sys.path.insert(0, str(REPOSITORY / 'tools'))
+    import assemble_package
+
+    assemble_package.assemble(target / 'k23')
     ignore = shutil.ignore_patterns('__pycache__', '*.pyc')
-    shutil.copytree(REPOSITORY / 'src', target / 'k23', ignore=ignore)
     shutil.copytree(REPOSITORY / 'ci', target / 'ci', ignore=ignore)
 
 

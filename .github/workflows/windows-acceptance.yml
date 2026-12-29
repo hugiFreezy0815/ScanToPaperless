@@ -7,6 +7,8 @@ on:
       - 'src/**'
       - 'ci/**'
       - 'tests/**'
+      - 'tools/**'
+      - 'installer/**'
       - 'pyproject.toml'
       - '.github/workflows/windows-acceptance.yml'
 

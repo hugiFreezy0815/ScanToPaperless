@@ -20,7 +20,12 @@ Each step ends with the regression tests and the Windows acceptance test passing
 
 1. Characterisation: freeze the behaviour of K23 (archive paths, file names, XMP, database content) as golden
    results on synthetic data.
-2. Package structure (`src/` package with tests separated from product code); installer adapted.
+2. Package structure (`src/` package with tests separated from product code); installer adapted. Split into two
+   parts ([ADR-0010](adr/0010-repository-layout-before-package-imports.md)):
+   - **2a** (done): repository layout with product, regression tests, measurement tools and installer in separate
+     folders; `tools/assemble_package.py` builds the unchanged flat program folder for packaging and tests.
+   - **2b**: real package imports and the installed layout, built together with the V5.0 installation in the new
+     roots (step 5 and #15), so no in-place layout migration of K23 installations is written.
 3. Replace the V4.6 to V4.7.3 modules.
 4. Rename identifiers and comments module by module. Persisted names stay as they are in this step.
 5. Versioned data migration to English names: backup first, dry run, verification, rollback.

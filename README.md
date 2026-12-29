@@ -6,15 +6,21 @@ All processing stays on the local machine.
 
 ## Status
 
-Version 4.8.0, build K23 (second test candidate). **Not released for production.** Production runs build K14.
+Version 4.8.0, build K23 (second test candidate). **Not released and not in productive use** (product owner,
+2026-12-29). Work on V5.0 has started; see issue #1 and [docs/refactoring-plan.md](docs/refactoring-plan.md).
 
 ## Layout
 
 | Path | Content |
 |---|---|
-| `src/` | Product code, installer, self-tests and the Windows control script of the current build |
+| `src/scantopaperless/` | Product modules and the default configuration `kategorien.json` |
+| `tests/regression/` | Self-tests of the build (also shipped and run by the installer) and their test data |
+| `tools/measurement/` | Measurement and check scripts (`Messlauf_K23.py`, `Dauerlauf_W26.py`, `Pruefskript_K23.py`) |
+| `tools/assemble_package.py` | Assembles the flat program folder from the four folders above |
+| `installer/` | Installer and Windows control script |
 | `ci/` | Windows acceptance test and its helpers |
-| `.github/workflows/` | GitHub Actions workflow running the acceptance test on `windows-latest` |
+| `.github/workflows/` | `checks` (lint, unit tests and golden results on Linux) and the Windows acceptance test |
+| `tests/unit/` | Unit tests of the repository tools |
 | `tests/characterisation/` | Golden results of the K23 pipeline on a synthetic corpus (refactoring step 1) |
 | `docs/` | Refactoring plan, V5.0 code inventory and open decisions (`docs/architecture/`), architecture decision records (`docs/adr/`) |
 
@@ -27,7 +33,9 @@ Earlier builds are available as import commits:
 | K22 | `359b1da` |
 | K23 R2 | `c85736f` |
 
-The application files must stay together in one folder, because the installer copies them as a set.
+The installed program, the release ZIP and the regression tests work with one flat folder, because the files import
+each other by name and the installer copies them as a set. `tools/assemble_package.py` builds that folder from the
+repository layout; the result is byte-identical to the flat `src/` folder of K23 R2 (ADR-0010).
 
 ## Running the tests
 
@@ -35,9 +43,13 @@ Requirements: Python 3.15, Tesseract 5 with the `deu` language model,
 `pip install pymupdf==1.28.2 pillow zxing-cpp jsonschema qrcode`.
 
 ```text
-cd src
+python -B tools/assemble_package.py build/k23                     # flat program folder; delete build/k23 before repeating
+cd build/k23
 python -B Selbsttest_KI_Scan_V480.py --portable kategorien.json   # regression tests
 python -B Pruefskript_K23.py --ausgabe <empty-folder>            # full technical check
+cd ../..
+python -B tests/characterisation/k23_golden.py --check            # golden results (assembles its own folder)
+python -B -m unittest discover -s tests/unit                      # tests of the repository tools
 ```
 
 All tests use synthetic data and a simulated language model. Exit code 4 means "incomplete": mandatory checks were
@@ -46,7 +58,7 @@ not executed, so the result is not releasable.
 ## Language
 
 New code, comments and documentation are written in English. The existing product code still uses German
-identifiers and comments; migrating it is planned after the K23 acceptance. The user interface and user-facing
+identifiers and comments; migrating it is step 4 of the refactoring plan. The user interface and user-facing
 messages stay German. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/refactoring-plan.md](docs/refactoring-plan.md).
 
 ## Data protection
