@@ -14,10 +14,10 @@ the old one; the old record stays.
 | [0007](0007-threat-model.md) | Threat model | Accepted |
 | [0008](0008-separate-v5-archive-root-and-migration.md) | Separate V5 archive root and migration from V4.8 | Accepted |
 | [0009](0009-order-of-v5-and-k24-refactoring.md) | Order of V5 and the K24 refactoring | Accepted |
-| [0010](0010-repository-layout-before-package-imports.md) | Repository layout before package imports | Proposed |
+| [0010](0010-repository-layout-before-package-imports.md) | Repository layout before package imports | Accepted |
 
-Records 0001–0009 were accepted by the product owner on 28 Dec 2026 (see the V5.0 issues #1 and #2 and PR #16).
-New records start as **Proposed** until the product owner accepts them.
+Records 0001–0009 were accepted by the product owner on 28 Dec 2026 (see the V5.0 issues #1 and #2 and PR #16),
+record 0010 on 29 Dec 2026. New records start as **Proposed** until the product owner accepts them.
 
 ## Template
 

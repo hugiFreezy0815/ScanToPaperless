@@ -8,8 +8,9 @@ Usage (from anywhere):
 
     python -B tools/assemble_package.py <target-directory>
 
-The target must not exist or must be empty. Two files with the same name in different source folders stop the
-assembly, so nothing is overwritten silently.
+The target must not exist or must be empty. Two files with the same name (ignoring case, as on Windows) stop the
+assembly, so nothing is overwritten silently. Hidden files and unexpected file types stop it too, so local files such
+as `.env` or a scratch database never get into a package.
 """
 
 from __future__ import annotations
@@ -26,11 +27,13 @@ SOURCES = (
     REPOSITORY / 'installer',                 # installer and Windows control script
 )
 SKIPPED = {'__pycache__', '.DS_Store'}
+PACKAGED_TYPES = {'.py', '.json', '.ps1'}
 
 
 def package_files() -> dict[str, Path]:
     """Return {file name: source path} for every file of the flat program folder."""
     files: dict[str, Path] = {}
+    seen: dict[str, Path] = {}
     for folder in SOURCES:
         if not folder.is_dir():
             raise SystemExit(f'Source folder missing: {folder}')
@@ -39,19 +42,24 @@ def package_files() -> dict[str, Path]:
                 continue
             if not path.is_file():
                 raise SystemExit(f'Unexpected subfolder in a package source: {path}')
-            if path.name in files:
-                raise SystemExit(f'Duplicate file name {path.name}: {files[path.name]} and {path}')
-            files[path.name] = path
+            if path.name.startswith('.') or path.suffix not in PACKAGED_TYPES:
+                raise SystemExit(f'Unexpected file in a package source: {path}')
+            key = path.name.casefold()
+            if key in seen:
+                raise SystemExit(f'Duplicate file name {path.name}: {seen[key]} and {path}')
+            files[path.name] = seen[key] = path
     return files
 
 
 def assemble(target: Path) -> list[str]:
     """Copy all package files into `target` (created if missing, must be empty) and return their names."""
     target = Path(target)
+    if target.exists() and not target.is_dir():
+        raise SystemExit(f'Target is not a folder: {target}')
     if target.exists() and any(target.iterdir()):
         raise SystemExit(f'Target is not empty: {target}')
-    target.mkdir(parents=True, exist_ok=True)
     files = package_files()
+    target.mkdir(parents=True, exist_ok=True)
     for name, source in files.items():
         shutil.copy2(source, target / name)
     return sorted(files)

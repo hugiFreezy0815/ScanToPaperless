@@ -1,6 +1,6 @@
 # 0010. Repository layout before package imports
 
-- Status: Proposed
+- Status: Accepted (product owner, 2026-12-29)
 - Date: 2026-12-29
 - Issues: #3; [refactoring plan](../refactoring-plan.md) step 2
 
@@ -28,7 +28,7 @@ Step 2 is done in two parts.
 
 | Folder | Content |
 |---|---|
-| `src/scantopaperless/` | 48 product modules and the default configuration |
+| `src/scantopaperless/` | 47 product modules and the default configuration |
 | `tests/regression/` | 15 self-tests and test data files of the build |
 | `tools/measurement/` | `Messlauf_K23.py`, `Dauerlauf_W26.py`, `Pruefskript_K23.py` |
 | `installer/` | Installer (V4.8.0 and the two older ones) and the Windows control script |
@@ -45,6 +45,12 @@ in the new roots (refactoring step 5, #15).
 
 - The release package, the installer and the Windows acceptance test stay exactly as they are; CI proves it.
 - Regression tests run in the assembled folder, as on an installation, not directly from `tests/regression/`.
-- Code from before the refactoring stays excluded from lint (`pyproject.toml`); new code is linted.
+- Files from before the refactoring stay excluded from lint; `pyproject.toml` lists them one by one, so new files in
+  the same folders are linted.
+- `tests/unit/` checks the assembly, and that every product file is in the installer's file lists or deliberately
+  left out. A new module must therefore be added to the installer.
+- This refines point 2 of [ADR-0009](0009-order-of-v5-and-k24-refactoring.md): the package imports of K24 step 2 move
+  from before the V5 features to the V5.0 installer.
 - Step 3 (replacing the V4.6–V4.7.3 modules) can start on this layout.
-- The final package layout is decided with the V5.0 installer; until then, new V5 modules use flat imports too.
+- The final package layout is decided with the V5.0 installer; until then, new V5 modules use flat imports too
+  and are converted in step 2b.

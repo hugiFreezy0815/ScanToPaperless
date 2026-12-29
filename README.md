@@ -19,7 +19,8 @@ Version 4.8.0, build K23 (second test candidate). **Not released and not in prod
 | `tools/assemble_package.py` | Assembles the flat program folder from the four folders above |
 | `installer/` | Installer and Windows control script |
 | `ci/` | Windows acceptance test and its helpers |
-| `.github/workflows/` | `checks` (lint and golden results on Linux) and the Windows acceptance test |
+| `.github/workflows/` | `checks` (lint, unit tests and golden results on Linux) and the Windows acceptance test |
+| `tests/unit/` | Unit tests of the repository tools |
 | `tests/characterisation/` | Golden results of the K23 pipeline on a synthetic corpus (refactoring step 1) |
 | `docs/` | Refactoring plan, V5.0 code inventory and open decisions (`docs/architecture/`), architecture decision records (`docs/adr/`) |
 
@@ -42,12 +43,13 @@ Requirements: Python 3.15, Tesseract 5 with the `deu` language model,
 `pip install pymupdf==1.28.2 pillow zxing-cpp jsonschema qrcode`.
 
 ```text
-python -B tools/assemble_package.py build/k23                     # flat program folder (target must be empty)
+python -B tools/assemble_package.py build/k23                     # flat program folder; delete build/k23 before repeating
 cd build/k23
 python -B Selbsttest_KI_Scan_V480.py --portable kategorien.json   # regression tests
 python -B Pruefskript_K23.py --ausgabe <empty-folder>            # full technical check
 cd ../..
 python -B tests/characterisation/k23_golden.py --check            # golden results (assembles its own folder)
+python -B -m unittest discover -s tests/unit                      # tests of the repository tools
 ```
 
 All tests use synthetic data and a simulated language model. Exit code 4 means "incomplete": mandatory checks were
