@@ -21,12 +21,14 @@ with the intended difference explained. No real documents or names are used.
 from __future__ import annotations
 
 import argparse
+import atexit
 import contextlib
 import io
 import json
 import logging
 import os
 import re
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -40,7 +42,6 @@ import pymupdf
 import qrcode
 
 REPO = Path(__file__).resolve().parents[2]
-SRC = REPO / 'src'
 GOLDEN = Path(__file__).with_name('golden') / 'k23_pipeline.json'
 
 # XMP fields that change on every run or depend on the bytes of a generated file.
@@ -180,9 +181,20 @@ CORPUS: tuple[Case, ...] = (
 # Only past dates and dates far in the future are used, so the results do not change as time passes.
 
 
+def _program_folder() -> Path:
+    """Assemble the flat program folder (as installed and as packaged) in a temporary directory."""
+    sys.path.insert(0, str(REPO / 'tools'))
+    import assemble_package
+
+    folder = Path(tempfile.mkdtemp(prefix='K23-golden-program-'))
+    atexit.register(shutil.rmtree, folder, ignore_errors=True)
+    assemble_package.assemble(folder)
+    return folder
+
+
 def _import_product() -> dict[str, Any]:
-    """Import the unchanged K23 modules and the test helpers from src/ after isolating the test root."""
-    sys.path.insert(0, str(SRC))
+    """Import the unchanged K23 modules and the test helpers from the assembled program folder."""
+    sys.path.insert(0, str(_program_folder()))
     import Selbsttest_KI_Scan_V480 as fx  # noqa: N813
 
     fx.testwurzel_isolieren()  # never touch an installation, even when started from a program folder

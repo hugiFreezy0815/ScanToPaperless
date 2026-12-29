@@ -1,8 +1,10 @@
 [tool.ruff]
 line-length = 120
 target-version = "py312"
+# Folders that hold first-party modules (flat imports, see tools/assemble_package.py).
+src = [".", "src/scantopaperless", "tests/regression", "tools/measurement", "installer", "tools"]
 # Code imported from before the refactoring is not linted yet, see docs/refactoring-plan.md.
-extend-exclude = ["src"]
+extend-exclude = ["src/scantopaperless", "tests/regression", "tools/measurement", "installer"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "N", "UP", "B", "C90", "PL"]
@@ -10,5 +12,5 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "C90", "PL"]
 [tool.ruff.lint.per-file-ignores]
 # The CI helpers import product modules only after extending sys.path, and use literal expected values.
 "ci/*.py" = ["PLC0415", "PLR2004"]
-# The characterisation tests import the K23 modules from src/ only after isolating the test root.
+# The characterisation tests import the K23 modules only after assembling the program folder and isolating the test root.
 "tests/characterisation/*.py" = ["PLC0415"]
