@@ -34,6 +34,38 @@
     }
    }
   ],
+  "inbox_left": [
+   []
+  ],
+  "learned": [
+   {
+    "aussteller": "Alpenblick Treuhand AG",
+    "bereich": "beobachtungen",
+    "dokumentart": "Lohnabrechnung",
+    "entity": "",
+    "quelle": "automatisch",
+    "route": "arbeit_lohn"
+   }
+  ],
+  "names_register": {
+   "absender": {
+    "Alpenblick Treuhand AG": {
+     "dokumentarten": {
+      "Lohnabrechnung": {
+       "beispiele": [
+        "Lohnabrechnung Maerz 2026"
+       ],
+       "status": "automatisch",
+       "synonyme": {}
+      }
+     },
+     "status": "automatisch",
+     "varianten": {}
+    }
+   },
+   "getrennt": [],
+   "offene_fragen": []
+  },
   "originals": 1,
   "outputs": [
    {
@@ -167,10 +199,16 @@
   "processed": [
    true
   ],
-  "purpose": "Clear heading: filed automatically"
+  "purpose": "Clear heading: filed automatically",
+  "supplements": []
  },
  "C02_payslip_without_heading": {
   "database": [],
+  "inbox_left": [
+   []
+  ],
+  "learned": [],
+  "names_register": {},
   "originals": 1,
   "outputs": [
    {
@@ -310,10 +348,16 @@
   "processed": [
    true
   ],
-  "purpose": "R3 today: correct type without heading goes to review"
+  "purpose": "R3 today: correct type without heading goes to review",
+  "supplements": []
  },
  "C03_type_contradicted_by_content": {
   "database": [],
+  "inbox_left": [
+   []
+  ],
+  "learned": [],
+  "names_register": {},
   "originals": 1,
   "outputs": [
    {
@@ -453,7 +497,8 @@
   "processed": [
    true
   ],
-  "purpose": "Model names a type that the content contradicts: review"
+  "purpose": "Model names a type that the content contradicts: review",
+  "supplements": []
  },
  "C04_type_confirmed_for_sender": {
   "database": [
@@ -490,6 +535,38 @@
     }
    }
   ],
+  "inbox_left": [
+   []
+  ],
+  "learned": [
+   {
+    "aussteller": "Alpenblick Treuhand AG",
+    "bereich": "beobachtungen",
+    "dokumentart": "Lohnabrechnung",
+    "entity": "",
+    "quelle": "automatisch",
+    "route": "arbeit_lohn"
+   }
+  ],
+  "names_register": {
+   "absender": {
+    "Alpenblick Treuhand AG": {
+     "dokumentarten": {
+      "Lohnabrechnung": {
+       "beispiele": [
+        "Lohnabrechnung"
+       ],
+       "status": "bestaetigt",
+       "synonyme": {}
+      }
+     },
+     "status": "automatisch",
+     "varianten": {}
+    }
+   },
+   "getrennt": [],
+   "offene_fragen": []
+  },
   "originals": 1,
   "outputs": [
    {
@@ -623,7 +700,8 @@
   "processed": [
    true
   ],
-  "purpose": "R3 today: no heading, type confirmed for this sender"
+  "purpose": "R3 today: no heading, type confirmed for this sender",
+  "supplements": []
  },
  "C05_payslip_may_subject": {
   "database": [
@@ -660,6 +738,38 @@
     }
    }
   ],
+  "inbox_left": [
+   []
+  ],
+  "learned": [
+   {
+    "aussteller": "Alpenblick Treuhand AG",
+    "bereich": "beobachtungen",
+    "dokumentart": "Lohnabrechnung",
+    "entity": "",
+    "quelle": "automatisch",
+    "route": "arbeit_lohn"
+   }
+  ],
+  "names_register": {
+   "absender": {
+    "Alpenblick Treuhand AG": {
+     "dokumentarten": {
+      "Lohnabrechnung": {
+       "beispiele": [
+        "Mai 2026"
+       ],
+       "status": "automatisch",
+       "synonyme": {}
+      }
+     },
+     "status": "automatisch",
+     "varianten": {}
+    }
+   },
+   "getrennt": [],
+   "offene_fragen": []
+  },
   "originals": 1,
   "outputs": [
    {
@@ -793,7 +903,8 @@
   "processed": [
    true
   ],
-  "purpose": "R1: payroll subject must keep the document type"
+  "purpose": "R1, payroll profile off (default): the subject is stored as the model gives it",
+  "supplements": []
  },
  "C06_other_employer_with_rule": {
   "database": [
@@ -830,6 +941,48 @@
     }
    }
   ],
+  "inbox_left": [
+   []
+  ],
+  "learned": [
+   {
+    "aktiv": true,
+    "art": "aussteller_dokumentart",
+    "aussteller": "Alpenblick Treuhand AG",
+    "bereich": "regeln",
+    "dokumentart": "Lohnabrechnung",
+    "entity": "",
+    "ersetzt_durch": null,
+    "route": "arbeit_lohn"
+   },
+   {
+    "aussteller": "Seewald Logistik AG",
+    "bereich": "beobachtungen",
+    "dokumentart": "Lohnabrechnung",
+    "entity": "",
+    "quelle": "automatisch",
+    "route": "arbeit_lohn"
+   }
+  ],
+  "names_register": {
+   "absender": {
+    "Seewald Logistik AG": {
+     "dokumentarten": {
+      "Lohnabrechnung": {
+       "beispiele": [
+        "Lohnabrechnung November 2026"
+       ],
+       "status": "automatisch",
+       "synonyme": {}
+      }
+     },
+     "status": "automatisch",
+     "varianten": {}
+    }
+   },
+   "getrennt": [],
+   "offene_fragen": []
+  },
   "originals": 1,
   "outputs": [
    {
@@ -963,7 +1116,8 @@
   "processed": [
    true
   ],
-  "purpose": "Confirmed rule for employer A is not applied to employer B"
+  "purpose": "Confirmed rule for employer A is not applied to employer B (compare C16)",
+  "supplements": []
  },
  "C07_telecom_invoice": {
   "database": [
@@ -1000,6 +1154,38 @@
     }
    }
   ],
+  "inbox_left": [
+   []
+  ],
+  "learned": [
+   {
+    "aussteller": "Mustertel AG",
+    "bereich": "beobachtungen",
+    "dokumentart": "Monatsrechnung",
+    "entity": "",
+    "quelle": "automatisch",
+    "route": "wohnen_telekom"
+   }
+  ],
+  "names_register": {
+   "absender": {
+    "Mustertel AG": {
+     "dokumentarten": {
+      "Monatsrechnung": {
+       "beispiele": [
+        "Monatsrechnung November 2026"
+       ],
+       "status": "automatisch",
+       "synonyme": {}
+      }
+     },
+     "status": "automatisch",
+     "varianten": {}
+    }
+   },
+   "getrennt": [],
+   "offene_fragen": []
+  },
   "originals": 1,
   "outputs": [
    {
@@ -1133,7 +1319,8 @@
   "processed": [
    true
   ],
-  "purpose": "Ordinary invoice with heading and amount"
+  "purpose": "Ordinary invoice with heading and amount",
+  "supplements": []
  },
  "C08_insurance_policy": {
   "database": [
@@ -1170,6 +1357,38 @@
     }
    }
   ],
+  "inbox_left": [
+   []
+  ],
+  "learned": [
+   {
+    "aussteller": "Muster Versicherung AG",
+    "bereich": "beobachtungen",
+    "dokumentart": "Versicherungsschein",
+    "entity": "",
+    "quelle": "automatisch",
+    "route": "vers_hausrat"
+   }
+  ],
+  "names_register": {
+   "absender": {
+    "Muster Versicherung AG": {
+     "dokumentarten": {
+      "Versicherungsschein": {
+       "beispiele": [
+        "Versicherungsschein Hausrat 2026"
+       ],
+       "status": "automatisch",
+       "synonyme": {}
+      }
+     },
+     "status": "automatisch",
+     "varianten": {}
+    }
+   },
+   "getrennt": [],
+   "offene_fragen": []
+  },
   "originals": 1,
   "outputs": [
    {
@@ -1303,7 +1522,8 @@
   "processed": [
    true
   ],
-  "purpose": "Insurance policy, sender named only in letterhead and footer"
+  "purpose": "Insurance policy, sender named only in letterhead and footer",
+  "supplements": []
  },
  "C09_letter_without_date": {
   "database": [
@@ -1340,6 +1560,38 @@
     }
    }
   ],
+  "inbox_left": [
+   []
+  ],
+  "learned": [
+   {
+    "aussteller": "Muster Versicherung AG",
+    "bereich": "beobachtungen",
+    "dokumentart": "Versicherungsschein",
+    "entity": "",
+    "quelle": "automatisch",
+    "route": "vers_hausrat"
+   }
+  ],
+  "names_register": {
+   "absender": {
+    "Muster Versicherung AG": {
+     "dokumentarten": {
+      "Versicherungsschein": {
+       "beispiele": [
+        "Versicherungsschein Hausrat"
+       ],
+       "status": "automatisch",
+       "synonyme": {}
+      }
+     },
+     "status": "automatisch",
+     "varianten": {}
+    }
+   },
+   "getrennt": [],
+   "offene_fragen": []
+  },
   "originals": 1,
   "outputs": [
    {
@@ -1473,7 +1725,14 @@
   "processed": [
    true
   ],
-  "purpose": "No date on the document: date stays open"
+  "purpose": "No date on the document: date stays open",
+  "supplements": [
+   {
+    "grund": "DATUM_KEINE_KANDIDATEN",
+    "pfad": "Versicherungen/Hausrat/Muster-Versicherung-AG/0000-00-00_Muster-Versicherung_Versicherungsschein-Hausrat.pdf",
+    "status": "offen"
+   }
+  ]
  },
  "C10_sender_short_form": {
   "database": [
@@ -1510,6 +1769,38 @@
     }
    }
   ],
+  "inbox_left": [
+   []
+  ],
+  "learned": [
+   {
+    "aussteller": "Muster Import",
+    "bereich": "beobachtungen",
+    "dokumentart": "Rechnung",
+    "entity": "",
+    "quelle": "automatisch",
+    "route": "einkauf"
+   }
+  ],
+  "names_register": {
+   "absender": {
+    "Muster Import": {
+     "dokumentarten": {
+      "Rechnung": {
+       "beispiele": [
+        "Rechnung Bueromaterial"
+       ],
+       "status": "automatisch",
+       "synonyme": {}
+      }
+     },
+     "status": "automatisch",
+     "varianten": {}
+    }
+   },
+   "getrennt": [],
+   "offene_fragen": []
+  },
   "originals": 1,
   "outputs": [
    {
@@ -1643,10 +1934,16 @@
   "processed": [
    true
   ],
-  "purpose": "R2: letterhead shows a short form, footer the full legal name"
+  "purpose": "R2: letterhead shows a short form, footer the full legal name",
+  "supplements": []
  },
  "C11_folder_with_other_legal_form": {
   "database": [],
+  "inbox_left": [
+   []
+  ],
+  "learned": [],
+  "names_register": {},
   "originals": 1,
   "outputs": [
    {
@@ -1784,7 +2081,8 @@
   "processed": [
    true
   ],
-  "purpose": "R4: a folder for the same name with another legal form exists"
+  "purpose": "R4: a folder for the same name with another legal form exists",
+  "supplements": []
  },
  "C12_batch_with_separator": {
   "database": [
@@ -1853,6 +2151,46 @@
     }
    }
   ],
+  "inbox_left": [
+   []
+  ],
+  "learned": [
+   {
+    "aussteller": "Mustertel AG",
+    "bereich": "beobachtungen",
+    "dokumentart": "Monatsrechnung",
+    "entity": "",
+    "quelle": "automatisch",
+    "route": "wohnen_telekom"
+   },
+   {
+    "aussteller": "Mustertel AG",
+    "bereich": "beobachtungen",
+    "dokumentart": "Monatsrechnung",
+    "entity": "",
+    "quelle": "automatisch",
+    "route": "wohnen_telekom"
+   }
+  ],
+  "names_register": {
+   "absender": {
+    "Mustertel AG": {
+     "dokumentarten": {
+      "Monatsrechnung": {
+       "beispiele": [
+        "Monatsrechnung"
+       ],
+       "status": "automatisch",
+       "synonyme": {}
+      }
+     },
+     "status": "automatisch",
+     "varianten": {}
+    }
+   },
+   "getrennt": [],
+   "offene_fragen": []
+  },
   "originals": 1,
   "outputs": [
    {
@@ -2111,7 +2449,8 @@
   "processed": [
    true
   ],
-  "purpose": "Two documents in one scan, separated by a QR separator sheet"
+  "purpose": "Two documents in one scan, separated by a QR separator sheet",
+  "supplements": []
  },
  "C13_same_file_twice": {
   "database": [
@@ -2148,6 +2487,39 @@
     }
    }
   ],
+  "inbox_left": [
+   [],
+   []
+  ],
+  "learned": [
+   {
+    "aussteller": "Mustertel AG",
+    "bereich": "beobachtungen",
+    "dokumentart": "Monatsrechnung",
+    "entity": "",
+    "quelle": "automatisch",
+    "route": "wohnen_telekom"
+   }
+  ],
+  "names_register": {
+   "absender": {
+    "Mustertel AG": {
+     "dokumentarten": {
+      "Monatsrechnung": {
+       "beispiele": [
+        "Monatsrechnung November 2026"
+       ],
+       "status": "automatisch",
+       "synonyme": {}
+      }
+     },
+     "status": "automatisch",
+     "varianten": {}
+    }
+   },
+   "getrennt": [],
+   "offene_fragen": []
+  },
   "originals": 2,
   "outputs": [
    {
@@ -2282,7 +2654,8 @@
    true,
    true
   ],
-  "purpose": "The same file is put into the inbox twice: no second archive entry"
+  "purpose": "The same file is put into the inbox twice: no second archive entry",
+  "supplements": []
  },
  "C14_date_far_in_future": {
   "database": [
@@ -2319,6 +2692,38 @@
     }
    }
   ],
+  "inbox_left": [
+   []
+  ],
+  "learned": [
+   {
+    "aussteller": "Mustertel AG",
+    "bereich": "beobachtungen",
+    "dokumentart": "Monatsrechnung",
+    "entity": "",
+    "quelle": "automatisch",
+    "route": "wohnen_telekom"
+   }
+  ],
+  "names_register": {
+   "absender": {
+    "Mustertel AG": {
+     "dokumentarten": {
+      "Monatsrechnung": {
+       "beispiele": [
+        "Monatsrechnung November 2099"
+       ],
+       "status": "automatisch",
+       "synonyme": {}
+      }
+     },
+     "status": "automatisch",
+     "varianten": {}
+    }
+   },
+   "getrennt": [],
+   "offene_fragen": []
+  },
   "originals": 1,
   "outputs": [
    {
@@ -2452,6 +2857,672 @@
   "processed": [
    true
   ],
-  "purpose": "A date far in the future is not accepted as document date"
+  "purpose": "A date far in the future is not accepted as document date",
+  "supplements": [
+   {
+    "grund": "DATUM_KEINE_KANDIDATEN",
+    "pfad": "Wohnen/Telekommunikation/Mustertel-AG/0000-00-00_Mustertel_Monatsrechnung-November-2099.pdf",
+    "status": "offen"
+   }
+  ]
+ },
+ "C15_payslip_may_profile_on": {
+  "database": [
+   {
+    "fehler": "",
+    "rel": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen/2026-05-25_Alpenblick-Treuhand_Lohnabrechnung-Mai-2026.pdf",
+    "seiten": 1,
+    "textzeichen": 140,
+    "xmp": {
+     "archivePath": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen",
+     "archiveRoute": "arbeit_lohn",
+     "archiveStatus": "assigned",
+     "category": "Arbeit",
+     "categorySource": "ki",
+     "documentDateDecision": "",
+     "documentDatePrecision": "day",
+     "documentDateSource": "regel+modell",
+     "documentDateStatus": "DATE_VALID",
+     "documentType": "Lohnabrechnung",
+     "documentdate": "2026-05-25",
+     "entity": "Alpenblick-Treuhand-AG",
+     "fieldProvenance": "{\"absender\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Alpenblick Treuhand AG\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Alpenblick Treuhand AG\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"betreff\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Mai 2026\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Mai 2026\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"dokumentart\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Lohnabrechnung\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Lohnabrechnung\", \"vorschlag_modell\": \"qwen3.5:9b\"}}",
+     "fileNameProvider": "Alpenblick-Treuhand",
+     "fileNameSubject": "Lohnabrechnung-Mai-2026",
+     "manualCorrection": "",
+     "manualFields": "",
+     "ocrSources": "1:scanner",
+     "pdfTextSources": "1:scanner",
+     "provider": "Alpenblick Treuhand AG",
+     "subcategory": "Lohnabrechnungen",
+     "subject": "Lohnabrechnung Mai 2026",
+     "subjectFull": "Lohnabrechnung Mai 2026",
+     "tags": ""
+    }
+   }
+  ],
+  "inbox_left": [
+   []
+  ],
+  "learned": [
+   {
+    "aussteller": "Alpenblick Treuhand AG",
+    "bereich": "beobachtungen",
+    "dokumentart": "Lohnabrechnung",
+    "entity": "",
+    "quelle": "automatisch",
+    "route": "arbeit_lohn"
+   }
+  ],
+  "names_register": {
+   "absender": {
+    "Alpenblick Treuhand AG": {
+     "dokumentarten": {
+      "Lohnabrechnung": {
+       "beispiele": [
+        "Mai 2026"
+       ],
+       "status": "automatisch",
+       "synonyme": {}
+      }
+     },
+     "status": "automatisch",
+     "varianten": {}
+    }
+   },
+   "getrennt": [],
+   "offene_fragen": []
+  },
+  "originals": 1,
+  "outputs": [
+   {
+    "folder": "01_Fertig",
+    "path": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen/2026-05-25_Alpenblick-Treuhand_Lohnabrechnung-Mai-2026.pdf",
+    "review": {},
+    "xmp": {
+     "aiModel": "qwen3.5:9b",
+     "analysisStrategy": "identity-first-v480",
+     "archivePath": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen",
+     "archiveRoute": "arbeit_lohn",
+     "archiveStatus": "assigned",
+     "category": "Arbeit",
+     "categoryModel": "qwen3.5:9b",
+     "categorySource": "ki",
+     "documentDateOriginal": "25. Mai 2026",
+     "documentDatePage": "1",
+     "documentDatePrecision": "day",
+     "documentDateRole": "issue",
+     "documentDateSource": "regel+modell",
+     "documentDateStatus": "DATE_VALID",
+     "documentType": "Lohnabrechnung",
+     "documentTypeAsFound": "Lohnabrechnung",
+     "documentTypeMatch": "neu",
+     "documentdate": "2026-05-25",
+     "entity": "Alpenblick-Treuhand-AG",
+     "escalation": "",
+     "fieldProvenance": {
+      "absender": {
+       "aenderungsgrund": "",
+       "belegseite": 1,
+       "bestaetigt_modell": "qwen3.5:9b",
+       "endgueltig": "Alpenblick Treuhand AG",
+       "geaendert": false,
+       "gegengeprueft_von": "qwen3.5:9b",
+       "grund_nachpruefung": "",
+       "ocr_quelle": "scanner",
+       "ursprung": "Alpenblick Treuhand AG",
+       "vorschlag_modell": "qwen3.5:9b"
+      },
+      "betreff": {
+       "aenderungsgrund": "",
+       "belegseite": 1,
+       "bestaetigt_modell": "qwen3.5:9b",
+       "endgueltig": "Mai 2026",
+       "geaendert": false,
+       "gegengeprueft_von": "qwen3.5:9b",
+       "grund_nachpruefung": "",
+       "ocr_quelle": "scanner",
+       "ursprung": "Mai 2026",
+       "vorschlag_modell": "qwen3.5:9b"
+      },
+      "dokumentart": {
+       "aenderungsgrund": "",
+       "belegseite": 1,
+       "bestaetigt_modell": "qwen3.5:9b",
+       "endgueltig": "Lohnabrechnung",
+       "geaendert": false,
+       "gegengeprueft_von": "qwen3.5:9b",
+       "grund_nachpruefung": "",
+       "ocr_quelle": "scanner",
+       "ursprung": "Lohnabrechnung",
+       "vorschlag_modell": "qwen3.5:9b"
+      }
+     },
+     "fileNameProvider": "Alpenblick-Treuhand",
+     "fileNameProviderForm": "rechtsform",
+     "fileNameShortened": "false",
+     "fileNameSubject": "Lohnabrechnung-Mai-2026",
+     "ocrPerformed": "false",
+     "ocrSources": "1:scanner",
+     "originalHashScope": "batch",
+     "pdfTextSources": "1:scanner",
+     "provider": "Alpenblick Treuhand AG",
+     "providerAsFound": "Alpenblick Treuhand AG",
+     "subcategory": "Lohnabrechnungen",
+     "subject": "Lohnabrechnung Mai 2026",
+     "subjectFull": "Lohnabrechnung Mai 2026",
+     "typeOfDocument": "Lohnabrechnung Mai 2026"
+    }
+   }
+  ],
+  "part_events": [
+   {
+    "ablauf": "9b_frei",
+    "absender_art": "rechtsform",
+    "betreff_laenge": 23,
+    "betreff_voll": 23,
+    "date_source": "regel+modell",
+    "date_status": "DATE_VALID",
+    "dateiname_laenge": 58,
+    "datum_abgelehnt": "",
+    "datum_grund": "",
+    "datum_kandidaten": 2,
+    "dokumentart_gegenbeleg": "",
+    "dokumentart_urteil": "belegt",
+    "eskalation": [],
+    "eskalation_art": "",
+    "fachlich_freigegeben": true,
+    "fahrzeug_beleg_art": "",
+    "fahrzeug_code": "",
+    "feld_geaendert": {
+     "absender": false,
+     "betreff": false,
+     "dokumentart": false
+    },
+    "gekuerzt": false,
+    "herkunft": {
+     "absender": {
+      "bestaetigt": "qwen3.5:9b",
+      "vorschlag": "qwen3.5:9b"
+     },
+     "betreff": {
+      "bestaetigt": "qwen3.5:9b",
+      "vorschlag": "qwen3.5:9b"
+     },
+     "dokumentart": {
+      "bestaetigt": "qwen3.5:9b",
+      "vorschlag": "qwen3.5:9b"
+     }
+    },
+    "hindernis": "",
+    "kategorie_quelle": "ki",
+    "metadata_verified": true,
+    "model": "qwen3.5:9b",
+    "part": 1,
+    "ueber_obergrenze": false,
+    "woerter_entfernt": 0
+   }
+  ],
+  "processed": [
+   true
+  ],
+  "purpose": "R1, payroll profile on: the subject keeps the document type",
+  "supplements": []
+ },
+ "C16_same_employer_with_rule": {
+  "database": [
+   {
+    "fehler": "",
+    "rel": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen/2026-03-25_Alpenblick-Treuhand_Lohnabrechnung-Maerz-2026.pdf",
+    "seiten": 1,
+    "textzeichen": 144,
+    "xmp": {
+     "archivePath": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen",
+     "archiveRoute": "arbeit_lohn",
+     "archiveStatus": "assigned",
+     "category": "Arbeit",
+     "categorySource": "regel_geprueft",
+     "documentDateDecision": "",
+     "documentDatePrecision": "day",
+     "documentDateSource": "regel+modell",
+     "documentDateStatus": "DATE_VALID",
+     "documentType": "Lohnabrechnung",
+     "documentdate": "2026-03-25",
+     "entity": "Alpenblick-Treuhand-AG",
+     "fieldProvenance": "{\"absender\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Alpenblick Treuhand AG\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Alpenblick Treuhand AG\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"betreff\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Lohnabrechnung Maerz 2026\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Lohnabrechnung Maerz 2026\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"dokumentart\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Lohnabrechnung\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Lohnabrechnung\", \"vorschlag_modell\": \"qwen3.5:9b\"}}",
+     "fileNameProvider": "Alpenblick-Treuhand",
+     "fileNameSubject": "Lohnabrechnung-Maerz-2026",
+     "manualCorrection": "",
+     "manualFields": "",
+     "ocrSources": "1:scanner",
+     "pdfTextSources": "1:scanner",
+     "provider": "Alpenblick Treuhand AG",
+     "subcategory": "Lohnabrechnungen",
+     "subject": "Lohnabrechnung Maerz 2026",
+     "subjectFull": "Lohnabrechnung Maerz 2026",
+     "tags": ""
+    }
+   }
+  ],
+  "inbox_left": [
+   []
+  ],
+  "learned": [
+   {
+    "aktiv": true,
+    "art": "aussteller_dokumentart",
+    "aussteller": "Alpenblick Treuhand AG",
+    "bereich": "regeln",
+    "dokumentart": "Lohnabrechnung",
+    "entity": "",
+    "ersetzt_durch": null,
+    "route": "arbeit_lohn"
+   },
+   {
+    "aussteller": "Alpenblick Treuhand AG",
+    "bereich": "beobachtungen",
+    "dokumentart": "Lohnabrechnung",
+    "entity": "",
+    "quelle": "automatisch",
+    "route": "arbeit_lohn"
+   }
+  ],
+  "names_register": {
+   "absender": {
+    "Alpenblick Treuhand AG": {
+     "dokumentarten": {
+      "Lohnabrechnung": {
+       "beispiele": [
+        "Lohnabrechnung Maerz 2026"
+       ],
+       "status": "automatisch",
+       "synonyme": {}
+      }
+     },
+     "status": "automatisch",
+     "varianten": {}
+    }
+   },
+   "getrennt": [],
+   "offene_fragen": []
+  },
+  "originals": 1,
+  "outputs": [
+   {
+    "folder": "01_Fertig",
+    "path": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen/2026-03-25_Alpenblick-Treuhand_Lohnabrechnung-Maerz-2026.pdf",
+    "review": {},
+    "xmp": {
+     "aiModel": "qwen3.5:9b",
+     "analysisStrategy": "identity-first-v480",
+     "archivePath": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen",
+     "archiveRoute": "arbeit_lohn",
+     "archiveStatus": "assigned",
+     "category": "Arbeit",
+     "categoryModel": "qwen3.5:9b",
+     "categorySource": "regel_geprueft",
+     "documentDateOriginal": "25. Maerz 2026",
+     "documentDatePage": "1",
+     "documentDatePrecision": "day",
+     "documentDateRole": "issue",
+     "documentDateSource": "regel+modell",
+     "documentDateStatus": "DATE_VALID",
+     "documentType": "Lohnabrechnung",
+     "documentTypeAsFound": "Lohnabrechnung",
+     "documentTypeMatch": "neu",
+     "documentdate": "2026-03-25",
+     "entity": "Alpenblick-Treuhand-AG",
+     "escalation": "",
+     "fieldProvenance": {
+      "absender": {
+       "aenderungsgrund": "",
+       "belegseite": 1,
+       "bestaetigt_modell": "qwen3.5:9b",
+       "endgueltig": "Alpenblick Treuhand AG",
+       "geaendert": false,
+       "gegengeprueft_von": "qwen3.5:9b",
+       "grund_nachpruefung": "",
+       "ocr_quelle": "scanner",
+       "ursprung": "Alpenblick Treuhand AG",
+       "vorschlag_modell": "qwen3.5:9b"
+      },
+      "betreff": {
+       "aenderungsgrund": "",
+       "belegseite": 1,
+       "bestaetigt_modell": "qwen3.5:9b",
+       "endgueltig": "Lohnabrechnung Maerz 2026",
+       "geaendert": false,
+       "gegengeprueft_von": "qwen3.5:9b",
+       "grund_nachpruefung": "",
+       "ocr_quelle": "scanner",
+       "ursprung": "Lohnabrechnung Maerz 2026",
+       "vorschlag_modell": "qwen3.5:9b"
+      },
+      "dokumentart": {
+       "aenderungsgrund": "",
+       "belegseite": 1,
+       "bestaetigt_modell": "qwen3.5:9b",
+       "endgueltig": "Lohnabrechnung",
+       "geaendert": false,
+       "gegengeprueft_von": "qwen3.5:9b",
+       "grund_nachpruefung": "",
+       "ocr_quelle": "scanner",
+       "ursprung": "Lohnabrechnung",
+       "vorschlag_modell": "qwen3.5:9b"
+      }
+     },
+     "fileNameProvider": "Alpenblick-Treuhand",
+     "fileNameProviderForm": "rechtsform",
+     "fileNameShortened": "false",
+     "fileNameSubject": "Lohnabrechnung-Maerz-2026",
+     "ocrPerformed": "false",
+     "ocrSources": "1:scanner",
+     "originalHashScope": "batch",
+     "pdfTextSources": "1:scanner",
+     "provider": "Alpenblick Treuhand AG",
+     "providerAsFound": "Alpenblick Treuhand AG",
+     "subcategory": "Lohnabrechnungen",
+     "subject": "Lohnabrechnung Maerz 2026",
+     "subjectFull": "Lohnabrechnung Maerz 2026",
+     "typeOfDocument": "Lohnabrechnung Maerz 2026"
+    }
+   }
+  ],
+  "part_events": [
+   {
+    "ablauf": "9b_frei",
+    "absender_art": "rechtsform",
+    "betreff_laenge": 25,
+    "betreff_voll": 25,
+    "date_source": "regel+modell",
+    "date_status": "DATE_VALID",
+    "dateiname_laenge": 60,
+    "datum_abgelehnt": "",
+    "datum_grund": "",
+    "datum_kandidaten": 2,
+    "dokumentart_gegenbeleg": "",
+    "dokumentart_urteil": "belegt",
+    "eskalation": [],
+    "eskalation_art": "",
+    "fachlich_freigegeben": true,
+    "fahrzeug_beleg_art": "",
+    "fahrzeug_code": "",
+    "feld_geaendert": {
+     "absender": false,
+     "betreff": false,
+     "dokumentart": false
+    },
+    "gekuerzt": false,
+    "herkunft": {
+     "absender": {
+      "bestaetigt": "qwen3.5:9b",
+      "vorschlag": "qwen3.5:9b"
+     },
+     "betreff": {
+      "bestaetigt": "qwen3.5:9b",
+      "vorschlag": "qwen3.5:9b"
+     },
+     "dokumentart": {
+      "bestaetigt": "qwen3.5:9b",
+      "vorschlag": "qwen3.5:9b"
+     }
+    },
+    "hindernis": "",
+    "kategorie_quelle": "regel_geprueft",
+    "metadata_verified": true,
+    "model": "qwen3.5:9b",
+    "part": 1,
+    "ueber_obergrenze": false,
+    "woerter_entfernt": 0
+   }
+  ],
+  "processed": [
+   true
+  ],
+  "purpose": "Confirmed rule for employer A decides the category, not the model",
+  "supplements": []
+ },
+ "C17_counter_heading_type_confirmed": {
+  "database": [
+   {
+    "fehler": "",
+    "rel": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen/2026-03-25_Alpenblick-Treuhand_Lohnabrechnung.pdf",
+    "seiten": 1,
+    "textzeichen": 142,
+    "xmp": {
+     "archivePath": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen",
+     "archiveRoute": "arbeit_lohn",
+     "archiveStatus": "assigned",
+     "category": "Arbeit",
+     "categorySource": "ki",
+     "documentDateDecision": "",
+     "documentDatePrecision": "day",
+     "documentDateSource": "regel+modell",
+     "documentDateStatus": "DATE_VALID",
+     "documentType": "Lohnabrechnung",
+     "documentdate": "2026-03-25",
+     "entity": "Alpenblick-Treuhand-AG",
+     "fieldProvenance": "{\"absender\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Alpenblick Treuhand AG\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Alpenblick Treuhand AG\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"betreff\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Lohnabrechnung\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Lohnabrechnung\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"dokumentart\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Lohnabrechnung\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Lohnabrechnung\", \"vorschlag_modell\": \"qwen3.5:9b\"}}",
+     "fileNameProvider": "Alpenblick-Treuhand",
+     "fileNameSubject": "Lohnabrechnung",
+     "manualCorrection": "",
+     "manualFields": "",
+     "ocrSources": "1:scanner",
+     "pdfTextSources": "1:scanner",
+     "provider": "Alpenblick Treuhand AG",
+     "subcategory": "Lohnabrechnungen",
+     "subject": "Lohnabrechnung",
+     "subjectFull": "Lohnabrechnung",
+     "tags": ""
+    }
+   }
+  ],
+  "inbox_left": [
+   []
+  ],
+  "learned": [
+   {
+    "aussteller": "Alpenblick Treuhand AG",
+    "bereich": "beobachtungen",
+    "dokumentart": "Lohnabrechnung",
+    "entity": "",
+    "quelle": "automatisch",
+    "route": "arbeit_lohn"
+   }
+  ],
+  "names_register": {
+   "absender": {
+    "Alpenblick Treuhand AG": {
+     "dokumentarten": {
+      "Lohnabrechnung": {
+       "beispiele": [
+        "Lohnabrechnung"
+       ],
+       "status": "bestaetigt",
+       "synonyme": {}
+      }
+     },
+     "status": "automatisch",
+     "varianten": {}
+    }
+   },
+   "getrennt": [],
+   "offene_fragen": []
+  },
+  "originals": 1,
+  "outputs": [
+   {
+    "folder": "01_Fertig",
+    "path": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen/2026-03-25_Alpenblick-Treuhand_Lohnabrechnung.pdf",
+    "review": {},
+    "xmp": {
+     "aiModel": "qwen3.5:9b",
+     "analysisStrategy": "identity-first-v480",
+     "archivePath": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen",
+     "archiveRoute": "arbeit_lohn",
+     "archiveStatus": "assigned",
+     "category": "Arbeit",
+     "categoryModel": "qwen3.5:9b",
+     "categorySource": "ki",
+     "documentDateOriginal": "25. Maerz 2026",
+     "documentDatePage": "1",
+     "documentDatePrecision": "day",
+     "documentDateRole": "issue",
+     "documentDateSource": "regel+modell",
+     "documentDateStatus": "DATE_VALID",
+     "documentType": "Lohnabrechnung",
+     "documentTypeAsFound": "Lohnabrechnung",
+     "documentTypeMatch": "orthografisch",
+     "documentdate": "2026-03-25",
+     "entity": "Alpenblick-Treuhand-AG",
+     "escalation": "",
+     "fieldProvenance": {
+      "absender": {
+       "aenderungsgrund": "",
+       "belegseite": 1,
+       "bestaetigt_modell": "qwen3.5:9b",
+       "endgueltig": "Alpenblick Treuhand AG",
+       "geaendert": false,
+       "gegengeprueft_von": "qwen3.5:9b",
+       "grund_nachpruefung": "",
+       "ocr_quelle": "scanner",
+       "ursprung": "Alpenblick Treuhand AG",
+       "vorschlag_modell": "qwen3.5:9b"
+      },
+      "betreff": {
+       "aenderungsgrund": "",
+       "belegseite": 1,
+       "bestaetigt_modell": "qwen3.5:9b",
+       "endgueltig": "Lohnabrechnung",
+       "geaendert": false,
+       "gegengeprueft_von": "qwen3.5:9b",
+       "grund_nachpruefung": "",
+       "ocr_quelle": "scanner",
+       "ursprung": "Lohnabrechnung",
+       "vorschlag_modell": "qwen3.5:9b"
+      },
+      "dokumentart": {
+       "aenderungsgrund": "",
+       "belegseite": 1,
+       "bestaetigt_modell": "qwen3.5:9b",
+       "endgueltig": "Lohnabrechnung",
+       "geaendert": false,
+       "gegengeprueft_von": "qwen3.5:9b",
+       "grund_nachpruefung": "",
+       "ocr_quelle": "scanner",
+       "ursprung": "Lohnabrechnung",
+       "vorschlag_modell": "qwen3.5:9b"
+      }
+     },
+     "fileNameProvider": "Alpenblick-Treuhand",
+     "fileNameProviderForm": "rechtsform",
+     "fileNameShortened": "false",
+     "fileNameSubject": "Lohnabrechnung",
+     "ocrPerformed": "false",
+     "ocrSources": "1:scanner",
+     "originalHashScope": "batch",
+     "pdfTextSources": "1:scanner",
+     "provider": "Alpenblick Treuhand AG",
+     "providerAsFound": "Alpenblick Treuhand AG",
+     "subcategory": "Lohnabrechnungen",
+     "subject": "Lohnabrechnung",
+     "subjectFull": "Lohnabrechnung",
+     "typeOfDocument": "Lohnabrechnung"
+    }
+   }
+  ],
+  "part_events": [
+   {
+    "ablauf": "9b_frei",
+    "absender_art": "rechtsform",
+    "betreff_laenge": 14,
+    "betreff_voll": 14,
+    "date_source": "regel+modell",
+    "date_status": "DATE_VALID",
+    "dateiname_laenge": 49,
+    "datum_abgelehnt": "",
+    "datum_grund": "",
+    "datum_kandidaten": 2,
+    "dokumentart_gegenbeleg": "",
+    "dokumentart_urteil": "register_bestaetigt",
+    "eskalation": [],
+    "eskalation_art": "",
+    "fachlich_freigegeben": true,
+    "fahrzeug_beleg_art": "",
+    "fahrzeug_code": "",
+    "feld_geaendert": {
+     "absender": false,
+     "betreff": false,
+     "dokumentart": false
+    },
+    "gekuerzt": false,
+    "herkunft": {
+     "absender": {
+      "bestaetigt": "qwen3.5:9b",
+      "vorschlag": "qwen3.5:9b"
+     },
+     "betreff": {
+      "bestaetigt": "qwen3.5:9b",
+      "vorschlag": "qwen3.5:9b"
+     },
+     "dokumentart": {
+      "bestaetigt": "qwen3.5:9b",
+      "vorschlag": "qwen3.5:9b"
+     }
+    },
+    "hindernis": "",
+    "kategorie_quelle": "ki",
+    "metadata_verified": true,
+    "model": "qwen3.5:9b",
+    "part": 1,
+    "ueber_obergrenze": false,
+    "woerter_entfernt": 0
+   }
+  ],
+  "processed": [
+   true
+  ],
+  "purpose": "R3, known K23 defect: confirmed type overrides a real counter-heading",
+  "supplements": []
+ },
+ "C18_sender_not_identified": {
+  "database": [],
+  "inbox_left": [
+   []
+  ],
+  "learned": [],
+  "names_register": {},
+  "originals": 1,
+  "outputs": [
+   {
+    "folder": "02_Pruefen",
+    "path": "<run>_Dokument-001.pdf",
+    "review": {
+     "grund_code": "IDENTITAET_UNGEKLAERT",
+     "kategorie_quelle": "",
+     "status": "REVIEW"
+    },
+    "xmp": {
+     "archiveStatus": "review"
+    }
+   }
+  ],
+  "part_events": [
+   {
+    "ablauf": "9b_27b_pruefung",
+    "eskalation": [
+     "AUSSTELLER_NICHT_BESTAETIGT",
+     "DOKUMENTART_NICHT_BESTAETIGT"
+    ],
+    "grund": "IDENTITAET_UNGEKLAERT",
+    "part": 1,
+    "status": "REVIEW"
+   }
+  ],
+  "processed": [
+   true
+  ],
+  "purpose": "The model names no sender: review without a proposed name",
+  "supplements": []
  }
 }

@@ -28,11 +28,17 @@ installation):
 - whether `ki_scan_v480.process` succeeded, and the number of secured originals;
 - every new PDF: folder (`01_Fertig` or `02_Pruefen`), relative path and file name, XMP fields;
 - the review record (`grund_code`, `status`, `kategorie_quelle`);
-- the `Part finished` / `Part indexed review` events (release decision, document type verdict, provenance);
-- the rows of the archive database table `dokumente`.
+- the `Part finished` / `Part indexed review` / `Part review` events (release decision, document type verdict,
+  provenance);
+- the rows of the archive database table `dokumente`;
+- `learned`: observations and rules in the database table `kv`;
+- `names_register`: learned senders and document types (`namen_v472.json`);
+- `supplements`: the supplement list for documents with an open date (`ergaenzungen_v480.json`);
+- `inbox_left`: files K23 left in the inbox after each run (expected: none).
 
 Removed as volatile: processing IDs and dates, program version and build, hashes and sizes of generated files,
-file times, indexing time, document IDs, stored full text. Only past dates and dates far in the future (2099) are
+file times, indexing time, document IDs, stored full text, times and correction IDs in observations and rules. The run
+ID in the name of an unidentified document is shown as `<run>`. Only past dates and dates far in the future (2099) are
 used, so the results do not change as time passes.
 
 ## Corpus
@@ -43,8 +49,8 @@ used, so the results do not change as time passes.
 | C02 | Correct type without heading (**R3**) | Review `DOKUMENTART_NICHT_BELEGT` |
 | C03 | Type contradicted by the content | Review `DOKUMENTART_NICHT_BELEGT` |
 | C04 | No heading, type confirmed for this sender | Filed |
-| C05 | Payroll subject (**R1**) | Filed; subject `Mai 2026` without the document type |
-| C06 | Rule for employer A, document from employer B | Filed under employer B |
+| C05 | Payroll subject (**R1**), payroll profile off (K23 default) | Filed; subject `Mai 2026`, exactly as the simulated model answers |
+| C06 | Rule for employer A, document from employer B | Filed under employer B, category from the model |
 | C07 | Telecom invoice | Filed |
 | C08 | Insurance policy | Filed |
 | C09 | No date on the document | Filed as `0000-00-00_…`, date open |
@@ -53,9 +59,17 @@ used, so the results do not change as time passes.
 | C12 | Two documents separated by a QR separator sheet | Two filed parts |
 | C13 | Same file put into the inbox twice | One archive entry |
 | C14 | Date far in the future | Filed as `0000-00-00_…`, date open |
+| C15 | As C05, payroll profile on (**R1**) | Filed; subject `Lohnabrechnung Mai 2026` |
+| C16 | Rule for employer A, document from employer A, model names another category | Filed; category from the rule |
+| C17 | As C03, type confirmed for this sender (**R3**) | **Filed as payslip despite the heading `Arbeitsvertrag`** (known defect) |
+| C18 | No sender recognised | Review `IDENTITAET_UNGEKLAERT`, no proposed name |
 
 R1–R4 are the regression tests listed in issue #3. Today's results record the K23 defects on purpose; when V5 fixes
 one, its golden values change in the same pull request.
+
+- **R1:** C05 does not show where the subject is lost with the real model. It shows that K23 stores the model's subject
+  unchanged while the payroll profile (`namensprofile_v480.json`) is off; C15 shows that the profile corrects it.
+- **R3:** #3 requires that a real counter-heading still blocks when the type is confirmed. K23 does not do this (C17).
 
 ## Changing the golden file
 

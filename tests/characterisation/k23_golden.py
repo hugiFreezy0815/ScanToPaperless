@@ -2,9 +2,9 @@
 
 Every case writes one synthetic PDF into the inbox of a fresh, isolated test root, runs the unchanged K23
 pipeline (`ki_scan_v480.process`) with a simulated local model, and records what K23 produced: target folder,
-relative path and file name, selected XMP fields, the review reason and the archive database rows. Volatile
-values (times, run IDs, hashes of generated files) are removed, so two runs of the same code give the same
-result.
+relative path and file name, selected XMP fields, the review reason, the archive database rows, and the state K23
+keeps for later (names register, observations and rules, supplement list, inbox). Volatile values (times, run IDs,
+hashes of generated files) are removed, so two runs of the same code give the same result.
 
 Usage (from the repository root):
 
@@ -48,11 +48,16 @@ VOLATILE_XMP = {
     'processingId', 'processingDate', 'originalSHA256', 'sourcePartSHA256', 'reviewSourceSHA256', 'sourcePartId',
     'documentId', 'programVersion', 'programBuild',
 }
-# Keys of the 'Part finished' / 'Part indexed review' events that are timings or run-specific identifiers.
+# Keys of the PART_EVENTS that are timings or run-specific identifiers.
 VOLATILE_EVENT = re.compile(
     r'(sekunden|_s$|^s_|zeit|dauer|ms$|token|batch|part_id|hash|sha|pfad|ziel|quelle_datei)', re.IGNORECASE)
 # Database columns that depend on file bytes, file times or the moment of indexing.
 VOLATILE_DB = {'sha', 'groesse', 'mtime', 'indexiert', 'doc_id', 'text', 'suchtext'}
+# Times and the ID of the correction transaction in observations and rules (table 'kv').
+VOLATILE_KV = {'zeit', 'erstellt', 'korrektur'}
+# Documents without a usable identity are named after the run: '<date>-<time>-<random>_Dokument-001.pdf'.
+RUN_ID = re.compile(r'^\d{8}-\d{6}-[0-9a-f]+(?=_)')
+PART_EVENTS = ('Part finished', 'Part indexed review', 'Part review')
 
 EMPLOYER_A = 'Alpenblick Treuhand AG'
 EMPLOYER_B = 'Seewald Logistik AG'
@@ -105,11 +110,11 @@ CORPUS: tuple[Case, ...] = (
                   'Betrag CHF 7000.00', 'Abzug CHF -375.00'),),
          Answer(EMPLOYER_A, 'Lohnabrechnung', 'Lohnabrechnung', 'arbeit_lohn'),
          setup=('confirm_type',)),
-    Case('C05_payslip_may_subject', 'R1: payroll subject must keep the document type',
+    Case('C05_payslip_may_subject', 'R1, payroll profile off (default): the subject is stored as the model gives it',
          (_letter(EMPLOYER_A, 'Seestrasse 7, 6300 Zug', 'Zug, 25. Mai 2026', 'Lohnabrechnung Mai 2026',
                   'Monatslohn CHF 7050.00', 'AHV/IV/EO-Beitrag CHF -375.00'),),
          Answer(EMPLOYER_A, 'Lohnabrechnung', 'Mai 2026', 'arbeit_lohn')),
-    Case('C06_other_employer_with_rule', 'Confirmed rule for employer A is not applied to employer B',
+    Case('C06_other_employer_with_rule', 'Confirmed rule for employer A is not applied to employer B (compare C16)',
          (_letter(EMPLOYER_B, 'Hafenweg 3, 8590 Romanshorn', 'Romanshorn, 27. November 2026',
                   'Lohnabrechnung November 2026', 'Monatslohn CHF 7110.00', 'AHV/IV/EO-Beitrag CHF -375.00'),),
          Answer(EMPLOYER_B, 'Lohnabrechnung', 'Lohnabrechnung November 2026', 'arbeit_lohn'),
@@ -153,6 +158,24 @@ CORPUS: tuple[Case, ...] = (
          (_letter('Mustertel AG', 'Bahnhofstrasse 1, 9500 Wil', 'Wil, 1. Dezember 2099', 'Monatsrechnung November 2099',
                   'Abo monatlich CHF 49.00', 'Besten Dank fuer Ihre Zahlung'),),
          Answer('Mustertel AG', 'Monatsrechnung', 'Monatsrechnung November 2099', 'wohnen_telekom')),
+    Case('C15_payslip_may_profile_on', 'R1, payroll profile on: the subject keeps the document type',
+         (_letter(EMPLOYER_A, 'Seestrasse 7, 6300 Zug', 'Zug, 25. Mai 2026', 'Lohnabrechnung Mai 2026',
+                  'Monatslohn CHF 7050.00', 'AHV/IV/EO-Beitrag CHF -375.00'),),
+         Answer(EMPLOYER_A, 'Lohnabrechnung', 'Mai 2026', 'arbeit_lohn'),
+         setup=('payroll_profile',)),
+    Case('C16_same_employer_with_rule', 'Confirmed rule for employer A decides the category, not the model',
+         (_letter(EMPLOYER_A, 'Seestrasse 7, 6300 Zug', 'Zug, 25. Maerz 2026', 'Lohnabrechnung Maerz 2026',
+                  'Monatslohn CHF 7000.00', 'AHV/IV/EO-Beitrag CHF -375.00'),),
+         Answer(EMPLOYER_A, 'Lohnabrechnung', 'Lohnabrechnung Maerz 2026', 'wohnen_telekom'),
+         setup=('rule_employer_a',)),
+    Case('C17_counter_heading_type_confirmed', 'R3, known K23 defect: confirmed type overrides a real counter-heading',
+         (_letter(EMPLOYER_A, 'Seestrasse 7, 6300 Zug', 'Zug, 25. Maerz 2026', 'Arbeitsvertrag',
+                  'Zwischen den Parteien wird vereinbart', 'Beginn am 1. Maerz 2026'),),
+         Answer(EMPLOYER_A, 'Lohnabrechnung', 'Lohnabrechnung', 'arbeit_lohn'),
+         setup=('confirm_type',)),
+    Case('C18_sender_not_identified', 'The model names no sender: review without a proposed name',
+         (_letter('Seestrasse 7, 6300 Zug', 'Postfach', 'Zug, 25. Maerz 2026', 'Mitteilung', 'Besten Dank'),),
+         Answer('', 'Mitteilung', 'Mitteilung', None)),
 )
 # Only past dates and dates far in the future are used, so the results do not change as time passes.
 
@@ -168,13 +191,14 @@ def _import_product() -> dict[str, Any]:
     import ki_scan_learning_v480 as learning
     import ki_scan_model_v480 as model
     import ki_scan_names_v472 as names
+    import ki_scan_naming_v480 as naming
     import ki_scan_v45 as legacy
     import ki_scan_v46 as v46
     import ki_scan_v480 as scan
     import Selbsttest_K22_V480 as k22  # noqa: N813
 
     return {'fx': fx, 'base': base, 'kdb': kdb, 'learning': learning, 'model': model, 'names': names,
-            'legacy': legacy, 'v46': v46, 'scan': scan, 'k22': k22}
+            'naming': naming, 'legacy': legacy, 'v46': v46, 'scan': scan, 'k22': k22}
 
 
 def _simulated_model(mods: dict[str, Any], answer: Answer) -> Any:
@@ -250,6 +274,8 @@ def _prepare_root(mods: dict[str, Any], root: Path, case: Case) -> None:
         learning = mods['learning']
         with base.CorrectionJournal(root).transaction('test', 'confirmed rule') as tx:
             learning.create_rule(tx, root, learning.SPECIFIC, EMPLOYER_A, 'Lohnabrechnung', 'arbeit_lohn')
+    if 'payroll_profile' in case.setup:
+        base.atomic_json(root / 'Programm' / mods['naming'].PROFILE_FILE, {'lohnabrechnung': True})
     if 'similar_folder' in case.setup:
         rel = 'Wohnen/Telekommunikation/Mustertel-GmbH/2026-10-01_Mustertel_Monatsrechnung-Oktober-2026.pdf'
         mods['k22'].pdf_mit_xmp(root, rel, ['Monatsrechnung Oktober 2026'],
@@ -320,6 +346,31 @@ def _database(mods: dict[str, Any], root: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def _learned(mods: dict[str, Any], root: Path) -> list[dict[str, Any]]:
+    """Observations and rules (table 'kv'). The keys contain document IDs, so only the area and the value are kept."""
+    with contextlib.closing(sqlite3.connect(mods['kdb'].path(root))) as con:
+        rows = con.execute('SELECT bereich, wert FROM kv').fetchall()
+    entries = [{'bereich': area, **{k: v for k, v in json.loads(value).items() if k not in VOLATILE_KV}}
+               for area, value in rows]
+    return sorted(entries, key=lambda e: json.dumps(e, sort_keys=True))
+
+
+def _names_register(mods: dict[str, Any], root: Path) -> dict[str, Any]:
+    data = mods['base'].read_json(root / 'Programm' / mods['scan'].NAMES_FILE, {}) or {}
+    return {k: data[k] for k in ('absender', 'getrennt', 'offene_fragen') if k in data}
+
+
+def _supplements(mods: dict[str, Any], root: Path) -> list[dict[str, Any]]:
+    """Supplement list (documents with an open date); paths relative to the archive folder."""
+    data = mods['base'].read_json(root / 'Programm' / mods['base'].SUPPLEMENT_FILE, {}) or {}
+    entries = []
+    for entry in data.get('eintraege', {}).values():
+        parts = Path(entry['pfad']).parts
+        entries.append({**{k: v for k, v in entry.items() if k != 'zeit'},
+                        'pfad': '/'.join(parts[parts.index('01_Fertig') + 1:])})
+    return sorted(entries, key=lambda e: e['pfad'])
+
+
 def run_case(mods: dict[str, Any], case: Case) -> dict[str, Any]:
     """Process one case in a fresh root and return its normalised result."""
     scan = mods['scan']
@@ -330,11 +381,12 @@ def run_case(mods: dict[str, Any], case: Case) -> dict[str, Any]:
         before = {p for p in (root / '01_Fertig').rglob('*.pdf')}
         runs = 2 if case.process_twice else 1
         with _quiet_logging() as events, _portable(mods):
-            processed = []
+            processed, inbox_left = [], []
             for _ in range(runs):
                 inbox = root / '00_Eingang' / 'input.pdf'
                 _write_pdf(mods, inbox, case)
                 processed.append(bool(scan.process(inbox, root, _simulated_model(mods, case.answer))))
+                inbox_left.append(sorted(p.name for p in inbox.parent.iterdir()))  # K23 has to empty the inbox itself
                 inbox.unlink(missing_ok=True)
         outputs = []
         for folder in ('01_Fertig', '02_Pruefen'):
@@ -343,13 +395,17 @@ def run_case(mods: dict[str, Any], case: Case) -> dict[str, Any]:
                     continue
                 review = pdf.with_suffix(mods['base'].REVIEW_SUFFIX)
                 record = json.loads(review.read_text(encoding='utf-8')) if review.is_file() else {}
-                outputs.append({'folder': folder, 'path': pdf.relative_to(root / folder).as_posix(),
+                rel = RUN_ID.sub('<run>', pdf.relative_to(root / folder).as_posix())
+                outputs.append({'folder': folder, 'path': rel,
                                 'xmp': _xmp(mods, pdf),
                                 'review': {k: record.get(k) for k in ('grund_code', 'status', 'kategorie_quelle')
                                            if k in record}})
-        parts = [_stable(data) for name, data in events if name in ('Part finished', 'Part indexed review')]
-        return {'purpose': case.purpose, 'processed': processed, 'outputs': outputs, 'part_events': parts,
-                'originals': len(list((root / '03_Originale').iterdir())), 'database': _database(mods, root)}
+        parts = [_stable(data) for name, data in events if name in PART_EVENTS]
+        return {'purpose': case.purpose, 'processed': processed, 'inbox_left': inbox_left,
+                'outputs': outputs, 'part_events': parts,
+                'originals': len(list((root / '03_Originale').iterdir())), 'database': _database(mods, root),
+                'learned': _learned(mods, root), 'names_register': _names_register(mods, root),
+                'supplements': _supplements(mods, root)}
 
 
 def run_corpus(only: str | None = None) -> dict[str, Any]:
@@ -358,10 +414,13 @@ def run_corpus(only: str | None = None) -> dict[str, Any]:
     return {c.case_id: run_case(mods, c) for c in CORPUS if only in (None, c.case_id)}
 
 
+MISSING = '<missing>'  # a missing field differs from a field with the value null
+
+
 def _diff(expected: Any, actual: Any, where: str, out: Callable[[str], None]) -> int:
     if isinstance(expected, dict) and isinstance(actual, dict):
         keys = sorted(set(expected) | set(actual))
-        return sum(_diff(expected.get(k), actual.get(k), f'{where}.{k}', out) for k in keys)
+        return sum(_diff(expected.get(k, MISSING), actual.get(k, MISSING), f'{where}.{k}', out) for k in keys)
     if isinstance(expected, list) and isinstance(actual, list) and len(expected) == len(actual):
         return sum(_diff(e, a, f'{where}[{i}]', out) for i, (e, a) in enumerate(zip(expected, actual, strict=True)))
     if expected != actual:
