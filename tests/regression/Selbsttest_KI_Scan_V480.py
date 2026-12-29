@@ -3608,6 +3608,8 @@ def k18_tests(base, scan, core, rules, nur_gui=False):
             patches = [patch.object(messagebox, 'askokcancel', ask_undo),
                        patch.object(gui, 'ROOT', root), patch.object(gui, 'PROGRAM', root / 'Programm'),
                        patch.object(gui.App, 'ROOT', root), patch.object(gui.App, 'PROGRAM', root / 'Programm'),
+                       # Start check runs 200 ms after opening and could add a second warning to the expected one.
+                       patch.object(gui.App, 'startup_recover', lambda self: None),
                        patch.object(messagebox, 'askyesno', ask), patch.object(messagebox, 'showinfo', box('info')),
                        patch.object(messagebox, 'showwarning', box('warnung')), patch.object(messagebox, 'showerror', box('fehler'))]
             for p_ in patches:
