@@ -59,7 +59,7 @@ NEW_FILES = ['ki_scan_base_v480.py', 'ki_scan_ocr_v480.py', 'ki_scan_model_v480.
              'Test_K18_T_Ordnervorschau.py', 'Selbsttest_K23_V480.py']
 BASE_FILES = ['archive_v4.py', 'ki_scan_v45.py', 'ki_scan_v46.py', 'ki_scan_v473.py', 'ki_scan_core_v473.py', 'ki_scan_progress_v473.py',
               'ki_scan_names_v472.py', 'ki_scan_date_v46.py', 'ki_scan_final_v46.py', 'ki_scan_identity_v46_r26.py',
-              'ki_scan_ocr_repair_v46.py', 'ki_scan_ocr_v46.py', 'ki_scan_quality_v46_r24.py', 'ki_scan_review_v46.py',
+              'ki_scan_ocr_repair_v46.py', 'ki_scan_ocr_v46.py', 'ki_scan_quality_v46_r24.py',
               'ki_scan_text_v46.py', 'ki_scan_scoring_v473.py']
 V473_CORE_HASH = '8e6cf5f7f44ce1a2aa2fed40bc2dd7fc96090f106ac14824ca6b5fba5e38d733'
 DATA_FILES = ['ki_scan_v473_einstellungen.json', 'ki_scan_v480_einstellungen.json', 'namen_v472.json', 'kategorien.json',

@@ -146,16 +146,19 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 
 ### 3.8 Unused code
 
+All removed in refactoring step 3a. `ki_scan_diagnose_v480.PROGRAM_FILES` still names them, so diagnostics keep
+recognising the copies left on upgraded installations.
+
 | Module | Finding | V5 decision |
 |---|---|---|
-| `ki_scan_analysis_v46` | Not imported anywhere | **Remove** |
-| `ki_scan_category_v46` | Not imported anywhere | **Remove** |
-| `ki_scan_retry_v46` | Not imported anywhere | **Remove** |
-| `ki_scan_control_v473` | Not imported anywhere (replaced by `ki_scan_control_v480`) | **Remove** |
-| `Install_KI_Scan_V473.py`, `Install_KI_Scan_V4732.py` | Old installers | **Remove** |
-| `ki_scan_review_v46` | Imported only by `Selbsttest_KI_Scan_V473.py`; still shipped in `BASE_FILES` and hash-checked in `Selbsttest_K22_V480.py` | **Remove** together with its test, installer list and hash entry |
-| `ki_scan_diagnose_v4732` | Imported only by its own test `Selbsttest_Diagnose_V4732.py` | **Remove** together with its test |
-| `Selbsttest_KI_Scan_V473.py` | V4.7.3 tests, run only by the old installer | **Remove** |
+| `ki_scan_analysis_v46` | Not imported anywhere | **Removed** (step 3a) |
+| `ki_scan_category_v46` | Not imported anywhere | **Removed** (step 3a) |
+| `ki_scan_retry_v46` | Not imported anywhere | **Removed** (step 3a) |
+| `ki_scan_control_v473` | Not imported anywhere (replaced by `ki_scan_control_v480`) | **Removed** (step 3a) |
+| `Install_KI_Scan_V473.py`, `Install_KI_Scan_V4732.py` | Old installers | **Removed** (step 3a) |
+| `ki_scan_review_v46` | Imported only by `Selbsttest_KI_Scan_V473.py`; still shipped in `BASE_FILES` and hash-checked in `Selbsttest_K22_V480.py` | **Removed** with its test, installer list entry and hash entry (step 3a) |
+| `ki_scan_diagnose_v4732` | Imported only by its own test `Selbsttest_Diagnose_V4732.py` | **Removed** with its test (step 3a) |
+| `Selbsttest_KI_Scan_V473.py` | V4.7.3 tests, run only by the old installer | **Removed** (step 3a) |
 
 ## 4. Hard-coded content
 

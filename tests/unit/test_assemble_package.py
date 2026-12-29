@@ -22,11 +22,6 @@ INSTALLER = REPOSITORY / 'installer' / 'Install_KI_Scan_V480.py'
 # Product files the V4.8.0 installer deliberately does not list in NEW_FILES or BASE_FILES.
 NOT_LISTED = {
     'kategorien.json',            # user configuration, handled separately
-    'ki_scan_control_v473.py',    # installed by the V4.7.3 installer
-    'ki_scan_diagnose_v4732.py',  # installed by the V4.7.3.2 installer
-    'ki_scan_analysis_v46.py',    # these three only import each other; removed in refactoring step 3
-    'ki_scan_category_v46.py',
-    'ki_scan_retry_v46.py',
 }
 
 

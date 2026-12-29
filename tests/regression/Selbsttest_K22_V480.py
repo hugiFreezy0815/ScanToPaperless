@@ -1436,7 +1436,7 @@ BASIS = {'archive_v4.py': 'f332c554a136275d', 'ki_scan_v45.py': '795642bfe821fa1
          'ki_scan_date_v46.py': 'f81b79d0768e3308', 'ki_scan_final_v46.py': 'fb23ad542708acea',
          'ki_scan_identity_v46_r26.py': '6aea75121158e53f', 'ki_scan_ocr_repair_v46.py': 'baa00b7b7dffe9b8',
          'ki_scan_ocr_v46.py': 'cce9262d1f885397', 'ki_scan_quality_v46_r24.py': 'd72e8643490047c5',
-         'ki_scan_review_v46.py': 'f772e84e2a228a28', 'ki_scan_text_v46.py': 'fcfe9204b0d970dc',
+         'ki_scan_text_v46.py': 'fcfe9204b0d970dc',
          'ki_scan_scoring_v473.py': 'fa9da8c36f0fca20'}
 
 
