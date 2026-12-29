@@ -26,7 +26,10 @@ two large rewrites of the same code and two archive migrations.
 ## Consequences
 
 - Product owner input (2026-12-29): the software was not trusted in use, mainly because of wrong names or
-  folders, slow processing and too many reviews. V5 is measured against the K23 baseline in #3 on exactly these points.
+  folders, slow processing and too many reviews. Priority order for V5: (1) correct file names and folders,
+  (2) fewer unnecessary reviews, (3) speed. When (1) and (2) conflict, correctness wins: an extra review is
+  acceptable, a wrong name or folder is not. Speed only has to stay within the #14 budget (not slower than K23).
+  V5 is measured against the K23 baseline in #3 on these points.
 - The K24 plan's risk "renaming the top-level folders moves every archived PDF" disappears: the new root is created
   with the new names, legacy files are not moved.
 - The K24 assumption that category folders stay German is replaced by ADR-0004 (no category folders).
