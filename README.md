@@ -19,7 +19,7 @@ Version 4.8.0, build K23 (second test candidate). **Not released and not in prod
 | `tools/assemble_package.py` | Assembles the flat program folder from the four folders above |
 | `installer/` | Installer and Windows control script |
 | `ci/` | Windows acceptance test and its helpers |
-| `.github/workflows/` | `checks` (lint, unit tests and golden results on Linux) and the Windows acceptance test |
+| `.github/workflows/` | The three test levels, see [Test levels](#test-levels) |
 | `tests/unit/` | Unit tests of the repository tools |
 | `tests/characterisation/` | Golden results of the K23 pipeline on a synthetic corpus (refactoring step 1) |
 | `docs/` | Refactoring plan, V5.0 code inventory and open decisions (`docs/architecture/`), architecture decision records (`docs/adr/`) |
@@ -54,6 +54,17 @@ python -B -m unittest discover -s tests/unit                      # tests of the
 
 All tests use synthetic data and a simulated language model. Exit code 4 means "incomplete": mandatory checks were
 not executed, so the result is not releasable.
+
+### Test levels
+
+| Level | Workflow | Runs | Content |
+|---|---|---|---|
+| 1 Quick | `checks` | every pull request, every push to `main` | Lint, unit tests, golden results on Linux and Windows |
+| 2 Regression | `windows-regression` | pull requests that change `src/`, `tests/regression/`, `tools/` or `installer/` | Regression suite once on Windows |
+| 3 Full | `windows-acceptance` | by hand, and for every version tag (`v…`) | Full technical check, installation, upgrade paths, rollback, aborted installations (about 70 minutes) |
+
+Level 3 is **required** before a new version, at the end of each refactoring step, and before merging a change to
+`installer/` or `ci/`. Start it under *Actions → windows-acceptance → Run workflow* and select the branch.
 
 ## Language
 
