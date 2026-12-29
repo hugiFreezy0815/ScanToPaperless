@@ -1,0 +1,48 @@
+{
+ "id": "R05_payslip_march_de",
+ "purpose": "Payslip: issue date in front, period in the subject (D-08)",
+ "language": "de",
+ "sender_status": "known",
+ "setup": {
+  "confirmed": {
+   "Alpenblick Treuhand AG": [
+    "Lohnabrechnung"
+   ]
+  },
+  "short_names": {
+   "Alpenblick Treuhand AG": "Alpenblick Treuhand"
+  }
+ },
+ "pages": [
+  [
+   "Alpenblick Treuhand AG",
+   "Seestrasse 7, 6300 Zug",
+   "Zug, 25. Maerz 2026",
+   "Lohnabrechnung Maerz 2026",
+   "Monatslohn CHF 7000.00",
+   "AHV/IV/EO-Beitrag CHF -375.00"
+  ]
+ ],
+ "model": {
+  "sender": "Alpenblick Treuhand AG",
+  "doctype": "Lohnabrechnung",
+  "subject": "Lohnabrechnung Maerz 2026",
+  "route": "arbeit_lohn",
+  "date": "2026-03-25"
+ },
+ "expected": {
+  "outcome": "filed",
+  "sender": "Alpenblick Treuhand AG",
+  "date": "2026-03-25",
+  "doctype": "Lohnabrechnung",
+  "subject": "Maerz 2026",
+  "category": [
+   "Arbeit",
+   "Lohnabrechnungen"
+  ],
+  "folder": "Alpenblick Treuhand",
+  "name": "2026-03-25_Alpenblick-Treuhand_Lohnabrechnung-Maerz-2026.pdf"
+ },
+ "set": "evaluation",
+ "tags": []
+}

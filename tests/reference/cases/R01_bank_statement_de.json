@@ -1,0 +1,48 @@
+{
+ "id": "R01_bank_statement_de",
+ "purpose": "Bank statement of a known sender with a clear heading",
+ "language": "de",
+ "sender_status": "known",
+ "setup": {
+  "confirmed": {
+   "Sparkasse Freiburg": [
+    "Kontoauszug"
+   ]
+  },
+  "short_names": {
+   "Sparkasse Freiburg": "Sparkasse Freiburg"
+  }
+ },
+ "pages": [
+  [
+   "Sparkasse Freiburg",
+   "Kaiser-Joseph-Strasse 186, 79098 Freiburg",
+   "Freiburg, 31. Maerz 2026",
+   "Kontoauszug Girokonto Maerz 2026",
+   "Kontostand EUR 2450.00",
+   "Sparkasse Freiburg - Noerdlicher Breisgau, Anstalt des oeffentlichen Rechts"
+  ]
+ ],
+ "model": {
+  "sender": "Sparkasse Freiburg",
+  "doctype": "Kontoauszug",
+  "subject": "Kontoauszug Girokonto Maerz 2026",
+  "route": "bank",
+  "date": "2026-03-31"
+ },
+ "expected": {
+  "outcome": "filed",
+  "sender": "Sparkasse Freiburg",
+  "date": "2026-03-31",
+  "doctype": "Kontoauszug",
+  "subject": "Girokonto Maerz 2026",
+  "category": [
+   "Finanzen",
+   "Bank"
+  ],
+  "folder": "Sparkasse Freiburg",
+  "name": "2026-03-31_Sparkasse-Freiburg_Kontoauszug-Girokonto-Maerz-2026.pdf"
+ },
+ "set": "evaluation",
+ "tags": []
+}

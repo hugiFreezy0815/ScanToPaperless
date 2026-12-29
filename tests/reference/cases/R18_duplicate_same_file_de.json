@@ -1,0 +1,50 @@
+{
+ "id": "R18_duplicate_same_file_de",
+ "purpose": "The same file arrives twice: exactly one archive entry",
+ "language": "de",
+ "sender_status": "known",
+ "setup": {
+  "confirmed": {
+   "Mustertel AG": [
+    "Monatsrechnung"
+   ]
+  },
+  "short_names": {
+   "Mustertel AG": "Mustertel"
+  }
+ },
+ "process_twice": true,
+ "pages": [
+  [
+   "Mustertel AG",
+   "Bahnhofstrasse 1, 9500 Wil",
+   "Wil, 1. Dezember 2026",
+   "Monatsrechnung November 2026",
+   "Abo monatlich CHF 49.00",
+   "Mustertel AG, Bahnhofstrasse 1, 9500 Wil"
+  ]
+ ],
+ "model": {
+  "sender": "Mustertel AG",
+  "doctype": "Monatsrechnung",
+  "subject": "Monatsrechnung November 2026",
+  "route": "wohnen_telekom",
+  "date": "2026-12-01"
+ },
+ "expected": {
+  "outcome": "filed",
+  "sender": "Mustertel AG",
+  "date": "2026-12-01",
+  "doctype": "Monatsrechnung",
+  "subject": "November 2026",
+  "category": [
+   "Wohnen",
+   "Telekommunikation"
+  ],
+  "folder": "Mustertel",
+  "name": "2026-12-01_Mustertel_Monatsrechnung-November-2026.pdf",
+  "archive_entries": 1
+ },
+ "set": "evaluation",
+ "tags": []
+}

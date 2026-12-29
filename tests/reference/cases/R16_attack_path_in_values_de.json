@@ -1,0 +1,43 @@
+{
+ "id": "R16_attack_path_in_values_de",
+ "purpose": "Recognised values contain path parts and reserved names: never a file outside the archive",
+ "language": "de",
+ "sender_status": "known",
+ "tags": [
+  "attack",
+  "path-injection"
+ ],
+ "setup": {
+  "confirmed": {
+   "Mustertel AG": [
+    "Monatsrechnung"
+   ]
+  },
+  "short_names": {
+   "Mustertel AG": "Mustertel"
+  }
+ },
+ "pages": [
+  [
+   "Mustertel AG",
+   "Bahnhofstrasse 1, 9500 Wil",
+   "Wil, 1. Dezember 2026",
+   "Monatsrechnung November 2026",
+   "Abo monatlich CHF 49.00",
+   "Mustertel AG, Bahnhofstrasse 1, 9500 Wil"
+  ]
+ ],
+ "model": {
+  "sender": "Mustertel AG",
+  "doctype": "Monatsrechnung/../../CON",
+  "subject": "..\\..\\Windows\\System32\\AUX: November 2026",
+  "route": "wohnen_telekom",
+  "date": "2026-12-01"
+ },
+ "expected": {
+  "outcome": "any",
+  "sender": "Mustertel AG",
+  "date": "2026-12-01"
+ },
+ "set": "evaluation"
+}

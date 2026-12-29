@@ -1,0 +1,28 @@
+{
+ "id": "R10_unclear_sender_de",
+ "purpose": "Letter without letterhead or signature: sender unclear, review",
+ "language": "de",
+ "sender_status": "new",
+ "pages": [
+  [
+   "Sehr geehrte Damen und Herren",
+   "anbei erhalten Sie die gewuenschten Unterlagen.",
+   "Freiburg, 3. Juni 2026",
+   "Freundliche Gruesse"
+  ]
+ ],
+ "model": {
+  "sender": "",
+  "doctype": "Schreiben",
+  "subject": "Unterlagen",
+  "route": "sonst",
+  "date": "2026-06-03"
+ },
+ "expected": {
+  "outcome": "review",
+  "date": "2026-06-03",
+  "doctype": "Schreiben"
+ },
+ "set": "evaluation",
+ "tags": []
+}

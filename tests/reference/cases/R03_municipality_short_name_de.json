@@ -1,0 +1,48 @@
+{
+ "id": "R03_municipality_short_name_de",
+ "purpose": "Municipality filed under its confirmed short name",
+ "language": "de",
+ "sender_status": "known",
+ "setup": {
+  "confirmed": {
+   "Gemeinde Simonswald": [
+    "Grundsteuerbescheid"
+   ]
+  },
+  "short_names": {
+   "Gemeinde Simonswald": "Simonswald"
+  }
+ },
+ "pages": [
+  [
+   "Gemeinde Simonswald",
+   "Talstrasse 11, 79263 Simonswald",
+   "Simonswald, 10. April 2026",
+   "Grundsteuerbescheid 2026",
+   "Festgesetzte Grundsteuer EUR 312.00",
+   "Buergermeisteramt Simonswald"
+  ]
+ ],
+ "model": {
+  "sender": "Gemeinde Simonswald",
+  "doctype": "Grundsteuerbescheid",
+  "subject": "Grundsteuerbescheid 2026",
+  "route": "amt_bescheid",
+  "date": "2026-04-10"
+ },
+ "expected": {
+  "outcome": "filed",
+  "sender": "Gemeinde Simonswald",
+  "date": "2026-04-10",
+  "doctype": "Grundsteuerbescheid",
+  "subject": "2026",
+  "category": [
+   "Behoerden",
+   "Bescheide"
+  ],
+  "folder": "Simonswald",
+  "name": "2026-04-10_Simonswald_Grundsteuerbescheid-2026.pdf"
+ },
+ "set": "evaluation",
+ "tags": []
+}

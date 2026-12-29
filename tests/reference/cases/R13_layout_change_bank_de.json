@@ -1,0 +1,47 @@
+{
+ "id": "R13_layout_change_bank_de",
+ "purpose": "Known bank with a new layout: name only in the footer",
+ "language": "de",
+ "sender_status": "known",
+ "setup": {
+  "confirmed": {
+   "Sparkasse Freiburg": [
+    "Kontoauszug"
+   ]
+  },
+  "short_names": {
+   "Sparkasse Freiburg": "Sparkasse Freiburg"
+  }
+ },
+ "pages": [
+  [
+   "Kontoauszug Nr. 4/2026",
+   "Zeitraum 01.04.2026 - 30.04.2026",
+   "Erstellt am 30. April 2026",
+   "Kontostand EUR 2380.00",
+   "Sparkasse Freiburg - Noerdlicher Breisgau, Kaiser-Joseph-Strasse 186, Freiburg"
+  ]
+ ],
+ "model": {
+  "sender": "Sparkasse Freiburg",
+  "doctype": "Kontoauszug",
+  "subject": "Kontoauszug Nr. 4/2026",
+  "route": "bank",
+  "date": "2026-04-30"
+ },
+ "expected": {
+  "outcome": "filed",
+  "sender": "Sparkasse Freiburg",
+  "date": "2026-04-30",
+  "doctype": "Kontoauszug",
+  "subject": "Nr 4 2026",
+  "category": [
+   "Finanzen",
+   "Bank"
+  ],
+  "folder": "Sparkasse Freiburg",
+  "name": "2026-04-30_Sparkasse-Freiburg_Kontoauszug-Nr-4-2026.pdf"
+ },
+ "set": "evaluation",
+ "tags": []
+}

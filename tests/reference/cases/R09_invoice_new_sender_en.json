@@ -1,0 +1,36 @@
+{
+ "id": "R09_invoice_new_sender_en",
+ "purpose": "English invoice from a new sender: first document goes to review",
+ "language": "en",
+ "sender_status": "new",
+ "pages": [
+  [
+   "Northwind Software Ltd",
+   "12 Market Street, London EC2A 1AA",
+   "London, 12 May 2026",
+   "Invoice 2026-0457",
+   "Annual licence GBP 120.00",
+   "Northwind Software Ltd, registered in England"
+  ]
+ ],
+ "model": {
+  "sender": "Northwind Software Ltd",
+  "doctype": "Invoice",
+  "subject": "Invoice 2026-0457 annual licence",
+  "route": "einkauf",
+  "date": "2026-05-12"
+ },
+ "expected": {
+  "outcome": "review",
+  "sender": "Northwind Software Ltd",
+  "date": "2026-05-12",
+  "doctype": "Rechnung",
+  "subject": "2026-0457 annual licence",
+  "category": [
+   "Einkaeufe",
+   "Allgemein"
+  ]
+ },
+ "set": "evaluation",
+ "tags": []
+}

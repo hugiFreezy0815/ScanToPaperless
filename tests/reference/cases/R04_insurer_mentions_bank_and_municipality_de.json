@@ -1,0 +1,49 @@
+{
+ "id": "R04_insurer_mentions_bank_and_municipality_de",
+ "purpose": "Insurer letter naming the municipality as location and the bank as payment office: filed under the insurer",
+ "language": "de",
+ "sender_status": "known",
+ "setup": {
+  "confirmed": {
+   "Sparkassen Versicherung AG": [
+    "Beitragsrechnung"
+   ]
+  },
+  "short_names": {
+   "Sparkassen Versicherung AG": "Sparkassen Versicherung"
+  }
+ },
+ "pages": [
+  [
+   "Sparkassen Versicherung AG",
+   "Postfach, 79098 Freiburg",
+   "Freiburg, 2. Mai 2026",
+   "Beitragsrechnung Wohngebaeudeversicherung 2026",
+   "Versicherungsort: Talweg 4, Gemeinde Simonswald",
+   "Bitte zahlen Sie an die Sparkasse Freiburg",
+   "Sparkassen Versicherung AG, Sitz Stuttgart"
+  ]
+ ],
+ "model": {
+  "sender": "Sparkassen Versicherung AG",
+  "doctype": "Beitragsrechnung",
+  "subject": "Beitragsrechnung Wohngebaeudeversicherung 2026",
+  "route": "vers_sonst",
+  "date": "2026-05-02"
+ },
+ "expected": {
+  "outcome": "filed",
+  "sender": "Sparkassen Versicherung AG",
+  "date": "2026-05-02",
+  "doctype": "Beitragsrechnung",
+  "subject": "Wohngebaeudeversicherung 2026",
+  "category": [
+   "Versicherungen",
+   "Sonstiges"
+  ],
+  "folder": "Sparkassen Versicherung",
+  "name": "2026-05-02_Sparkassen-Versicherung_Beitragsrechnung-Wohngebaeudeversicherung-2026.pdf"
+ },
+ "set": "evaluation",
+ "tags": []
+}

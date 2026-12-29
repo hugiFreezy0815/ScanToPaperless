@@ -1,0 +1,36 @@
+{
+ "id": "R07_invoice_new_sender_fr",
+ "purpose": "French invoice from a new sender: first document goes to review",
+ "language": "fr",
+ "sender_status": "new",
+ "pages": [
+  [
+   "Electricite Romande SA",
+   "Avenue de la Gare 10, 1003 Lausanne",
+   "Lausanne, le 5 mars 2026",
+   "Facture d'electricite mars 2026",
+   "Montant CHF 84.20",
+   "Electricite Romande SA, Lausanne"
+  ]
+ ],
+ "model": {
+  "sender": "Electricite Romande SA",
+  "doctype": "Facture",
+  "subject": "Facture d'electricite mars 2026",
+  "route": "wohnen_energie",
+  "date": "2026-03-05"
+ },
+ "expected": {
+  "outcome": "review",
+  "sender": "Electricite Romande SA",
+  "date": "2026-03-05",
+  "doctype": "Rechnung",
+  "subject": "electricite mars 2026",
+  "category": [
+   "Wohnen",
+   "Energie"
+  ]
+ },
+ "set": "evaluation",
+ "tags": []
+}
