@@ -259,3 +259,100 @@ synthetic one-page PDFs placed in `00_Eingang`, with OCR and publishing real and
 
 Result on Linux (`--portable`, 28 Dec 2026): passed. A run with the real local model needs the Windows PC with Ollama
 (`Messlauf_K23.py`); it is part of the #3 comparison baseline.
+
+## 9. PDF metadata written today (basis for #8)
+
+Written by `ki_scan_v480.embed()` for every filed part and for review copies; later corrections change only the
+affected fields through `ki_scan_archive_v480.write_pdf()`. Both functions read the result back and fail on any
+difference in page count, page fingerprint, XMP value or PDF Info value.
+
+**Namespace:** `urn:ki-scan:index:1` (`ki_scan_v45.NS`), one `rdf:Description` with one element per field.
+
+### 9.1 XMP fields
+
+| Group | Fields | V5 |
+|---|---|---|
+| Date | `documentdate` (`YYYY-MM-DD`, `YYYY-MM`, `YYYY` or empty), `documentDatePrecision`, `documentDateRole`, `documentDateStatus`, `documentDateSource`, `documentDatePage`, `documentDateOriginal` | Keep; precision rule D-02 |
+| Sender | `provider` (normalised), `providerAsFound` | Keep; add confirmed identity ID and short name (#5) |
+| Document type and subject | `documentType`, `documentTypeAsFound`, `documentTypeMatch`, `typeOfDocument` (title), `subject`, `subjectFull` | Keep; `documentType` from the vocabulary (#6) |
+| Category and folder | `category`, `subcategory`, `archiveRoute`, `entity`, `archivePath`, `archiveStatus`, `categorySource`, `categoryModel` | `category` = main, `subcategory` = detail category; add category status; `archiveRoute`/`entity`/`archivePath` replaced by the sender folder (ADR-0004) |
+| File name | `fileNameSubject`, `fileNameProvider`, `fileNameProviderForm`, `fileNameShortened` | Keep |
+| Identity and integrity | `sourcePartId`, `documentId` (added by `ki_scan_ids_v480`), `originalSHA256`, `originalHashScope`, `sourcePartSHA256`, `reviewSourceSHA256`, `processingId`, `processingDate` | Keep; protected fields (`ki_scan_archive_v480.PROTECTED`) are never changed by corrections |
+| Provenance | `aiModel`, `analysisStrategy`, `escalation`, `fieldProvenance` (JSON), `ocrPerformed`, `ocrSources`, `pdfTextSources`, `programVersion`, `programBuild` | Move detail into the database decision history (ADR-0002); keep versions and a reference in XMP |
+| Corrections | `manualCorrection` (correction ID), `correctionDate`, `tags` | Keep `manualCorrection`/`correctionDate`; `tags` only if still used without search |
+
+### 9.2 PDF Info fields
+
+| PDF Info | Value today | V5 (#8) |
+|---|---|---|
+| `Title` | Title from document type and subject (`ki_scan_v46.title`: subject, or "type - subject") | Subject |
+| `Author` | Sender | Sender (confirmed name) |
+| `Subject` | Subject | Document type |
+| `Keywords` | Date, sender, document type | Main category, detail category, document type, sender, year |
+| `Creator` | Program version | Program version |
+
+Other existing Info fields (`Producer`, `CreationDate`, `ModDate`, `Trapped`) are kept as they were.
+
+## 10. Settings that can be changed without code changes
+
+### 10.1 Program settings
+
+File `Programm/ki_scan_v480_einstellungen.json`, validated by `ki_scan_base_v480.validate_settings()` against fixed
+choices and ranges; an invalid value raises an error and the program does not start. Most are also editable in the settings tab of
+the window.
+
+| Setting | Default | Allowed | Effect | V5 |
+|---|---|---|---|---|
+| `modell_strategie` | `9b_dann_27b` | `9b_dann_27b`, `nur_27b` | Model sequence | Keep |
+| `ki_frist_s` | 1800 | 60–14400 | Time limit per AI call (s) | Keep (#7) |
+| `ki_wiederholungen` | 1 | 0–3 | Retries per AI call | Keep (#7) |
+| `feld_eskalation` | `true` | on/off | Only open fields go to the 27b model | Keep |
+| `datum_27b_versuche` | `unbegrenzt` | `1`, `unbegrenzt` | Date attempts with the 27b model | Keep, bounded (#7) |
+| `prompt_aufbau` | `cache` | `cache`, `v473` | Prompt order for caching | Keep |
+| `erste_seite_zuerst` | `false` | on/off | Analyse the first page first | Keep |
+| `cpu_threads` | `auto` | `auto`, 1–64 | Threads for the model | Keep |
+| `ollama_ordner` | empty | path | Ollama folder (test installations) | Keep |
+| `ocr_strategie` | `immer_neu` | `immer_neu`, `nur_bei_schlechter_qualitaet` | When scans are re-OCRed | Keep |
+| `ocr_sprachen` | `deu_gezielt` | `deu_gezielt`, `alle` | OCR languages | Keep |
+| `ocr_modelle` | `fast` | `fast`, `best` | Tesseract model set | Keep |
+| `ocr_parallel` | 4 | 1–8 | Parallel OCR pages | Keep |
+| `leere_seiten_entfernen` | `false` | on/off, only with explicit consent | Drop blank pages | Keep |
+| `dateiname_ziellaenge` | 60 | 40–120 | Target length of the whole file name | Keep |
+| `dateiname_obergrenze` | 80 | 50–160 | Upper limit of the file name | Keep (#8) |
+| `rechtsform_entfernen` | `true` | on/off | Drop legal form in the file name | Keep |
+| `abkuerzungen` | `false` | on/off | Use the abbreviation register | Keep |
+| `fahrzeug_im_dateinamen` | `basismodell` | `basismodell`, `vollstaendig` | Vehicle part of the name | Keep (D-07) |
+| `fahrzeugvarianten` | `pruefen` | `pruefen`, `automatisch` | New vehicle variants | Keep |
+| `kategorie_unsicher` | `pruefen` | `pruefen`, `absender_ordner` | Uncertain category: review or `Unsortiert` folder | **Remove**: category never blocks (D-03) |
+| `kategorie_wiederverwenden` | `true` | on/off | Reuse a sender's category | Keep (#6 determination order) |
+| `regeln_direkt` | `false` | on/off | Learned rules active or shadow mode | Keep (#9) |
+| `unterkategorien_automatisch` | `false` | on/off | Create subcategories automatically | Keep, metadata only |
+| `freigegebene_hauptkategorien` | `[]` | up to 20 names | Main categories released for automatic subcategories | Keep |
+| `ki_kandidaten_max` | 45 | 20–200 | Category candidates offered to the AI | Keep |
+| `abgleich_aktiv` | `true` | on/off | Explorer reconciliation | Keep |
+| `abgleich_intervall` | 60 | 15–3600 | Reconciliation interval (s) | Keep |
+| `betreff_ziellaenge` | 60 | 30–120 | No effect since K11 (compatibility) | **Remove** |
+
+### 10.2 Registers and configuration files
+
+All in `Programm/`; changed mainly through the window or the correction functions.
+
+| File | Content | V5 |
+|---|---|---|
+| `kategorien.json` | 34 category routes with folder templates, aliases | Becomes the category list (section 6) |
+| `kategorien_benutzer_v480.json` | User subcategories and route adjustments | Migrated into the category list (#15) |
+| `namen_v472.json` | Sender register: names, confirmed variants, document types per sender | Migrated (#15) |
+| `kurznamen_v480.json` | Short names for file names and folders | Migrated (#15) |
+| `namensprofile_v480.json` | Name profiles (e.g. payroll) | Generalised into date and naming rules (#6, #9) |
+| `abkuerzungen_v480.json` | Abbreviation register (off by default) | Keep |
+| `ablageregeln_v480.json` | Filing rules, observations, legacy assignments; since K16 imported into the database (`ki_scan_db_v480.JSON_SOURCES`) and stored there | Migrated from the database as rules (#9, #15) |
+| `kategorie_lernen_v480.json` | Category memory per sender | Migrated as category rules (#9, #15) |
+| `ergaenzungen_v480.json` | Supplement list (e.g. missing date) | Replaced by review and confirmation lists (#9) |
+| `korrekturen_v480.jsonl` | Correction journal | Keep |
+
+### 10.3 Not changeable without code changes today
+
+The file name template itself (`YYYY-MM-DD_<Sender>_<DocType>-<Subject>`), the folder template logic, the document
+type list (`ki_scan_rules_v480.DOC_TYPES`), the keyword lists (`MAIN_HINTS`), the word lists for shortening, the
+payroll profile rules, the year option (does not exist yet), and the tool paths for Tesseract and Ghostscript. V5
+makes the first five configurable (#6, #8) and adds the year option (#8) and configurable tool paths (#14).
