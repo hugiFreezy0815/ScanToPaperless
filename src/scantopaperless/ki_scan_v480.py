@@ -21,10 +21,11 @@ import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
 import pymupdf
+import zxingcpp
+from PIL import Image
 import archive_v4 as archive
 import ki_scan_v45 as legacy
 import ki_scan_v46 as v46
-import ki_scan_v473 as old
 import ki_scan_base_v480 as base
 import ki_scan_core_v480 as core
 import ki_scan_model_v480 as model
@@ -36,6 +37,7 @@ import ki_scan_progress_v473 as prog
 import ki_scan_rules_v480 as rules
 import ki_scan_scoring_v480 as scoring
 import ki_scan_names_v472 as names
+from ki_scan_ocr_v46 import inspect_page
 from ki_scan_quality_v46_r24 import SMALL, LARGE
 
 VERSION = base.VERSION
@@ -46,13 +48,16 @@ event = legacy.event
 error_reason = legacy.error_reason
 digest = legacy.digest
 publish = legacy.publish
+MARK = legacy.MARK
 NAMES_FILE = base.NAMES_FILE
 REVIEW_SCHEMA = base.REVIEW_SCHEMA
 REVIEW_SUFFIX = base.REVIEW_SUFFIX
 STATUS_FILE = base.STATUS_FILE
 load_settings = base.load_settings
 CHOICES = base.CHOICES
-REASON_CODES = dict(old.REASON_CODES, REVIEW_OCR_CONFLICT='OCR_WIDERSPRUCH', REVIEW_ROLLE='ABSENDER_BESTAETIGEN')
+REASON_CODES = {'REVIEW': 'IDENTITAET_UNGEKLAERT', 'REVIEW_SENDER': 'ABSENDER_BESTAETIGEN', 'REVIEW_OCR': 'OCR_FEHLGESCHLAGEN',
+                'REVIEW_VISUAL_OCR': 'OCR_ALTERNATIVE_SICHTPRUEFUNG', 'REVIEW_TECHNICAL': 'TECHNISCHER_FEHLER',
+                'REVIEW_OCR_CONFLICT': 'OCR_WIDERSPRUCH', 'REVIEW_ROLLE': 'ABSENDER_BESTAETIGEN'}
 
 
 def required_models(settings):
@@ -73,6 +78,20 @@ def runtime_config(root, settings):
 
 
 # ---------------------------------------------------------------- Trennung
+def is_marker(page):
+    def found(pix):
+        im = Image.frombytes('L' if pix.n == 1 else 'RGB', (pix.width, pix.height), pix.samples)
+        return any(x.text == MARK for x in zxingcpp.read_barcodes(im, formats=zxingcpp.BarcodeFormat.QRCode))
+    # Ausschliesslich der exakte QR-Inhalt zaehlt (F05). Andere QR-Codes oder
+    # Text wie "Trennblatt" loesen nie eine Trennung aus.
+    if found(page.get_pixmap(dpi=200, colorspace=pymupdf.csRGB, alpha=False)):
+        return True
+    # Zweiter Leseversuch nur fuer textarme Seiten (Trennblaetter haben kaum Text).
+    if sum(c.isalnum() for c in page.get_text()) < 60:
+        return found(page.get_pixmap(dpi=300, colorspace=pymupdf.csGRAY, alpha=False))
+    return False
+
+
 def split(src, work, token, original_hash, drop_blank=False):
     """Wie V4.7.3 (exakter QR-Inhalt, Leerseiten bleiben), zusaetzlich mit stabiler Teil-Kennung
     (Pruefsumme des Originals + Seitenbereich) fuer Wiederaufnahme und Duplikaterkennung (F36, AP5.10)."""
@@ -93,10 +112,10 @@ def split(src, work, token, original_hash, drop_blank=False):
             parts.append((dest, pid, (current[0] + 1, current[-1] + 1)))
             current.clear()
         for n, page in enumerate(doc):
-            if old.is_marker(page):
+            if is_marker(page):
                 markers.append(n + 1)
                 emit()
-            elif drop_blank and old.inspect_page(page).status == 'NEAR_BLANK':
+            elif drop_blank and inspect_page(page).status == 'NEAR_BLANK':
                 blanks.append(n + 1)
             else:
                 current.append(n)
@@ -331,16 +350,46 @@ def name_vehicle(row, config):
     return full, base or full
 
 
+ARCHIVE_REASONS = [('Ambiguous existing archive folder', 'MEHRDEUTIGER_ARCHIVORDNER', 'mehrdeutiger bestehender Archivordner'),
+                   ('Similar archive entity', 'NAMENSKONFLIKT_ORDNER', 'aehnlicher bestehender Archivordner (Alias klaeren)'),
+                   ('provider legal form', 'NAMENSKONFLIKT_ORDNER', 'Archivordner mit abweichender Rechtsform'),
+                   ('Archive entity not verified in text', 'FAHRZEUG_NICHT_ZUGEORDNET', 'Fahrzeug nicht wortgetreu im Dokument'),
+                   ('Path budget exceeded', 'PFAD_ZU_LANG', 'Archivpfad zu lang'),
+                   ('Archive path too long', 'PFAD_ZU_LANG', 'Archivpfad zu lang')]
+
+
+def folder_reason(root, row, config):
+    """F28: Grund, warum eine bestaetigte Kategorie nicht zu einem Archivordner fuehrt (read-only)."""
+    if 'classified' not in row or '_source' not in row:
+        return None
+    try:
+        v46.proposed_destination(root, row, config)
+        return None
+    except (ValueError, OSError) as exc:
+        msg = str(exc)
+        for needle, code, text in ARCHIVE_REASONS:
+            if needle in msg:
+                return {'code': code, 'text': text, 'fehler': msg}
+        return {'code': 'TECHNISCHER_FEHLER', 'text': 'Archivordner nicht bestimmbar', 'fehler': msg}
+
+
+def note_folder_problem(row, reason):
+    row['freigabe'] = reason
+    c = row.get('classified') or {}
+    row['category_proposal'] = {'route': c.get('route') or '', 'entity': c.get('entity') or '', 'pfad': row.get('proposed_path', ''),
+                                'status': 'Kategorie bestaetigt, Archivordner ungeklaert'}
+
+
 def destination(root, row, config, settings):
     cfg = core.config_for(row.get('classified'), config)
-    reason = old.folder_reason(root, row, cfg)
+    reason = folder_reason(root, row, cfg)
     folder, _, fields = v46.destination(root, row, cfg)
     route = cfg.get('routes', {}).get(fields.get('archiveRoute') or '')
     if route and fields.get('archivePath'):   # K22-05: Unterkategorie aus der Vorlage, nie der Ausstellerordner
         fields = dict(fields, subcategory=base.template_subcategory(route['path'], fields['archivePath'].split('/')))
     if fields['archiveStatus'] == 'pending':
         if reason:
-            old.note_folder_problem(row, reason)
+            note_folder_problem(row, reason)
         row.setdefault('freigabe', {'code': 'KATEGORIE_OFFEN', 'text': 'Kategorie offen'})
         if settings['kategorie_unsicher'] == 'absender_ordner':
             try:
@@ -382,20 +431,65 @@ def apply_payroll_profile(item):
 
 # ---------------------------------------------------------------- Pruefdatei
 def review_record(dest, row, token, batch_hash, part_hash):
-    rec = old.review_record(dest, row, token, batch_hash, part_hash)
+    """F21: versioniertes Pruefdatei-Schema mit Pruefstatus je Feld (geprueft | vorschlag | konflikt | offen)."""
+    a = row.get('index') or {}
+    verified = bool(row.get('identity_verified'))
+    ident = 'geprueft' if verified else ('vorschlag' if a.get('absender') else 'offen')
     status = row.get('status', 'REVIEW')
-    if status in REASON_CODES and status not in core.VALID:
-        rec['grund_code'] = REASON_CODES[status]
-    rec.update(schema=REVIEW_SCHEMA, version=VERSION, part_id=row.get('part_id', ''), herkunft=row.get('herkunft') or {}, eskalation=row.get('eskalation', []),
-               eskalation_art=row.get('eskalation_art', ''), kategorie_quelle=row.get('category_source', ''),
-               ocr={'quellen': row.get('ocr_sources', []), 'abweichungen': row.get('ocr_conflicts', [])[:50],
-                    'freigabe_widersprueche': row.get('ocr_field_conflicts', [])},
-               index_voll={k: v for k, v in (row.get('index') or {}).items() if isinstance(v, (str, int, float)) and not k.startswith('_')},
-               klassifiziert={k: v for k, v in (row.get('classified') or {}).items() if k in ('route', 'entity', '_alias')},
-               datum_vorschlag=(row.get('index') or {}).get('datum_vorschlag') or {},
-               kategorie_vorschlag=row.get('kategorie_vorschlag') or {}, kategorie_entscheidungen=row.get('kategorie_entscheidungen') or [],
-               rollen_konflikt=row.get('rollen_konflikt') or {})
-    return rec
+    hindernis = row.get('freigabe')
+    if status in core.VALID:
+        code = (hindernis or {}).get('code') or ('KATEGORIE_OFFEN' if row.get('category_status') == 'PENDING' else 'TECHNISCHER_FEHLER')
+    else:
+        code = REASON_CODES.get(status, 'UNBEKANNT')
+    classified = row.get('classified') or {}
+    proposal = row.get('category_proposal') or {}
+    if not classified and proposal:
+        kategorie = {'route': proposal.get('route', ''), 'entity': proposal.get('entity', ''), 'pfad': proposal.get('pfad', ''),
+                     'status': 'vorschlag', 'hinweis': proposal.get('status', '')}
+    else:
+        kategorie = {'route': classified.get('route') or '', 'entity': classified.get('entity') or '',
+                     'pfad': row.get('proposed_path', ''), 'status': 'geprueft' if classified else 'offen'}
+        if proposal.get('status'):
+            kategorie['hinweis'] = proposal['status']
+    conflict = {'absender': a.get('absender', ''), 'aehnlich_wie': list(row['sender_question'])} if row.get('sender_question') else None
+
+    def field(value, st, **extra):
+        return {'wert': value or '', 'status': st if value else 'offen', **extra}
+    return {
+        'schema': REVIEW_SCHEMA, 'version': VERSION, 'file': dest.name, 'sha256': digest(dest), 'processingId': token,
+        'batch_sha256': batch_hash, 'part_sha256': part_hash, 'status': status, 'grund_code': code,
+        'grund': row.get('reason', ''), 'fehler': row.get('error', ''), 'model': row.get('model', ''),
+        'category_model': row.get('category_model', ''),
+        'felder': {
+            'absender': field(a.get('absender'), 'konflikt' if conflict else ident, original=a.get('absender_original', a.get('absender', ''))),
+            'dokumentart': field(a.get('dokumentart'), ident, original=a.get('dokumentart_original', a.get('dokumentart', '')),
+                                 abgleich=a.get('dokumentart_abgleich', '')),
+            'betreff': field(a.get('betreff'), ident),
+            'datum': {'wert': a.get('datum', '0000-00-00'), 'status': 'geprueft' if a.get('date_status') == 'DATE_VALID' else 'offen',
+                      'genauigkeit': a.get('precision', 'unknown'), 'rolle': a.get('date_role', ''), 'quelle': a.get('date_source', ''),
+                      'original': a.get('date_quote', '')},
+            'kategorie': kategorie,
+        },
+        'absender_konflikt': conflict,
+        'freigabe_hindernis': hindernis,
+        'identitaet': row.get('identitaet'),
+        'teilergebnisse': row.get('teilergebnisse'),
+        'ocr_hinweis': row.get('ocr_hinweis', ''),
+        'pruefprotokoll': row.get('pruefprotokoll', []),
+        'part_id': row.get('part_id', ''),
+        'herkunft': row.get('herkunft') or {},
+        'eskalation': row.get('eskalation', []),
+        'eskalation_art': row.get('eskalation_art', ''),
+        'kategorie_quelle': row.get('category_source', ''),
+        'ocr': {'quellen': row.get('ocr_sources', []), 'abweichungen': row.get('ocr_conflicts', [])[:50],
+                'freigabe_widersprueche': row.get('ocr_field_conflicts', [])},
+        'index_voll': {k: v for k, v in (row.get('index') or {}).items() if isinstance(v, (str, int, float)) and not k.startswith('_')},
+        'klassifiziert': {k: v for k, v in (row.get('classified') or {}).items() if k in ('route', 'entity', '_alias')},
+        'datum_vorschlag': (row.get('index') or {}).get('datum_vorschlag') or {},
+        'kategorie_vorschlag': row.get('kategorie_vorschlag') or {},
+        'kategorie_entscheidungen': row.get('kategorie_entscheidungen') or [],
+        'rollen_konflikt': row.get('rollen_konflikt') or {},
+    }
 
 
 def persist_review(dest, row, token, batch_hash='', part_hash=''):
@@ -1176,8 +1270,17 @@ def _laeuft_ende(root, rec):
 
 
 # ---------------------------------------------------------------- Bewertung / Vergleichstest (AP8.10, R06)
-FIELDS = old.FIELDS
-precision_of = old.precision_of
+FIELDS = ('datum', 'absender', 'dokumentart', 'betreff')
+
+
+def precision_of(datum):
+    if datum == '0000-00-00':
+        return 'unknown'
+    if datum.endswith('-00-00'):
+        return 'year'
+    if datum.endswith('-00'):
+        return 'month'
+    return 'day'
 
 
 def proposed(root, row, config, settings):
@@ -1188,9 +1291,9 @@ def proposed(root, row, config, settings):
     try:
         folder = v46.proposed_destination(root, row, cfg)
     except (ValueError, OSError, KeyError):
-        reason = old.folder_reason(root, row, cfg)
+        reason = folder_reason(root, row, cfg)
         if reason:
-            old.note_folder_problem(row, reason)
+            note_folder_problem(row, reason)
         row.setdefault('freigabe', {'code': 'KATEGORIE_OFFEN', 'text': 'Kategorie offen'})
         # K5-02/K5-03: vorgeschlagener, aber noch zu bestaetigender Archivpfad bleibt in der Auswertung sichtbar
         rel = (row.get('category_proposal') or {}).get('pfad', '') if not row.get('classified') else ''

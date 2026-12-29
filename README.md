@@ -20,7 +20,7 @@ Version 4.8.0, build K23 (second test candidate). **Not released and not in prod
 | `installer/` | Installer and Windows control script |
 | `ci/` | Windows acceptance test and its helpers |
 | `.github/workflows/` | The three test levels, see [Test levels](#test-levels) |
-| `tests/unit/` | Unit tests of the repository tools |
+| `tests/unit/` | Unit tests of the repository tools and of single product functions |
 | `tests/characterisation/` | Golden results of the K23 pipeline on a synthetic corpus (refactoring step 1) |
 | `tests/reference/` | Reference tests: synthetic cases with the V5 expected values and a scored report (#3) |
 | `docs/` | Refactoring plan, V5.0 code inventory and open decisions (`docs/architecture/`), architecture decision records (`docs/adr/`) |
@@ -51,7 +51,7 @@ python -B Selbsttest_KI_Scan_V480.py --portable kategorien.json   # regression t
 python -B Pruefskript_K23.py --ausgabe <empty-folder>            # full technical check
 cd ../..
 python -B tests/characterisation/k23_golden.py --check            # golden results (assembles its own folder)
-python -B -m unittest discover -s tests/unit                      # tests of the repository tools
+python -B -m unittest discover -s tests/unit                      # unit tests
 python -B tests/reference/reference_run.py                        # reference report against the V5 targets
 ```
 
