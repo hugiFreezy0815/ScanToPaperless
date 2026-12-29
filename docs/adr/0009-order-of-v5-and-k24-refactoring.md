@@ -13,7 +13,9 @@ two large rewrites of the same code and two archive migrations.
 
 ## Decision
 
-1. Finish the K23 acceptance (unchanged).
+1. ~~Finish the K23 acceptance (unchanged).~~ Dropped by the product owner on 2026-12-29: the software is not in
+   productive use, so the refactoring starts directly; the golden results (`tests/characterisation/`) protect the
+   K23 behaviour.
 2. K24 steps 1–3: characterisation (golden results), package structure, replacement of the V4.6–V4.7.3 modules.
    The V5 reference tests (#3) start here and reuse the golden results.
 3. V5 features (#4–#13) on the cleaned modules, written in English to CONTRIBUTING.md.
@@ -23,6 +25,8 @@ two large rewrites of the same code and two archive migrations.
 
 ## Consequences
 
+- Product owner input (2026-12-29): the software was not trusted in use, mainly because of wrong names or
+  folders, slow processing and too many reviews. V5 is measured against the K23 baseline in #3 on exactly these points.
 - The K24 plan's risk "renaming the top-level folders moves every archived PDF" disappears: the new root is created
   with the new names, legacy files are not moved.
 - The K24 assumption that category folders stay German is replaced by ADR-0004 (no category folders).
