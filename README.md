@@ -15,6 +15,7 @@ Version 4.8.0, build K23 (second test candidate). **Not released for production.
 | `src/` | Product code, installer, self-tests and the Windows control script of the current build |
 | `ci/` | Windows acceptance test and its helpers |
 | `.github/workflows/` | GitHub Actions workflow running the acceptance test on `windows-latest` |
+| `tests/characterisation/` | Golden results of the K23 pipeline on a synthetic corpus (refactoring step 1) |
 | `docs/` | Refactoring plan, V5.0 code inventory and open decisions (`docs/architecture/`), architecture decision records (`docs/adr/`) |
 
 Earlier builds are available as import commits:

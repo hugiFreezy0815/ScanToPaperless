@@ -42,8 +42,10 @@ spaces, length, case-insensitive collisions).
 
 ## D-02 · Document without a date
 
-**Finding.** K23 files a document without a detected date automatically: the name has no date prefix
-(`ki_scan_v46.date_value` returns `''`) and the document goes to the supplement list (`DATUM_OFFEN`). A date with
+**Finding.** K23 files a document without a detected date automatically: the file name starts with the
+placeholder `0000-00-00_`, the XMP date stays empty (`DATE_PENDING`) and the document goes to the supplement list
+(reason: the date code, e.g. `DATUM_KEINE_KANDIDATEN`, else `DATUM_OFFEN`). Golden cases C09 and C14 in `tests/characterisation/` record this. (Corrected 29 Dec 2026: an
+earlier version of this finding said the name had no date prefix.) A date with
 year or month precision is written as `YYYY` or `YYYY-MM`. #1 requires review if the template needs a date.
 
 | Option | Effect |

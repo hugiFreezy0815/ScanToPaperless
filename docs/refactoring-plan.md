@@ -4,7 +4,7 @@
 
 | Topic | Decision |
 |---|---|
-| Timing | After K23 has been accepted. K23 is not restructured. |
+| Timing | ~~After K23 has been accepted.~~ Changed 2026-12-29: start now. The software is not in productive use, so there is no accepted state to protect; the golden results of step 1 guard the behaviour instead. The K23 R2 commit stays available as the comparison baseline. |
 | Persisted names | Also renamed to English (database columns, JSON keys, command line parameters, folders such as `01_Fertig`), with a migration. |
 | Modules from V4.6 to V4.7.3 | Replaced. The installer no longer requires them to be byte-identical. |
 | User-visible texts | Stay German. |
