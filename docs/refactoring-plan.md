@@ -34,9 +34,10 @@ every push: start it by hand at the end of the step (see "Test levels" in the [R
      untouched, as the installer does for every file it does not list.
    - **3b**: remove the remaining old layers **from the top down**, one item per pull request, each with the golden
      results and the regression suite unchanged. Delete what V4.8 does not use; move only what it does use:
-     1. Move the helpers `ki_scan_v480` still takes from `ki_scan_v473` into the V4.8 modules (`is_marker`,
-        `folder_reason`, `note_folder_problem`, `review_record`, `REASON_CODES`, `FIELDS`, `precision_of`, and
-        `inspect_page`, which comes from `ki_scan_ocr_v46`), then delete `ki_scan_v473` and `ki_scan_scoring_v473`.
+     1. (done) Move the helpers `ki_scan_v480` still took from `ki_scan_v473` into `ki_scan_v480` (`is_marker`,
+        `folder_reason`, `note_folder_problem`, `review_record`, `REASON_CODES`, `FIELDS`, `precision_of`;
+        `inspect_page` is now imported directly from `ki_scan_ocr_v46`), then delete `ki_scan_v473` and
+        `ki_scan_scoring_v473`.
      2. Drop the V4.7.3 comparison from `ki_scan_ursache_v480`, then delete `ki_scan_core_v473`. Since step 3a no
         test runs the analysis in this module, so items 1 and 2 come first.
      3. `ki_scan_v46` and `ki_scan_v45`: move what V4.8 uses into the pipeline and archive modules.
@@ -53,7 +54,8 @@ every push: start it by hand at the end of the step (see "Test levels" in the [R
      every file above the folded layer would have to be edited first.
    - **Build name:** since step 3a the package differs from K23 R2 but still has its build ID (`V480-K23-20261223`)
      and ZIP name. Before a package built from `main` is installed anywhere, it needs its own build ID and file name
-     (`ki_scan_base_v480.py`, `Install_KI_Scan_V480.py`, `KI-Scan-K23.ps1`, `ci/`).
+     (`ki_scan_base_v480.py`, `Install_KI_Scan_V480.py`, `KI-Scan-K23.ps1`, `ci/`). Otherwise a rollback skips the
+     backup of the installed K23, because the installer only considers backups of a different build.
 4. Rename identifiers and comments module by module. Persisted names stay as they are in this step.
 5. Versioned data migration to English names: backup first, dry run, verification, rollback.
 6. Turn on ruff for the whole code base in CI.

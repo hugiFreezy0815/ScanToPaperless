@@ -58,7 +58,7 @@ Reachability was computed from the import graph (static `import` statements) sta
 `ki_scan_ursache_v480` and `Install_KI_Scan_V480`.
 
 **Correction to the earlier review:** the version suffixes do not mean parallel copies. V4.8 is built in layers on
-top of the V4.7.3, V4.6 and V4.5 modules and imports them. Only six modules are unused (section 3.8). Replacing the
+top of the V4.7.3, V4.6 and V4.5 modules and imports them. Only six modules were unused (section 3.8). Replacing the
 older layers is step 3 of the [K24 refactoring plan](../refactoring-plan.md).
 
 Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (V5 changes behaviour), **Replace**
@@ -69,7 +69,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
 | `ki_scan_v480` | 1303 | Batch pipeline (section 2), group processing, re-analysis, evaluation | **Change:** extract the filing decision into one function; sender-folder destination; non-blocking category; no page rebuild for single-part PDFs | #4, #8, #13 |
-| `ki_scan_v473` | 641 | V4.7.3 pipeline; helpers still used by `ki_scan_v480` | **Replace** | K24-3 |
+| `ki_scan_v473` | 641 | V4.7.3 pipeline; its helpers moved to `ki_scan_v480` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_v46` | 210 | `destination()`, `date_value()`, `atomic_json()`, title helper | **Replace**; destination logic superseded by #8 | #8 |
 | `ki_scan_v45` | 269 | `publish()` (exclusive create, same-volume rename, never overwrite; Windows only), XMP namespace, digests | **Reuse** semantics, move into the V5 archive module | #4 |
 | `ki_scan_control_v480` | 503 | Manual Windows starter: watcher, stop, status, resume, reset | **Reuse** | – |
@@ -131,7 +131,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 |---|---:|---|---|
 | `ki_scan_diagnose_v480` | 1101 | Diagnostic export by positive list (no document content) | **Reuse** |
 | `ki_scan_scoring_v480` | 167 | Comparison with confirmed reference values | **Reuse** for #3 |
-| `ki_scan_scoring_v473` | 203 | V4.7.3 re-scoring | **Replace** |
+| `ki_scan_scoring_v473` | 203 | V4.7.3 re-scoring, used only by `ki_scan_v473` | **Removed** (step 3b) |
 | `ki_scan_benchmark_v480` | 250 | OCR benchmark, text-layer probe | **Tool** (drop text-layer probe) |
 | `ki_scan_ursache_v480` | 1003 | Root-cause analysis of real runs (uses `ki_scan_core_v473`) | **Tool**; retire with the V4.7.3 core |
 
