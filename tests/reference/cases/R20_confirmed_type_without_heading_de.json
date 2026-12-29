@@ -1,0 +1,50 @@
+{
+ "id": "R20_confirmed_type_without_heading_de",
+ "purpose": "Document type confirmed for the sender but not named in the text: filed, not blocked (#3 R3)",
+ "language": "de",
+ "sender_status": "known",
+ "tags": [
+  "issue-3-r3"
+ ],
+ "setup": {
+  "confirmed": {
+   "Mustertel AG": [
+    "Monatsrechnung"
+   ]
+  },
+  "short_names": {
+   "Mustertel AG": "Mustertel"
+  }
+ },
+ "pages": [
+  [
+   "Mustertel AG",
+   "Bahnhofstrasse 1, 9500 Wil",
+   "Wil, 4. Mai 2026",
+   "Ihr Abo im April 2026",
+   "Zu zahlen bis 31. Mai 2026: CHF 49.00",
+   "Mustertel AG, Bahnhofstrasse 1, 9500 Wil"
+  ]
+ ],
+ "model": {
+  "sender": "Mustertel AG",
+  "doctype": "Monatsrechnung",
+  "subject": "Monatsrechnung April 2026",
+  "route": "wohnen_telekom",
+  "date": "2026-05-04"
+ },
+ "expected": {
+  "outcome": "filed",
+  "sender": "Mustertel AG",
+  "date": "2026-05-04",
+  "doctype": "Monatsrechnung",
+  "subject": "April 2026",
+  "category": [
+   "Wohnen",
+   "Telekommunikation"
+  ],
+  "folder": "Mustertel",
+  "name": "2026-05-04_Mustertel_Monatsrechnung-April-2026.pdf"
+ },
+ "set": "evaluation"
+}

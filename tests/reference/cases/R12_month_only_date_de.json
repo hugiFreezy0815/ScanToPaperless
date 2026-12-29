@@ -1,0 +1,47 @@
+{
+ "id": "R12_month_only_date_de",
+ "purpose": "Only month and year on the document: name starts with YYYY-MM (D-02)",
+ "language": "de",
+ "sender_status": "known",
+ "setup": {
+  "confirmed": {
+   "Mustertel AG": [
+    "Monatsrechnung"
+   ]
+  },
+  "short_names": {
+   "Mustertel AG": "Mustertel"
+  }
+ },
+ "pages": [
+  [
+   "Mustertel AG",
+   "Bahnhofstrasse 1, 9500 Wil",
+   "Monatsrechnung Maerz 2026",
+   "Abo monatlich CHF 49.00",
+   "Mustertel AG, Bahnhofstrasse 1, 9500 Wil"
+  ]
+ ],
+ "model": {
+  "sender": "Mustertel AG",
+  "doctype": "Monatsrechnung",
+  "subject": "Monatsrechnung Maerz 2026",
+  "route": "wohnen_telekom",
+  "date": "2026-03"
+ },
+ "expected": {
+  "outcome": "filed",
+  "sender": "Mustertel AG",
+  "date": "2026-03",
+  "doctype": "Monatsrechnung",
+  "subject": "Maerz 2026",
+  "category": [
+   "Wohnen",
+   "Telekommunikation"
+  ],
+  "folder": "Mustertel",
+  "name": "2026-03_Mustertel_Monatsrechnung-Maerz-2026.pdf"
+ },
+ "set": "evaluation",
+ "tags": []
+}

@@ -1,0 +1,36 @@
+{
+ "id": "R08_invoice_new_sender_it",
+ "purpose": "Italian invoice from a new sender: first document goes to review",
+ "language": "it",
+ "sender_status": "new",
+ "pages": [
+  [
+   "Telefonia Ticino SA",
+   "Via Nassa 5, 6900 Lugano",
+   "Lugano, 7 aprile 2026",
+   "Fattura aprile 2026",
+   "Importo CHF 49.00",
+   "Telefonia Ticino SA, Lugano"
+  ]
+ ],
+ "model": {
+  "sender": "Telefonia Ticino SA",
+  "doctype": "Fattura",
+  "subject": "Fattura aprile 2026",
+  "route": "wohnen_telekom",
+  "date": "2026-04-07"
+ },
+ "expected": {
+  "outcome": "review",
+  "sender": "Telefonia Ticino SA",
+  "date": "2026-04-07",
+  "doctype": "Rechnung",
+  "subject": "aprile 2026",
+  "category": [
+   "Wohnen",
+   "Telekommunikation"
+  ]
+ },
+ "set": "evaluation",
+ "tags": []
+}

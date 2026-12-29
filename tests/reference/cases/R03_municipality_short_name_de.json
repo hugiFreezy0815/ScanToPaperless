@@ -1,0 +1,48 @@
+{
+ "id": "R03_municipality_short_name_de",
+ "purpose": "Municipality filed under its confirmed short name",
+ "language": "de",
+ "sender_status": "known",
+ "setup": {
+  "confirmed": {
+   "Gemeinde Beispielwald": [
+    "Grundsteuerbescheid"
+   ]
+  },
+  "short_names": {
+   "Gemeinde Beispielwald": "Beispielwald"
+  }
+ },
+ "pages": [
+  [
+   "Gemeinde Beispielwald",
+   "Talstrasse 11, 00000 Beispielwald",
+   "Beispielwald, 10. April 2026",
+   "Grundsteuerbescheid 2026",
+   "Festgesetzte Grundsteuer EUR 312.00",
+   "Buergermeisteramt Beispielwald"
+  ]
+ ],
+ "model": {
+  "sender": "Gemeinde Beispielwald",
+  "doctype": "Grundsteuerbescheid",
+  "subject": "Grundsteuerbescheid 2026",
+  "route": "amt_bescheid",
+  "date": "2026-04-10"
+ },
+ "expected": {
+  "outcome": "filed",
+  "sender": "Gemeinde Beispielwald",
+  "date": "2026-04-10",
+  "doctype": "Grundsteuerbescheid",
+  "subject": "2026",
+  "category": [
+   "Behoerden",
+   "Bescheide"
+  ],
+  "folder": "Beispielwald",
+  "name": "2026-04-10_Beispielwald_Grundsteuerbescheid-2026.pdf"
+ },
+ "set": "evaluation",
+ "tags": []
+}
