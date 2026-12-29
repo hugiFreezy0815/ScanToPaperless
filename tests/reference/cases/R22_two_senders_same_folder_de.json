@@ -1,0 +1,52 @@
+{
+ "id": "R22_two_senders_same_folder_de",
+ "purpose": "Two confirmed senders whose short names lead to the same folder: review, never one shared folder (#3 R4)",
+ "language": "de",
+ "sender_status": "known",
+ "tags": [
+  "issue-3-r4"
+ ],
+ "setup": {
+  "confirmed": {
+   "Mustertel AG": [
+    "Monatsrechnung"
+   ],
+   "Mustertel Service GmbH": [
+    "Rechnung"
+   ]
+  },
+  "short_names": {
+   "Mustertel AG": "Mustertel",
+   "Mustertel Service GmbH": "Mustertel"
+  }
+ },
+ "pages": [
+  [
+   "Mustertel Service GmbH",
+   "Werkstrasse 8, 9500 Wil",
+   "Wil, 6. Mai 2026",
+   "Rechnung Reparatur Router",
+   "Betrag CHF 80.00",
+   "Mustertel Service GmbH, Werkstrasse 8, 9500 Wil"
+  ]
+ ],
+ "model": {
+  "sender": "Mustertel Service GmbH",
+  "doctype": "Rechnung",
+  "subject": "Rechnung Reparatur Router",
+  "route": "wohnen_telekom",
+  "date": "2026-05-06"
+ },
+ "expected": {
+  "outcome": "review",
+  "sender": "Mustertel Service GmbH",
+  "date": "2026-05-06",
+  "doctype": "Rechnung",
+  "subject": "Reparatur Router",
+  "category": [
+   "Wohnen",
+   "Telekommunikation"
+  ]
+ },
+ "set": "evaluation"
+}

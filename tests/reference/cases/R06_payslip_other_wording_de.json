@@ -1,0 +1,48 @@
+{
+ "id": "R06_payslip_other_wording_de",
+ "purpose": "Recurring payslip worded differently (\"Gehaltsabrechnung\"): same pattern as every month",
+ "language": "de",
+ "sender_status": "known",
+ "setup": {
+  "confirmed": {
+   "Alpenblick Treuhand AG": [
+    "Lohnabrechnung"
+   ]
+  },
+  "short_names": {
+   "Alpenblick Treuhand AG": "Alpenblick Treuhand"
+  }
+ },
+ "pages": [
+  [
+   "Alpenblick Treuhand AG",
+   "Seestrasse 7, 6300 Zug",
+   "Zug, 24. April 2026",
+   "Gehaltsabrechnung April 2026",
+   "Monatslohn CHF 7000.00",
+   "AHV/IV/EO-Beitrag CHF -375.00"
+  ]
+ ],
+ "model": {
+  "sender": "Alpenblick Treuhand AG",
+  "doctype": "Gehaltsabrechnung",
+  "subject": "Gehalt April 2026",
+  "route": "arbeit_lohn",
+  "date": "2026-04-24"
+ },
+ "expected": {
+  "outcome": "filed",
+  "sender": "Alpenblick Treuhand AG",
+  "date": "2026-04-24",
+  "doctype": "Lohnabrechnung",
+  "subject": "Lohnabrechnung April 2026",
+  "category": [
+   "Arbeit",
+   "Lohnabrechnungen"
+  ],
+  "folder": "Alpenblick Treuhand",
+  "name": "2026-04-24_Alpenblick-Treuhand_Lohnabrechnung-April-2026.pdf"
+ },
+ "set": "evaluation",
+ "tags": []
+}

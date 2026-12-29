@@ -1,0 +1,43 @@
+{
+ "id": "R11_no_date_de",
+ "purpose": "Known sender, no date on the document: review (D-02)",
+ "language": "de",
+ "sender_status": "known",
+ "setup": {
+  "confirmed": {
+   "Muster Versicherung AG": [
+    "Versicherungsschein"
+   ]
+  },
+  "short_names": {
+   "Muster Versicherung AG": "Muster Versicherung"
+  }
+ },
+ "pages": [
+  [
+   "Muster Versicherung AG",
+   "Postfach, 8000 Zuerich",
+   "Versicherungsschein Hausrat",
+   "Versicherungssumme CHF 80000.00",
+   "Muster Versicherung AG, Postfach, 8000 Zuerich"
+  ]
+ ],
+ "model": {
+  "sender": "Muster Versicherung AG",
+  "doctype": "Versicherungsschein",
+  "subject": "Versicherungsschein Hausrat",
+  "route": "vers_hausrat"
+ },
+ "expected": {
+  "outcome": "review",
+  "sender": "Muster Versicherung AG",
+  "doctype": "Versicherungsschein",
+  "subject": "Hausrat",
+  "category": [
+   "Versicherungen",
+   "Hausrat"
+  ]
+ },
+ "set": "evaluation",
+ "tags": []
+}

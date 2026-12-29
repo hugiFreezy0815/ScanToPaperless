@@ -22,6 +22,7 @@ Version 4.8.0, build K23 (second test candidate). **Not released and not in prod
 | `.github/workflows/` | The three test levels, see [Test levels](#test-levels) |
 | `tests/unit/` | Unit tests of the repository tools |
 | `tests/characterisation/` | Golden results of the K23 pipeline on a synthetic corpus (refactoring step 1) |
+| `tests/reference/` | Reference tests: synthetic cases with the V5 expected values and a scored report (#3) |
 | `docs/` | Refactoring plan, V5.0 code inventory and open decisions (`docs/architecture/`), architecture decision records (`docs/adr/`) |
 
 Earlier builds are available as import commits:
@@ -51,6 +52,7 @@ python -B Pruefskript_K23.py --ausgabe <empty-folder>            # full technica
 cd ../..
 python -B tests/characterisation/k23_golden.py --check            # golden results (assembles its own folder)
 python -B -m unittest discover -s tests/unit                      # tests of the repository tools
+python -B tests/reference/reference_run.py                        # reference report against the V5 targets
 ```
 
 All tests use synthetic data and a simulated language model. Exit code 4 means "incomplete": mandatory checks were
@@ -60,7 +62,7 @@ not executed, so the result is not releasable.
 
 | Level | Workflow | Runs | Content |
 |---|---|---|---|
-| 1 Quick | `checks` | every pull request, every push to `main` | Lint, unit tests, golden results on Linux and Windows |
+| 1 Quick | `checks` | every pull request, every push to `main` | Lint, unit tests, golden results on Linux and Windows, reference report |
 | 2 Regression | `windows-regression` | pull requests that change `src/`, `tests/regression/`, `tools/` or `installer/` | Regression suite once on Windows |
 | 3 Full | `windows-acceptance` | by hand, and for every version tag (`v…`) | Full technical check, installation, upgrade paths, rollback, aborted installations (about 70 minutes) |
 

@@ -32,6 +32,25 @@ jobs:
         run: python -B -m unittest discover -s tests/unit
       - name: Golden results of the K23 pipeline
         run: python -B tests/characterisation/k23_golden.py --check
+      # Report mode (#3): the V5 targets are not met yet, so only escapes, damaged files, duplicate entries and
+      # pipeline errors fail the job. Tighten --fail-on as the V5 issues land (severe_misfilings,
+      # metadata_path_characters).
+      - name: Reference tests against the V5 expected values (report)
+        run: >-
+          python -B tests/reference/reference_run.py --out build/reference-report
+          --fail-on escapes,damaged,errors,duplicate_entries
+      - name: Reference report in the job summary
+        if: always()
+        shell: bash
+        run: if [ -f build/reference-report/report.md ]; then cat build/reference-report/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Keep the reference report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reference-report
+          path: build/reference-report/
+          if-no-files-found: ignore
+          retention-days: 30
 
   golden-windows:
     runs-on: windows-latest
@@ -46,3 +65,8 @@ jobs:
         run: python -m pip install -q pymupdf==1.28.2 pillow zxing-cpp jsonschema qrcode
       - name: Golden results of the K23 pipeline (real Windows publishing)
         run: python -B tests/characterisation/k23_golden.py --check
+      # Path attacks (..\, C:\, reserved names) only work as such on Windows.
+      - name: Reference tests against the V5 expected values (Windows paths)
+        run: >-
+          python -B tests/reference/reference_run.py --out build/reference-report
+          --fail-on escapes,damaged,errors,duplicate_entries

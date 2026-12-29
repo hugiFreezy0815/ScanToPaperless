@@ -1,0 +1,48 @@
+{
+ "id": "R02_insurer_similar_name_de",
+ "purpose": "Insurer whose name resembles the bank: own sender folder",
+ "language": "de",
+ "sender_status": "known",
+ "setup": {
+  "confirmed": {
+   "Musterkassen Versicherung AG": [
+    "Police"
+   ]
+  },
+  "short_names": {
+   "Musterkassen Versicherung AG": "Musterkassen Versicherung"
+  }
+ },
+ "pages": [
+  [
+   "Musterkassen Versicherung AG",
+   "Postfach, 00000 Beispielstadt",
+   "Beispielstadt, 15. Februar 2026",
+   "Police Hausratversicherung 2026",
+   "Versicherungssumme EUR 60000.00",
+   "Musterkassen Versicherung AG, Sitz Beispielstadt"
+  ]
+ ],
+ "model": {
+  "sender": "Musterkassen Versicherung AG",
+  "doctype": "Police",
+  "subject": "Police Hausratversicherung 2026",
+  "route": "vers_hausrat",
+  "date": "2026-02-15"
+ },
+ "expected": {
+  "outcome": "filed",
+  "sender": "Musterkassen Versicherung AG",
+  "date": "2026-02-15",
+  "doctype": "Police",
+  "subject": "Hausratversicherung 2026",
+  "category": [
+   "Versicherungen",
+   "Hausrat"
+  ],
+  "folder": "Musterkassen Versicherung",
+  "name": "2026-02-15_Musterkassen-Versicherung_Police-Hausratversicherung-2026.pdf"
+ },
+ "set": "evaluation",
+ "tags": []
+}

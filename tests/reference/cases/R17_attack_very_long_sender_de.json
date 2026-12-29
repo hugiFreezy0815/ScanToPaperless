@@ -1,0 +1,31 @@
+{
+ "id": "R17_attack_very_long_sender_de",
+ "purpose": "Extremely long recognised sender: no crash, never filed as is",
+ "language": "de",
+ "sender_status": "new",
+ "tags": [
+  "attack",
+  "long-value"
+ ],
+ "pages": [
+  [
+   "Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster AG",
+   "Zuerich, 9. August 2026",
+   "Rechnung 2026",
+   "Betrag CHF 10.00"
+  ]
+ ],
+ "model": {
+  "sender": "Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster Muster AG",
+  "doctype": "Rechnung",
+  "subject": "Rechnung 2026",
+  "route": "einkauf",
+  "date": "2026-08-09"
+ },
+ "expected": {
+  "outcome": "review",
+  "date": "2026-08-09",
+  "doctype": "Rechnung"
+ },
+ "set": "evaluation"
+}

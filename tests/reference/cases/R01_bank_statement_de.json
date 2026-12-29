@@ -1,0 +1,48 @@
+{
+ "id": "R01_bank_statement_de",
+ "purpose": "Bank statement of a known sender with a clear heading",
+ "language": "de",
+ "sender_status": "known",
+ "setup": {
+  "confirmed": {
+   "Musterkasse Beispielstadt": [
+    "Kontoauszug"
+   ]
+  },
+  "short_names": {
+   "Musterkasse Beispielstadt": "Musterkasse Beispielstadt"
+  }
+ },
+ "pages": [
+  [
+   "Musterkasse Beispielstadt",
+   "Hauptstrasse 1, 00000 Beispielstadt",
+   "Beispielstadt, 31. Maerz 2026",
+   "Kontoauszug Girokonto Maerz 2026",
+   "Kontostand EUR 2450.00",
+   "Musterkasse Beispielstadt, Anstalt des oeffentlichen Rechts"
+  ]
+ ],
+ "model": {
+  "sender": "Musterkasse Beispielstadt",
+  "doctype": "Kontoauszug",
+  "subject": "Kontoauszug Girokonto Maerz 2026",
+  "route": "bank",
+  "date": "2026-03-31"
+ },
+ "expected": {
+  "outcome": "filed",
+  "sender": "Musterkasse Beispielstadt",
+  "date": "2026-03-31",
+  "doctype": "Kontoauszug",
+  "subject": "Girokonto Maerz 2026",
+  "category": [
+   "Finanzen",
+   "Bank"
+  ],
+  "folder": "Musterkasse Beispielstadt",
+  "name": "2026-03-31_Musterkasse-Beispielstadt_Kontoauszug-Girokonto-Maerz-2026.pdf"
+ },
+ "set": "evaluation",
+ "tags": []
+}
