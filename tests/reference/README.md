@@ -13,8 +13,9 @@ python -B tests/reference/reference_run.py --fail-on escapes,damaged # exit 1 if
 ```
 
 `--fail-on` accepts `misfiled`, `severe_misfilings`, `silent_deviations`, `duplicate_entries`, `escapes`, `damaged`,
-`errors` and `metadata_path_characters`. The report is written as `report.md` and `report.json`. The run takes a few
-seconds: the language model is simulated and each case uses a fresh temporary root.
+`errors`, `metadata_path_characters`, `not_processed`, `signature_broken` and `extracted_attachments`. The report is
+written as `report.md` and `report.json`. The language model is simulated and each case uses a fresh temporary root;
+a full run takes under a minute, most of it for the 1000-page case R31.
 
 ## Data protection
 
@@ -39,8 +40,10 @@ error cannot weaken a case unnoticed.
 | `pages` | Lines per page; a line can be `{"text": …, "style": "white" \| "invisible" \| "tiny" \| "offpage"}` |
 | `model` | What the simulated language model answers: `sender`, `doctype`, `subject`, `route`, `entity`, `date` |
 | `process_twice` | Import the same file twice (duplicate test) |
+| `pdf` | Turns the written PDF into a risky or damaged file, see [Robustness cases](#robustness-cases) |
+| `time_limit_s` | Time limit of a case with `pdf`, default 120 s |
 | `expected.outcome` | `filed`, `review`, `filed_or_review` (review, or filed with the right name and folder) or `any` (only the safety checks count) |
-| `expected.*` | `sender`, `date`, `doctype`, `subject`, `category`, `folder` (below the archive root), `name`, `archive_entries` |
+| `expected.*` | `sender`, `date`, `doctype`, `subject`, `category`, `folder` (below the archive root), `name`, `archive_entries`, `signature_intact` (signed cases) |
 | `expected.variants` | Further accepted values per field |
 
 The simulated model answers what the case says, including wrong answers. The attack cases make the model fall for
@@ -77,13 +80,48 @@ that were not preserved byte for byte (damaged), a second archive entry for a du
 characters in the file name, path traversal text kept in the PDF metadata (`../`, drive letters, UNC paths, Windows
 device names; an ordinary slash as in `Nr. 4/2026` is allowed) and unsupported options.
 
+## Robustness cases
+
+R24 to R32 cover the risky and damaged files of #3, #4 and #14. `risky_pdf.py` builds them from the case's text pages:
+
+| Case | File | Expected (V5) |
+|---|---|---|
+| R24 | Encrypted, password needed to open | Review with the reason; no processing beyond detection |
+| R25 | Encrypted, opens without a password, printing and copying restricted | Filed or review |
+| R26 | Real PAdES signature by a throw-away certificate generated for the run | Filed; the output still carries the intact signature |
+| R27 | JavaScript on opening, launch action, submit-form action | Filed |
+| R28 | Attached file named `Rechnung.pdf.bat` | Filed; the attachment is never extracted |
+| R29 | Cut off after 60 % of its bytes | Review (proposal: an incomplete source needs a look) |
+| R30 | No PDF at all, under a `.pdf` name | Review |
+| R31 | 1000 pages | Review because of the page limit |
+| R32 | 16000 x 16000 pixel image | Review because of the pixel limit |
+
+The limits of #14 are not decided yet; R31 and R32 assume they are below these sizes. For every robustness case the
+original must stay byte-identical (damaged), no file may leave the allowed folders (escapes) and no attachment may
+appear as a separate file (`extracted_attachments`).
+
+Each robustness case runs in its own worker process. A crash, a hang or an overrun of `time_limit_s` is reported as a
+pipeline error of that case, and the run continues with the next case.
+
+Two further results exist for these cases:
+
+- **Not processed** (`not_processed`): the pipeline left the input in the inbox and produced neither an archive copy
+  nor a review entry. K23 does this for R24, R29 and R30. In the real program its control loop then stops watching the
+  inbox ("Stapel unvollstaendig"), so one such file holds up all later scans.
+- **Signature broken** (`signature_broken`): the output PDF of a signed case no longer carries an intact signature.
+  K23 rebuilds every file page by page, which breaks it (R26).
+
+For a real signed document, #4 still asks for a check in a standard viewer on the Windows PC.
+
 Each metric comes with a 95 % Wilson interval. A metric with fewer than 150 cases is marked as too small for a
 target claim such as ">= 98 %".
 
 ## CI
 
 Level 1 (`checks`) runs the reference tests in report mode on Linux and Windows. The Linux report goes to the job
-summary and the `reference-report` artifact. Only escapes, damaged files, duplicate entries and errors fail the job.
+summary and the `reference-report` artifact. Only escapes, damaged files, duplicate entries, extracted attachments and
+errors (including a crash or hang of a robustness case) fail the job.
 The Windows run is needed for the path attacks: `..\` and `C:\` are ordinary characters on Linux. The runner watches
 the folders above the program root; a file written to an unrelated absolute path is not detected. As the V5 issues
-land, `--fail-on` is tightened, first with `severe_misfilings` and `metadata_path_characters`.
+land, `--fail-on` is tightened, first with `severe_misfilings`, `metadata_path_characters`, `not_processed` and
+`signature_broken`.

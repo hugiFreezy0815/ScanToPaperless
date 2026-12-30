@@ -43,7 +43,8 @@ contains fewer files. The original K23 R2 is commit `c85736f`.
 ## Running the tests
 
 Requirements: Python 3.15, Tesseract 5 with the `deu` language model,
-`pip install pymupdf==1.28.2 pillow zxing-cpp jsonschema qrcode`.
+`pip install pymupdf==1.28.2 pillow zxing-cpp jsonschema qrcode`, and for the reference tests also
+`pip install pyhanko==0.38.2` (signed test PDFs).
 
 ```text
 python -B tools/assemble_package.py build/k24                     # flat program folder; delete build/k24 before repeating

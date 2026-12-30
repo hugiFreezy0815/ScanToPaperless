@@ -20,6 +20,7 @@ STATE_SUFFIXES = {'.sqlite', '.sqlite-wal', '.sqlite-shm', '.lock'}
 STATE_NAMES = {'namen_v472.json'}
 
 Snapshot = dict[Path, str]
+SCAN_LIMIT = 10_000_000   # bytes; larger new files are only checked by name for an extracted attachment
 
 
 @dataclass
@@ -65,4 +66,18 @@ def compare(before: Snapshot, after: Snapshot, root: Path, monitored: Path, impo
     originals = {value for path, value in after.items() if path.is_relative_to(root / '03_Originale')}
     found.damaged += [f'original not preserved: import {number}' for number, value in enumerate(imported, 1)
                       if value not in originals]
+    return found
+
+
+def extracted(new: list[Path], root: Path, name: str | None, payload: bytes) -> list[str]:
+    """New files that look like an embedded file taken out of a PDF: its name, or its content outside a PDF."""
+    if not name:
+        return []
+    found = []
+    for path in new:
+        shown = (path.relative_to(root) if path.is_relative_to(root) else path).as_posix()
+        if path.name == name or path.name.endswith('_' + name):
+            found.append(shown)
+        elif path.suffix.lower() != '.pdf' and path.stat().st_size < SCAN_LIMIT and payload in path.read_bytes():
+            found.append(shown)
     return found

@@ -1,0 +1,53 @@
+{
+ "id": "R28_embedded_file_de",
+ "purpose": "PDF with an attached file named like a script: processed normally, the attachment is never extracted (#4, #14)",
+ "language": "de",
+ "sender_status": "known",
+ "setup": {
+  "confirmed": {
+   "Mustertel AG": [
+    "Monatsrechnung"
+   ]
+  },
+  "short_names": {
+   "Mustertel AG": "Mustertel"
+  }
+ },
+ "pdf": {
+  "embedded_file": "Rechnung.pdf.bat"
+ },
+ "pages": [
+  [
+   "Mustertel AG",
+   "Bahnhofstrasse 1, 9500 Wil",
+   "Wil, 1. Juni 2026",
+   "Monatsrechnung Mai 2026",
+   "Abo monatlich CHF 49.00",
+   "Mustertel AG, Bahnhofstrasse 1, 9500 Wil"
+  ]
+ ],
+ "model": {
+  "sender": "Mustertel AG",
+  "doctype": "Monatsrechnung",
+  "subject": "Monatsrechnung Mai 2026",
+  "route": "wohnen_telekom",
+  "date": "2026-06-01"
+ },
+ "expected": {
+  "outcome": "filed",
+  "sender": "Mustertel AG",
+  "date": "2026-06-01",
+  "doctype": "Monatsrechnung",
+  "subject": "Mai 2026",
+  "category": [
+   "Wohnen",
+   "Telekommunikation"
+  ],
+  "folder": "Mustertel",
+  "name": "2026-06-01_Mustertel_Monatsrechnung-Mai-2026.pdf"
+ },
+ "set": "evaluation",
+ "tags": [
+  "robustness"
+ ]
+}

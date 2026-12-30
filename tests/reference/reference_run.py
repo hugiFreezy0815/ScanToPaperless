@@ -15,6 +15,9 @@ Usage (from the repository root):
     python -B tests/reference/reference_run.py --out DIR          # report folder (default: build/reference-report/)
     python -B tests/reference/reference_run.py --fail-on escapes,damaged   # exit 1 if one of these is not empty
 
+Cases with a `pdf` key (risky or damaged files, see risky_pdf.py) run in a separate worker process with a time limit
+(`time_limit_s`, default 120 s), so a crash or hang of the pipeline is reported as an error of that case.
+
 Exit code 0 = report written (and no --fail-on finding), 1 = a --fail-on finding, 2 = usage or setup error.
 The report folder stays after the run; nothing is written to an installation.
 """
@@ -23,9 +26,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import tempfile
 import time
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -39,11 +44,13 @@ sys.path.insert(0, str(REPO / 'tests' / 'characterisation'))
 import case_files  # noqa: E402 - found through the path added above
 import file_checks  # noqa: E402
 import k23_golden as engine  # noqa: E402 - shared K23 test harness (isolated root, simulated model)
+import risky_pdf  # noqa: E402
 import scoring  # noqa: E402
 
 K23_SUPPORTED_OPTIONS: set[str] = set()   # the year option and name templates are V5 features
 FAIL_ON = ('misfiled', 'severe_misfilings', 'silent_deviations', 'duplicate_entries', 'escapes', 'damaged', 'errors',
-           'metadata_path_characters')
+           'metadata_path_characters', 'not_processed', 'signature_broken', 'extracted_attachments')
+DEFAULT_TIME_LIMIT_S = 120
 MONITORED_LEVELS = ('m', 'n', 'o')   # folders above the program root, so that ../../ stays visible
 
 
@@ -112,25 +119,35 @@ def run_k23(mods: dict[str, Any], case: dict[str, Any]) -> scoring.Actual:
         _prepare(mods, root, case)
         before = file_checks.snapshot(outer)
         imported: list[str] = []
+        retained = False
         error = None
         try:
             with engine._quiet_logging(), engine._portable(mods):
                 for _ in range(2 if case.get('process_twice') else 1):
                     inbox = root / '00_Eingang' / 'input.pdf'
                     write_pdf(inbox, case['pages'])
+                    if 'pdf' in case:
+                        risky_pdf.apply(inbox, case['pdf'])
                     imported.append(file_checks.digest(inbox))
                     scan.process(inbox, root, simulated_model(mods, case['model']))
+                    retained = retained or inbox.exists()
                     inbox.unlink(missing_ok=True)
         except Exception as exc:  # noqa: BLE001 - a crash is a result to report, not a harness failure
             error = f'{type(exc).__name__}: {exc}'
         files = file_checks.compare(before, file_checks.snapshot(outer), root, outer, imported)
         filed = [p for p in files.new if p.suffix.lower() == '.pdf' and p.is_relative_to(root / '01_Fertig')]
         review = [p for p in files.new if p.suffix.lower() == '.pdf' and p.is_relative_to(root / '02_Pruefen')]
+        extracted = file_checks.extracted(files.new, root, case.get('pdf', {}).get('embedded_file'),
+                                          risky_pdf.EMBEDDED_PAYLOAD)
         seconds = time.perf_counter() - started
         if error or not (filed or review):
-            return scoring.Actual('error', escapes=files.escapes, damaged=files.damaged, unsupported=unsupported,
-                                  seconds=seconds, error=error or 'no output PDF')
+            # K23 leaves a file it cannot split in the inbox and reports nothing else (#4, #14).
+            outcome = 'not_processed' if retained and not error else 'error'
+            return scoring.Actual(outcome, escapes=files.escapes, damaged=files.damaged, unsupported=unsupported,
+                                  extracted=extracted, seconds=seconds,
+                                  error=error or (None if outcome == 'not_processed' else 'no output PDF'))
         pdf = (filed or review)[0]
+        signature = risky_pdf.signature_status(pdf) if case.get('pdf', {}).get('signed') else None
         xmp = scan.read_xmp(pdf)
         record_path = pdf.with_suffix(base.REVIEW_SUFFIX)
         record = json.loads(record_path.read_text(encoding='utf-8')) if record_path.is_file() else {}
@@ -141,7 +158,43 @@ def run_k23(mods: dict[str, Any], case: dict[str, Any]) -> scoring.Actual:
             subject=xmp.get('subject') or None, category=category,
             folder=pdf.parent.relative_to(root / '01_Fertig').as_posix() if filed else None, name=pdf.name,
             review_reason=record.get('grund_code'), archive_entries=len(filed),
-            escapes=files.escapes, damaged=files.damaged, unsupported=unsupported, seconds=seconds)
+            escapes=files.escapes, damaged=files.damaged, unsupported=unsupported, extracted=extracted,
+            signature=signature, seconds=seconds)
+
+
+def run_isolated(case: dict[str, Any]) -> scoring.Actual:
+    """Run one case in a worker process; a crash, hang or overrun of the time limit is the case's result."""
+    limit = case.get('time_limit_s', DEFAULT_TIME_LIMIT_S)
+    started = time.perf_counter()
+    with tempfile.TemporaryDirectory(prefix='V5-reference-worker-') as tmp:
+        result = Path(tmp) / 'result.json'
+        command = [sys.executable, '-B', '-W', 'ignore', str(Path(__file__).resolve()),
+                   '--worker', case['id'], '--result', str(result)]
+        try:
+            done = subprocess.run(command, capture_output=True, text=True, timeout=limit, check=False)
+        except subprocess.TimeoutExpired:
+            return scoring.Actual('error', seconds=time.perf_counter() - started,
+                                  error=f'no result within the time limit of {limit} s (hang or far too slow)')
+        if done.returncode != 0 or not result.is_file():
+            last = (done.stderr.strip().splitlines() or [''])[-1][:300]
+            return scoring.Actual('error', seconds=time.perf_counter() - started,
+                                  error=f'worker process ended with exit code {done.returncode}: {last}')
+        return scoring.Actual(**json.loads(result.read_text(encoding='utf-8')))
+
+
+def run_case(mods: dict[str, Any], case: dict[str, Any]) -> scoring.Actual:
+    return run_isolated(case) if 'pdf' in case else run_k23(mods, case)
+
+
+def _worker(case_id: str, result: Path) -> int:
+    """Worker process: run one case and write its result as JSON."""
+    cases = [c for c in case_files.load() if c['id'] == case_id]
+    if len(cases) != 1:
+        print(f'Unknown case {case_id!r}', file=sys.stderr)
+        return 2
+    actual = run_k23(engine._import_product(), cases[0])
+    result.write_text(json.dumps(asdict(actual), ensure_ascii=False), encoding='utf-8')
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -150,7 +203,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--only', metavar='PATTERN', help='run only cases whose id matches (fnmatch pattern)')
     parser.add_argument('--out', type=Path, help='report folder (default build/reference-report/<time>)')
     parser.add_argument('--fail-on', default='', help=f'comma-separated, from {", ".join(FAIL_ON)}')
+    parser.add_argument('--worker', metavar='CASE_ID', help=argparse.SUPPRESS)
+    parser.add_argument('--result', type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.worker:
+        return _worker(args.worker, args.result)
     fail_on = [x for x in args.fail_on.split(',') if x]
     if any(x not in FAIL_ON for x in fail_on):
         parser.error(f'--fail-on accepts {", ".join(FAIL_ON)}')
@@ -159,7 +216,7 @@ def main(argv: list[str] | None = None) -> int:
         print('No case matches.')
         return 2
     mods = engine._import_product()
-    scored = [scoring.score_case(c, run_k23(mods, c)) for c in cases]
+    scored = [scoring.score_case(c, run_case(mods, c)) for c in cases]
     summary = scoring.summarise(scored)
     out = args.out or REPO / 'build' / 'reference-report' / datetime.now().strftime('%Y%m%d-%H%M%S')
     out.mkdir(parents=True, exist_ok=True)
@@ -178,6 +235,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f'escapes: {summary["escapes"]}  damaged files: {summary["damaged"]}  '
           f'duplicates filed twice: {summary["duplicate_entries"]}  errors: {summary["errors"]}  '
           f'path traversal text in metadata: {summary["metadata_path_characters"]}')
+    print(f'not processed: {summary["not_processed"]}  signature broken: {summary["signature_broken"]}  '
+          f'embedded files extracted: {summary["extracted_attachments"]}')
     print(f'Report: {out}')
     failed = [x for x in fail_on if summary[x]]
     if failed:

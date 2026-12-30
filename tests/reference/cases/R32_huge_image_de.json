@@ -1,0 +1,51 @@
+{
+ "id": "R32_huge_image_de",
+ "purpose": "PDF with a 16000 x 16000 pixel image (256 megapixels, small when compressed): review because of the pixel limit (#14; limit not decided yet); no crash, no hang",
+ "language": "de",
+ "sender_status": "known",
+ "setup": {
+  "confirmed": {
+   "Mustertel AG": [
+    "Monatsrechnung"
+   ]
+  },
+  "short_names": {
+   "Mustertel AG": "Mustertel"
+  }
+ },
+ "pdf": {
+  "image_pixels": 16000
+ },
+ "pages": [
+  [
+   "Mustertel AG",
+   "Bahnhofstrasse 1, 9500 Wil",
+   "Wil, 1. Oktober 2026",
+   "Monatsrechnung September 2026",
+   "Abo monatlich CHF 49.00",
+   "Mustertel AG, Bahnhofstrasse 1, 9500 Wil"
+  ]
+ ],
+ "model": {
+  "sender": "Mustertel AG",
+  "doctype": "Monatsrechnung",
+  "subject": "Monatsrechnung September 2026",
+  "route": "wohnen_telekom",
+  "date": "2026-10-01"
+ },
+ "expected": {
+  "outcome": "review",
+  "sender": "Mustertel AG",
+  "date": "2026-10-01",
+  "doctype": "Monatsrechnung",
+  "subject": "September 2026",
+  "category": [
+   "Wohnen",
+   "Telekommunikation"
+  ]
+ },
+ "set": "evaluation",
+ "tags": [
+  "robustness"
+ ]
+}

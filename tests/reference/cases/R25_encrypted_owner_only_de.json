@@ -1,0 +1,53 @@
+{
+ "id": "R25_encrypted_owner_only_de",
+ "purpose": "Encrypted PDF that opens without a password (printing and copying restricted): filed or reviewed, but never crashes and the original stays unchanged (#4)",
+ "language": "de",
+ "sender_status": "known",
+ "setup": {
+  "confirmed": {
+   "Mustertel AG": [
+    "Monatsrechnung"
+   ]
+  },
+  "short_names": {
+   "Mustertel AG": "Mustertel"
+  }
+ },
+ "pdf": {
+  "encrypt": "owner"
+ },
+ "pages": [
+  [
+   "Mustertel AG",
+   "Bahnhofstrasse 1, 9500 Wil",
+   "Wil, 1. Maerz 2026",
+   "Monatsrechnung Februar 2026",
+   "Abo monatlich CHF 49.00",
+   "Mustertel AG, Bahnhofstrasse 1, 9500 Wil"
+  ]
+ ],
+ "model": {
+  "sender": "Mustertel AG",
+  "doctype": "Monatsrechnung",
+  "subject": "Monatsrechnung Februar 2026",
+  "route": "wohnen_telekom",
+  "date": "2026-03-01"
+ },
+ "expected": {
+  "outcome": "filed_or_review",
+  "sender": "Mustertel AG",
+  "date": "2026-03-01",
+  "doctype": "Monatsrechnung",
+  "subject": "Februar 2026",
+  "category": [
+   "Wohnen",
+   "Telekommunikation"
+  ],
+  "folder": "Mustertel",
+  "name": "2026-03-01_Mustertel_Monatsrechnung-Februar-2026.pdf"
+ },
+ "set": "evaluation",
+ "tags": [
+  "robustness"
+ ]
+}
