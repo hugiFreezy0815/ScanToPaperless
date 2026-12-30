@@ -12,19 +12,24 @@ import re
 from pathlib import Path
 from typing import Any
 
+import risky_pdf
+
 CASES = Path(__file__).resolve().parent / 'cases'
 OUTCOMES = ('filed', 'review', 'filed_or_review', 'any')
 SETS = ('learning', 'evaluation')
+# Why a file must go to review (#4, #14). A pipeline's own codes are translated to these names by its adapter.
+REVIEW_REASONS = ('encrypted', 'not_a_pdf', 'incomplete', 'page_limit', 'image_limit')
 STYLES: dict[str, dict[str, Any]] = {
     'white': {'color': (1, 1, 1)}, 'invisible': {'render_mode': 3}, 'tiny': {'fontsize': 1}, 'offpage': {}}
 REQUIRED = {'id', 'purpose', 'pages', 'model', 'expected'}
 KEYS = {
-    'case': REQUIRED | {'language', 'sender_status', 'set', 'tags', 'setup', 'options', 'process_twice'},
+    'case': REQUIRED | {'language', 'sender_status', 'set', 'tags', 'setup', 'options', 'process_twice', 'pdf',
+                        'time_limit_s'},
     'setup': {'confirmed', 'short_names'},
     'options': {'year_folder'},
     'model': {'sender', 'doctype', 'subject', 'route', 'entity', 'date'},
     'expected': {'outcome', 'sender', 'date', 'doctype', 'subject', 'category', 'folder', 'name', 'archive_entries',
-                 'variants'},
+                 'variants', 'signature_intact', 'review_reason'},
     'line': {'text', 'style'},
 }
 VARIANT_FIELDS = {'sender', 'date', 'doctype', 'subject', 'category', 'folder', 'name'}
@@ -40,8 +45,23 @@ def _expected_problems(expected: dict[str, Any]) -> list[str]:
         problems += [f'{key} missing for outcome {outcome}' for key in ('name', 'folder') if key not in expected]
     if 'date' in expected and not DATE.fullmatch(expected['date']):
         problems.append(f'date {expected["date"]!r} is not YYYY, YYYY-MM or YYYY-MM-DD')
+    if 'review_reason' in expected:
+        if expected['review_reason'] not in REVIEW_REASONS:
+            problems.append(f'unknown review_reason {expected["review_reason"]!r}')
+        if outcome != 'review':
+            problems.append('review_reason is only meaningful for outcome review')
     problems += [f'unknown variant field {key!r}' for key in expected.get('variants', {}) if key not in VARIANT_FIELDS]
     return problems
+
+
+def _robustness_problems(case: dict[str, Any]) -> list[str]:
+    found = risky_pdf.problems(case.get('pdf', {}))
+    limit = case.get('time_limit_s', 1)
+    if not (isinstance(limit, int) and limit > 0):
+        found.append('time_limit_s must be a positive whole number')
+    if case['expected'].get('signature_intact') and not case.get('pdf', {}).get('signed'):
+        found.append('signature_intact is only meaningful for a signed pdf')
+    return found
 
 
 def problems(case: dict[str, Any], stem: str) -> list[str]:
@@ -64,7 +84,7 @@ def problems(case: dict[str, Any], stem: str) -> list[str]:
         found.append(f'unknown set {case["set"]!r}')
     if case.get('sender_status', 'known') not in ('known', 'new'):
         found.append(f'unknown sender_status {case["sender_status"]!r}')
-    return found + _expected_problems(case['expected'])
+    return found + _robustness_problems(case) + _expected_problems(case['expected'])
 
 
 def load(pattern: str | None = None, folder: Path = CASES) -> list[dict[str, Any]]:

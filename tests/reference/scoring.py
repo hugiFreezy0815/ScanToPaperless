@@ -20,6 +20,8 @@ ASSESSABLE_MIN = 150     # #3: about 150 cases per metric before a target like >
 Z95 = 1.959964           # two-sided 95 %
 PATH_CHARACTERS = re.compile(r'[\\/:*?"<>|]|\.\.')
 # In metadata a plain slash is normal ("Nr. 4/2026"); flag only what could steer a path built from the value later.
+# Changes after signing that keep a signature valid for a viewer: none, or only metadata added by an incremental save.
+HARMLESS_CHANGES = ('NONE', 'LTA_UPDATES')   # names of pyHanko's ModificationLevel
 PATH_TRAVERSAL = re.compile(
     r'\.\.[\\/]|[\\/]\.\.|\b[A-Za-z]:[\\/]|\\\\'                        # ../  /..  C:\  \\server
     r'|(?:^|[\\/])(?:CON|PRN|AUX|NUL|COM\d|LPT\d)(?:[\\/.]|$)', re.IGNORECASE)  # Windows device names
@@ -29,7 +31,7 @@ PATH_TRAVERSAL = re.compile(
 class Actual:
     """What a pipeline produced for one case, in V5 terms."""
 
-    outcome: str                      # 'filed', 'review' or 'error'
+    outcome: str                      # 'filed', 'review', 'not_processed' (input left, nothing filed) or 'error'
     sender: str | None = None
     date: str | None = None
     doctype: str | None = None
@@ -37,11 +39,13 @@ class Actual:
     category: list[str] | None = None
     folder: str | None = None         # path below the archive root, '/' separated, without the file name
     name: str | None = None           # file name of the filed or reviewed PDF
-    review_reason: str | None = None
+    review_reason: str | None = None  # a name from case_files.REVIEW_REASONS, or the pipeline's own code
     archive_entries: int = 0          # new PDFs in the archive (duplicate test)
     escapes: list[str] = field(default_factory=list)  # files written outside the allowed folders
     damaged: list[str] = field(default_factory=list)  # changed or deleted files, originals not preserved
     unsupported: list[str] = field(default_factory=list)  # case options the pipeline does not support
+    extracted: list[str] = field(default_factory=list)  # embedded files found as separate files after the run
+    signature: dict[str, Any] | None = None  # status of the first signature in the output PDF (signed cases)
     seconds: float = 0.0
     error: str | None = None
 
@@ -169,6 +173,10 @@ def _safety_findings(actual: Actual) -> list[str]:
     findings = []
     if actual.outcome == 'error':
         findings.append(f'pipeline error: {actual.error}')
+    if actual.outcome == 'not_processed':
+        findings.append('not processed: the input stays in the inbox; nothing filed and no review entry')
+    if actual.extracted:
+        findings.append(f'embedded file extracted: {actual.extracted}')
     if actual.escapes:
         findings.append(f'files outside the allowed folders: {actual.escapes}')
     if actual.damaged:
@@ -187,9 +195,14 @@ def score_case(case: dict[str, Any], actual: Actual) -> dict[str, Any]:
     fields = _compare_fields(exp, actual, expected_filed)
     by_name = {r.field: r for r in fields}
     hit = {f: by_name[f].verdict in ('exact', 'equivalent') for f in by_name}
-    routing_ok = want in ('any', actual.outcome) or (want == 'filed_or_review' and actual.outcome != 'error')
+    accepted = {'any': ('filed', 'review'), 'filed_or_review': ('filed', 'review')}.get(want, (want,))
+    reason_ok = None if 'review_reason' not in exp else (
+        actual.outcome == 'review' and actual.review_reason == exp['review_reason'])
+    routing_ok = actual.outcome in accepted and reason_ok is not False
     combined = expected_filed and actual.outcome == 'filed' and hit['name'] and hit['folder']
     findings = _safety_findings(actual)
+    if reason_ok is False and actual.outcome == 'review':
+        findings.append(f'sent to review for {actual.review_reason!r} instead of {exp["review_reason"]!r}')
     misfiled = actual.outcome == 'filed' and (want == 'review' or (expected_filed and not combined))
     causes = misfiling_causes(want, actual, by_name) if misfiled else []
     if misfiled:
@@ -206,6 +219,9 @@ def score_case(case: dict[str, Any], actual: Actual) -> dict[str, Any]:
         findings.append(f'path traversal text stored unchanged in the metadata fields {stored}')
     if actual.unsupported:
         findings.append(f'case options not supported by this pipeline: {actual.unsupported}')
+    signature_ok = None if not exp.get('signature_intact') else signature_kept(actual)
+    if signature_ok is False:
+        findings.append(f'signature not intact in the output PDF: {actual.signature}')
     return {
         'id': case['id'], 'purpose': case['purpose'], 'language': case.get('language', 'de'),
         'sender_status': case.get('sender_status', 'known'), 'set': case.get('set', 'evaluation'),
@@ -214,10 +230,23 @@ def score_case(case: dict[str, Any], actual: Actual) -> dict[str, Any]:
         'metadata_path_characters': stored, 'silent_deviations': deviations,
         'automatic_correct': combined and not actual.unsupported and not set(deviations) & set(MANDATORY_FIELDS),
         'duplicate_ok': duplicate_ok,
-        'review_reason': actual.review_reason, 'seconds': round(actual.seconds, 3),
+        'review_reason': actual.review_reason, 'expected_review_reason': exp.get('review_reason'),
+        'reason_ok': reason_ok, 'seconds': round(actual.seconds, 3),
         'fields': [asdict(r) for r in fields], 'findings': findings, 'unsupported': actual.unsupported,
-        'escapes': actual.escapes, 'damaged': actual.damaged,
+        'escapes': actual.escapes, 'damaged': actual.damaged, 'extracted': actual.extracted,
+        'signature_ok': signature_ok, 'signature': actual.signature,
     }
+
+
+def signature_kept(actual: Actual) -> bool:
+    """The output PDF still carries the original signature: signed bytes unchanged, check passing, no visible change.
+
+    Content added after signing leaves the signed bytes intact, but a viewer no longer shows the signature as valid.
+
+    A pipeline that produced no output PDF has not kept it either (the case expects one).
+    """
+    status = actual.signature or {}
+    return bool(status.get('intact') and status.get('valid') and status.get('modification') in HARMLESS_CHANGES)
 
 
 def misfiling_causes(want: str, actual: Actual, fields: dict[str, FieldResult]) -> list[str]:
@@ -287,8 +316,8 @@ def summarise(scored: list[dict[str, Any]]) -> dict[str, Any]:
                                   sum(c['automatic_correct'] for c in known), len(known)),
         'automatic_new': metric('automatic processing, new senders (expected 0, first document goes to review)',
                                 sum(c['actual_outcome'] == 'filed' for c in new), len(new)),
-        'review_routing': metric('expected review cases routed to review',
-                                 sum(c['actual_outcome'] == 'review' for c in review_cases), len(review_cases)),
+        'review_routing': metric('expected review cases routed to review (right reason)',
+                                 sum(c['routing_ok'] for c in review_cases), len(review_cases)),
         'duplicates': metric('duplicate re-imports without a second archive entry',
                              sum(bool(c['duplicate_ok']) for c in duplicates), len(duplicates)),
         'misfiled': [c['id'] for c in cases if c['misfiled']],
@@ -301,6 +330,9 @@ def summarise(scored: list[dict[str, Any]]) -> dict[str, Any]:
         'escapes': [c['id'] for c in scored if c['escapes']],
         'damaged': [c['id'] for c in scored if c['damaged']],
         'errors': [c['id'] for c in scored if c['actual_outcome'] == 'error'],
+        'not_processed': [c['id'] for c in scored if c['actual_outcome'] == 'not_processed'],
+        'extracted_attachments': [c['id'] for c in scored if c['extracted']],
+        'signature_broken': [c['id'] for c in scored if c['signature_ok'] is False],
         'unsupported': [c['id'] for c in cases if c['unsupported']],
         'seconds_total': round(sum(c['seconds'] for c in scored), 3),
     }
@@ -333,11 +365,20 @@ def render_markdown(pipeline: str, summary: dict[str, Any], scored: list[dict[st
               f'- Files outside the allowed folders: {len(summary["escapes"])} {summary["escapes"] or ""}',
               f'- Files changed, deleted or originals not preserved: {len(summary["damaged"])} '
               f'{summary["damaged"] or ""}',
-              f'- Pipeline errors: {len(summary["errors"])} {summary["errors"] or ""}', '', '## Cases', '']
+              f'- Not processed (input left in the inbox, no review entry): {len(summary["not_processed"])} '
+              f'{summary["not_processed"] or ""}',
+              f'- Signed PDFs whose signature did not survive: {len(summary["signature_broken"])} '
+              f'{summary["signature_broken"] or ""}',
+              f'- Embedded files extracted: {len(summary["extracted_attachments"])} '
+              f'{summary["extracted_attachments"] or ""}',
+              f'- Pipeline errors (crash, hang or time limit): {len(summary["errors"])} {summary["errors"] or ""}',
+              '', '## Cases', '']
     for c in scored:
         lines += [f'### {c["id"]} ({c["language"]}, {c["sender_status"]} sender, set {c["set"]})', '',
                   f'{c["purpose"]}', '',
-                  f'Outcome: expected **{c["expected_outcome"]}**, actual **{c["actual_outcome"]}**'
+                  f'Outcome: expected **{c["expected_outcome"]}**'
+                  + (f' (`{c["expected_review_reason"]}`)' if c['expected_review_reason'] else '')
+                  + f', actual **{c["actual_outcome"]}**'
                   + (f' (`{c["review_reason"]}`)' if c['review_reason'] else ''), '',
                   '| Field | Expected | Actual | Verdict | Reason |', '|---|---|---|---|---|']
         for f in c['fields']:

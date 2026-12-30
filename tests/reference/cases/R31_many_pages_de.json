@@ -1,0 +1,45 @@
+{
+ "id": "R31_many_pages_de",
+ "purpose": "PDF with 1000 pages: review because of the page limit (#14; assumes the limit, not decided yet, is below 1000); no hang",
+ "language": "de",
+ "sender_status": "known",
+ "setup": {
+  "confirmed": {
+   "Mustertel AG": [
+    "Monatsrechnung"
+   ]
+  },
+  "short_names": {
+   "Mustertel AG": "Mustertel"
+  }
+ },
+ "pdf": {
+  "repeat_pages": 1000
+ },
+ "pages": [
+  [
+   "Mustertel AG",
+   "Bahnhofstrasse 1, 9500 Wil",
+   "Wil, 1. September 2026",
+   "Monatsrechnung August 2026",
+   "Abo monatlich CHF 49.00",
+   "Mustertel AG, Bahnhofstrasse 1, 9500 Wil"
+  ]
+ ],
+ "model": {
+  "sender": "Mustertel AG",
+  "doctype": "Monatsrechnung",
+  "subject": "Monatsrechnung August 2026",
+  "route": "wohnen_telekom",
+  "date": "2026-09-01"
+ },
+ "expected": {
+  "outcome": "review",
+  "review_reason": "page_limit"
+ },
+ "set": "evaluation",
+ "tags": [
+  "robustness"
+ ],
+ "time_limit_s": 300
+}
