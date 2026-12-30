@@ -29,7 +29,7 @@ unittest.addModuleCleanup(_isolation.cleanup)
 sys.path.insert(0, str(REPOSITORY / 'src' / 'scantopaperless'))
 # The product reads its root folder on import. It must never find a real installation here.
 with patch.dict(os.environ, KI_SCAN_ROOT=_isolation.name):
-    scan = importlib.import_module('ki_scan_v480')
+    scan = importlib.import_module('ki_scan')
 naming = scan.naming
 
 INDEX = {'datum': '2026-11-30', 'precision': 'day', 'absender': 'Muster AG',
@@ -45,7 +45,7 @@ def _exclusive_rename(source: Path, target: Path) -> None:
 
 
 def windows_files(**replaced: object) -> object:
-    """Replace the os module of ki_scan_v480 by one with the Windows rename rule; `replaced` injects faults."""
+    """Replace the os module of ki_scan by one with the Windows rename rule; `replaced` injects faults."""
     functions = {name: getattr(os, name) for name in dir(os) if not name.startswith('__')}
     if os.name != 'nt':
         functions.update(name='nt', rename=_exclusive_rename)

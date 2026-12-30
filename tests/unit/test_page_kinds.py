@@ -13,7 +13,7 @@ from pathlib import Path
 import pymupdf
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src' / 'scantopaperless'))
-ocr = importlib.import_module('ki_scan_ocr_v480')
+ocr = importlib.import_module('ki_scan_ocr')
 
 WHITE = (1, 1, 1)
 

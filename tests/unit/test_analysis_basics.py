@@ -27,7 +27,7 @@ unittest.addModuleCleanup(_isolation.cleanup)
 sys.path.insert(0, str(REPOSITORY / 'src' / 'scantopaperless'))
 # The product reads its root folder on import. It must never find a real installation here.
 with patch.dict(os.environ, KI_SCAN_ROOT=_isolation.name):
-    core = importlib.import_module('ki_scan_core_v480')
+    core = importlib.import_module('ki_scan_core')
 basics = importlib.import_module('analysis_basics')
 
 ANSWER = {'absender': 'Muster AG', 'sender_ref': 'P1', 'dokumentart': 'Monatsrechnung', 'betreff': 'Strom November',

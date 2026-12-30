@@ -2,9 +2,8 @@
 from pathlib import Path
 from typing import NamedTuple
 
-import pymupdf
-
 import ki_scan_archive_v480 as archive
+import pymupdf
 
 FOREIGN_NAMESPACE = 'http://ns.example.com/fremd/1.0/'
 

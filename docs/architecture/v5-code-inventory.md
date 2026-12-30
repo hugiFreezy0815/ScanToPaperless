@@ -19,32 +19,32 @@ lists everything hard-coded or out of scope. Decisions that need the product own
 
 ## 2. Processing pipeline today
 
-Entry point `ki_scan_v480.process()` (one batch) and `process_group()` (up to 20 waiting files, K23):
+Entry point `ki_scan.process()` (one batch) and `process_group()` (up to 20 waiting files, K23):
 
 | Step | What happens | Module(s) |
 |---|---|---|
-| 1. Secure original | Copy the inbox file to `03_Originale/<token>_Original` with exclusive create, compare SHA-256 of source and copy, open a batch journal | `ki_scan_v480.publish`, `ki_scan_base_v480.BatchJournal` |
-| 2. Split | Split at QR separator sheets (exact QR content). **Every** part, also a PDF without separator, is rebuilt page by page into a new PDF (`insert_pdf`) | `ki_scan_v480.split`, `ki_scan_v473` |
-| 3. OCR stage | Classify each page (blank, digital, scan); OCR scans with Tesseract (TSV, 300 dpi, parallel) before the first AI call | `ki_scan_ocr_v480` |
-| 4. Pre-analysis without AI | Known senders from the register, headings, document type hints, date candidates, vehicle names. Hints only; never confirm a field | `ki_scan_rules_v480`, `ki_scan_rollen_v480` |
-| 5. AI phase A / B | `qwen3.5:9b` for all documents, `qwen3.5:27b` only for open fields; cross-check with four verdicts (confirmed, neutral, uncertain, contradiction) | `ki_scan_core_v480`, `ki_scan_model_v480`, `analysis_basics` |
-| 6. Sender identity | Register match; only orthographic variants are merged automatically, legal forms never | `ki_scan_names_v472` |
-| 7. Category and folder | Category route chosen from `kategorien.json` (34 routes); folder = route template with `{entity}` | `ki_scan_categories_v480`, `archive_v4`, `ki_scan_v480.destination` |
-| 8. File name | Rule-based, no AI: `YYYY-MM-DD_<Sender>_<DocType>-<Subject>.pdf`, short-name register, length budget 60/80, collision suffix `_002` | `ki_scan_naming_v480` |
-| 9. Metadata | XMP (own namespace `legacy.NS`) plus PDF Info fields; full rewrite with `save(garbage=3)`; read-back check | `ki_scan_v480.embed` |
-| 10. Publish or review | Exclusive create in the target folder (`01_Fertig/...`) or `02_Pruefen` with a review sidecar; journal entry; inbox file removed only if byte-identical to the secured original | `ki_scan_v480.publish` |
-| 11. Learning | Automatic observation per document ID; rules only after confirmation | `ki_scan_learning_v480`, `ki_scan_names_v472` |
+| 1. Secure original | Copy the inbox file to `03_Originale/<token>_Original` with exclusive create, compare SHA-256 of source and copy, open a batch journal | `ki_scan.publish`, `ki_scan_base.BatchJournal` |
+| 2. Split | Split at QR separator sheets (exact QR content). **Every** part, also a PDF without separator, is rebuilt page by page into a new PDF (`insert_pdf`) | `ki_scan.split`, `ki_scan_v473` |
+| 3. OCR stage | Classify each page (blank, digital, scan); OCR scans with Tesseract (TSV, 300 dpi, parallel) before the first AI call | `ki_scan_ocr` |
+| 4. Pre-analysis without AI | Known senders from the register, headings, document type hints, date candidates, vehicle names. Hints only; never confirm a field | `ki_scan_rules`, `ki_scan_rollen` |
+| 5. AI phase A / B | `qwen3.5:9b` for all documents, `qwen3.5:27b` only for open fields; cross-check with four verdicts (confirmed, neutral, uncertain, contradiction) | `ki_scan_core`, `ki_scan_model`, `analysis_basics` |
+| 6. Sender identity | Register match; only orthographic variants are merged automatically, legal forms never | `ki_scan_names` |
+| 7. Category and folder | Category route chosen from `kategorien.json` (34 routes); folder = route template with `{entity}` | `ki_scan_categories`, `archive_routing`, `ki_scan.destination` |
+| 8. File name | Rule-based, no AI: `YYYY-MM-DD_<Sender>_<DocType>-<Subject>.pdf`, short-name register, length budget 60/80, collision suffix `_002` | `ki_scan_naming` |
+| 9. Metadata | XMP (own namespace `legacy.NS`) plus PDF Info fields; full rewrite with `save(garbage=3)`; read-back check | `ki_scan.embed` |
+| 10. Publish or review | Exclusive create in the target folder (`01_Fertig/...`) or `02_Pruefen` with a review sidecar; journal entry; inbox file removed only if byte-identical to the secured original | `ki_scan.publish` |
+| 11. Learning | Automatic observation per document ID; rules only after confirmation | `ki_scan_learning`, `ki_scan_names` |
 
 Resume after a crash: the batch journal plus the `sourcePartId` stored in XMP (`published_index`) detect parts that
-were already published (`ki_scan_v480.complete_part`).
+were already published (`ki_scan.complete_part`).
 
 ### Where "file automatically or review" is decided today
 
 The decision is spread over several places (motivation for #13):
 
-- `row['status']` not in `core.VALID` (AI/cross-check result) → review (`ki_scan_v480.analyse_steps`, line ≈527).
+- `row['status']` not in `core.VALID` (AI/cross-check result) → review (`ki_scan.analyse_steps`, line ≈527).
 - `category_status == 'PENDING'` or `archiveStatus == 'pending'` → review with code `KATEGORIE_OFFEN`
-  (`ki_scan_v480.destination`); alternative setting `kategorie_unsicher = 'absender_ordner'` files into
+  (`ki_scan.destination`); alternative setting `kategorie_unsicher = 'absender_ordner'` files into
   `01_Fertig/Unsortiert/<Sender>`.
 - `row['freigabe']` set by later checks, e.g. `DOKUMENTART_NICHT_BELEGT`, `PFAD_ZU_LANG` → review.
 - A missing date does **not** block: the document is filed with the placeholder prefix `0000-00-00_` and added to
@@ -53,11 +53,16 @@ The decision is spread over several places (motivation for #13):
 
 ## 3. Module inventory
 
-Reachability was computed from the import graph (static `import` statements) starting at the product entry points
-`ki_scan_v480`, `ki_scan_gui_v480`, `ki_scan_control_v480`, `ki_scan_diagnose_v480`, `ki_scan_benchmark_v480`,
-`ki_scan_ursache_v480` and `Install_KI_Scan_V480`.
+**File names:** since refactoring step 4 the names have no version. `ki_scan_base_v480` is now `ki_scan_base`, and so on;
+`archive_v4` became `archive_routing`, `ki_scan_gui_k15_v480` became `ki_scan_gui_archive` and `ki_scan_gui_k16_v480`
+became `ki_scan_gui_reanalysis`. The ADRs still use the old names. `RENAMED` in the installer is the complete list.
+Removed modules are listed under the name they had.
 
-**Correction to the earlier review:** the version suffixes do not mean parallel copies. V4.8 is built in layers on
+Reachability was computed from the import graph (static `import` statements) starting at the product entry points
+`ki_scan`, `ki_scan_gui`, `ki_scan_control`, `ki_scan_diagnose`, `ki_scan_benchmark`,
+`ki_scan_ursache` and `Install_KI_Scan`.
+
+**Correction to the earlier review:** the version suffixes the files had did not mean parallel copies. V4.8 is built in layers on
 top of the V4.7.3, V4.6 and V4.5 modules and imports them. Only six modules were unused (section 3.8). Replacing the
 older layers is step 3 of the [K24 refactoring plan](../refactoring-plan.md).
 
@@ -68,97 +73,95 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
-| `ki_scan_v480` | 1303 | Batch pipeline (section 2), group processing, re-analysis, evaluation | **Change:** extract the filing decision into one function; sender-folder destination; non-blocking category; no page rebuild for single-part PDFs | #4, #8, #13 |
-| `ki_scan_v473` | 641 | V4.7.3 pipeline; its helpers moved to `ki_scan_v480` | **Removed** (step 3b) | K24-3 |
-| `ki_scan_v46` | 210 | V4.6 pipeline; folder choice and `create_json()` moved to `ki_scan_v480`, date and title helpers to `ki_scan_naming_v480` | **Removed** (step 3b); folder choice superseded by #8 | K24-3, #8 |
-| `ki_scan_v45` | 269 | V4.5 pipeline; `publish()` (exclusive create, same-volume rename, never overwrite; Windows only) and the log moved to `ki_scan_v480`, the XMP namespace to `ki_scan_base_v480` | **Removed** (step 3b); reuse the `publish()` semantics in the V5 archive module | K24-3, #4 |
-| `ki_scan_control_v480` | 503 | Manual Windows starter: watcher, stop, status, resume, reset | **Reuse** | – |
-| `ki_scan_progress_v473` | 175 | Progress display, AI call measurement | **Reuse** (rename in K24) | #3 |
+| `ki_scan` | 1303 | Batch pipeline (section 2), group processing, re-analysis, evaluation | **Change:** extract the filing decision into one function; sender-folder destination; non-blocking category; no page rebuild for single-part PDFs | #4, #8, #13 |
+| `ki_scan_v473` | 641 | V4.7.3 pipeline; its helpers moved to `ki_scan` | **Removed** (step 3b) | K24-3 |
+| `ki_scan_v46` | 210 | V4.6 pipeline; folder choice and `create_json()` moved to `ki_scan`, date and title helpers to `ki_scan_naming` | **Removed** (step 3b); folder choice superseded by #8 | K24-3, #8 |
+| `ki_scan_v45` | 269 | V4.5 pipeline; `publish()` (exclusive create, same-volume rename, never overwrite; Windows only) and the log moved to `ki_scan`, the XMP namespace to `ki_scan_base` | **Removed** (step 3b); reuse the `publish()` semantics in the V5 archive module | K24-3, #4 |
+| `ki_scan_control` | 503 | Manual Windows starter: watcher, stop, status, resume, reset | **Reuse** | – |
+| `ki_scan_progress` | 175 | Progress display, AI call measurement | **Reuse** | #3 |
 
 ### 3.2 Recognition
 
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
-| `ki_scan_ocr_v480` | 955 | Page classification, Tesseract OCR, OCR conflict check, **writing a text layer** (`embed_text_layer`) | **Change:** keep recognition; remove or disable text-layer writing (out of scope) | #7 |
-| `ki_scan_ocr_v46` | 97 | OCR quality triage; the test for nearly blank pages moved to `ki_scan_ocr_v480` | **Removed** (step 3b) | K24-3 |
+| `ki_scan_ocr` | 955 | Page classification, Tesseract OCR, OCR conflict check, **writing a text layer** (`embed_text_layer`) | **Change:** keep recognition; remove or disable text-layer writing (out of scope) | #7 |
+| `ki_scan_ocr_v46` | 97 | OCR quality triage; the test for nearly blank pages moved to `ki_scan_ocr` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_ocr_repair_v46` | 122 | Targeted OCR for analysis only; unused since step 3b item 4 | **Removed** (step 3b) | K24-3 |
-| `ki_scan_rules_v480` | 837 | Rule-based pre-analysis: register hits, headings, `DOC_TYPES` tuple, date candidates, vehicle codes | **Change:** document types from the configurable vocabulary; vehicle becomes an object reference | #6, #7 |
-| `ki_scan_rollen_v480` | 195 | Document roles (letterhead, address field, salutation, signature); flags a "sender" that only appears as recipient | **Reuse** – matches #7 "sender from context" | #7 |
-| `ki_scan_model_v480` | 265 | Ollama client on `127.0.0.1:11434`, proxy bypass, JSON schema output, timeouts, retries, prompt caching | **Reuse**; add model digest pinning and start check | #7, #14 |
-| `ki_scan_core_v480` | 1666 | Analysis core: field escalation 9b → 27b, cross-check verdicts, date roles | **Reuse**; return explicit field statuses for #13 | #5, #13 |
-| `ki_scan_core_v473` | 715 | V4.7.3 analysis core, last used by `ki_scan_ursache_v480` | **Removed** (step 3b) | K24-3 |
-| `ki_scan_identity_v46_r26` | 342 | V4.6 identity-first analysis; prompts and proposal check moved to `ki_scan_core_v480`, bounded requests to `analysis_basics` | **Removed** (step 3b) | K24-3 |
-| `ki_scan_final_v46` | 180 | V4.6 analysis; the original date text moved to `ki_scan_core_v480` | **Removed** (step 3b) | K24-3 |
+| `ki_scan_rules` | 837 | Rule-based pre-analysis: register hits, headings, `DOC_TYPES` tuple, date candidates, vehicle codes | **Change:** document types from the configurable vocabulary; vehicle becomes an object reference | #6, #7 |
+| `ki_scan_rollen` | 195 | Document roles (letterhead, address field, salutation, signature); flags a "sender" that only appears as recipient | **Reuse** – matches #7 "sender from context" | #7 |
+| `ki_scan_model` | 265 | Ollama client on `127.0.0.1:11434`, proxy bypass, JSON schema output, timeouts, retries, prompt caching | **Reuse**; add model digest pinning and start check | #7, #14 |
+| `ki_scan_core` | 1666 | Analysis core: field escalation 9b → 27b, cross-check verdicts, date roles | **Reuse**; return explicit field statuses for #13 | #5, #13 |
+| `ki_scan_core_v473` | 715 | V4.7.3 analysis core, last used by `ki_scan_ursache` | **Removed** (step 3b) | K24-3 |
+| `ki_scan_identity_v46_r26` | 342 | V4.6 identity-first analysis; prompts and proposal check moved to `ki_scan_core`, bounded requests to `analysis_basics` | **Removed** (step 3b) | K24-3 |
+| `ki_scan_final_v46` | 180 | V4.6 analysis; the original date text moved to `ki_scan_core` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_quality_v46_r24` | 291 | V4.6 quality trial; text evidence and the Ollama connection moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `analysis_basics` | 120 | Text evidence, bounded requests, Ollama connection; shared by core, model, progress and naming | **Reuse** | – |
 | `ki_scan_text_v46` | 81 | Text windows; moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
-| `ki_scan_date_v46` | 91 | Date evidence recognition | **Reuse** (rename) | #6 |
+| `ki_scan_date` | 91 | Date evidence recognition | **Reuse** | #6 |
 
 ### 3.3 Identity, categories, learning, naming
 
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
-| `ki_scan_names_v472` | 731 | Sender register: confirmed vs. automatic variants; legal forms and location suffixes never merged | **Reuse** – core of #9 | #9 |
-| `ki_scan_learning_v480` | 270 | Three learning states (observation, proposal, confirmed rule) stored in SQLite | **Reuse**; add rule types (naming pattern, date rule, category per sender and type) | #9 |
-| `ki_scan_categories_v480` | 536 | Category routes, user subcategories, `MAIN_HINTS` keyword lists, Swiss pension templates | **Change:** becomes the category list for metadata (main/detail); no folder paths; keywords never decide | #6 |
-| `archive_v4` | 166 | Route validation, model returns route IDs not paths, `segment()` folder-name sanitiser, reserved names | **Change:** keep the sanitiser, drop route paths | #8 |
-| `ki_scan_naming_v480` | 583 | Rule-based file names, short names, length budget, legal-form removal, payroll profile, vehicle part, free name with `_002` | **Reuse**; vocabulary and profiles configurable; per-sender naming pattern | #6, #8, #9 |
+| `ki_scan_names` | 731 | Sender register: confirmed vs. automatic variants; legal forms and location suffixes never merged | **Reuse** – core of #9 | #9 |
+| `ki_scan_learning` | 270 | Three learning states (observation, proposal, confirmed rule) stored in SQLite | **Reuse**; add rule types (naming pattern, date rule, category per sender and type) | #9 |
+| `ki_scan_categories` | 536 | Category routes, user subcategories, `MAIN_HINTS` keyword lists, Swiss pension templates | **Change:** becomes the category list for metadata (main/detail); no folder paths; keywords never decide | #6 |
+| `archive_routing` | 166 | Route validation, model returns route IDs not paths, `segment()` folder-name sanitiser, reserved names | **Change:** keep the sanitiser, drop route paths | #8 |
+| `ki_scan_naming` | 583 | Rule-based file names, short names, length budget, legal-form removal, payroll profile, vehicle part, free name with `_002` | **Reuse**; vocabulary and profiles configurable; per-sender naming pattern | #6, #8, #9 |
 
 ### 3.4 Archive, storage, journals
 
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
-| `ki_scan_archive_v480` | 1744 | One change path for all corrections (`plan()`/`apply()` as journaled transactions), archive index, bulk correction, Explorer reconciliation, `write_check()` (refuses signed, encrypted, damaged PDFs), `write_pdf()`, post-OCR job, **search** | **Change:** keep the change path; remove search and post-OCR; sender-folder logic | #8, #9 |
-| `ki_scan_base_v480` | 1242 | Root path, settings with validation (`DEFAULTS`, `CHOICES`, `RANGES`), write lock, install lock, batch and correction journals | **Reuse** | #4 |
-| `ki_scan_db_v480` | 737 | SQLite (WAL, `synchronous=FULL`, `busy_timeout`), schema version via `PRAGMA user_version` with backup before migration, backup rotation, **FTS5 full-text index** | **Reuse**; drop FTS5 and stored full text | #5, #11 |
-| `ki_scan_temp_v480` | 133 | Job folders under `05_Temp`; deletes only what it created itself | **Reuse** | #4 |
-| `ki_scan_ids_v480` | 129 | Adds missing document IDs (inventory → preview → confirmation) | **Reuse** for #15 | #15 |
-| `ki_scan_betrieb_v480` | 468 | Start checks: unreachable or unexpectedly empty archive never treated as empty; external moves detected | **Reuse** | #4 |
-| `ki_scan_bestand_v480` | 761 | Legacy indexing, consistency check, controlled re-analysis | **Reuse** as input for #15 | #15 |
-| `ki_scan_bestandspruefung_v480` | 234 | Read-only check that a migration loses nothing | **Reuse** for #15 | #15 |
+| `ki_scan_archive` | 1744 | One change path for all corrections (`plan()`/`apply()` as journaled transactions), archive index, bulk correction, Explorer reconciliation, `write_check()` (refuses signed, encrypted, damaged PDFs), `write_pdf()`, post-OCR job, **search** | **Change:** keep the change path; remove search and post-OCR; sender-folder logic | #8, #9 |
+| `ki_scan_base` | 1242 | Root path, settings with validation (`DEFAULTS`, `CHOICES`, `RANGES`), write lock, install lock, batch and correction journals | **Reuse** | #4 |
+| `ki_scan_db` | 737 | SQLite (WAL, `synchronous=FULL`, `busy_timeout`), schema version via `PRAGMA user_version` with backup before migration, backup rotation, **FTS5 full-text index** | **Reuse**; drop FTS5 and stored full text | #5, #11 |
+| `ki_scan_temp` | 133 | Job folders under `05_Temp`; deletes only what it created itself | **Reuse** | #4 |
+| `ki_scan_ids` | 129 | Adds missing document IDs (inventory → preview → confirmation) | **Reuse** for #15 | #15 |
+| `ki_scan_betrieb` | 468 | Start checks: unreachable or unexpectedly empty archive never treated as empty; external moves detected | **Reuse** | #4 |
+| `ki_scan_bestand` | 761 | Legacy indexing, consistency check, controlled re-analysis | **Reuse** as input for #15 | #15 |
+| `ki_scan_bestandspruefung` | 234 | Read-only check that a migration loses nothing | **Reuse** for #15 | #15 |
 
 ### 3.5 User interface and corrections
 
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
-| `ki_scan_gui_v480` | 1250 | Tkinter window: status, review, supplements, names, senders and folders, undo, settings | **Change:** review screen per #9, category confirmation list | #9 |
-| `ki_scan_gui_k15_v480` | 1213 | Archive view **with search**, categories, settings forms | **Change:** remove search view; category list editing | #6, #9 |
-| `ki_scan_gui_k16_v480` | 794 | Archive re-analysis, database maintenance | **Reuse** | #11, #15 |
-| `ki_scan_actions_v480` | 922 | Correction transactions, review processing, undo with conflict detection | **Reuse** | #9 |
+| `ki_scan_gui` | 1250 | Tkinter window: status, review, supplements, names, senders and folders, undo, settings | **Change:** review screen per #9, category confirmation list | #9 |
+| `ki_scan_gui_archive` | 1213 | Archive view **with search**, categories, settings forms | **Change:** remove search view; category list editing | #6, #9 |
+| `ki_scan_gui_reanalysis` | 794 | Archive re-analysis, database maintenance | **Reuse** | #11, #15 |
+| `ki_scan_actions` | 922 | Correction transactions, review processing, undo with conflict detection | **Reuse** | #9 |
 
 ### 3.6 Diagnostics, measurement, tools
 
 | Module | Lines | Responsibility | V5 decision |
 |---|---:|---|---|
-| `ki_scan_diagnose_v480` | 1101 | Diagnostic export by positive list (no document content) | **Reuse** |
-| `ki_scan_scoring_v480` | 167 | Comparison with confirmed reference values | **Reuse** for #3 |
+| `ki_scan_diagnose` | 1101 | Diagnostic export by positive list (no document content) | **Reuse** |
+| `ki_scan_scoring` | 167 | Comparison with confirmed reference values | **Reuse** for #3 |
 | `ki_scan_scoring_v473` | 203 | V4.7.3 re-scoring, used only by `ki_scan_v473` | **Removed** (step 3b) |
-| `ki_scan_benchmark_v480` | 250 | OCR benchmark, text-layer probe | **Tool** (drop text-layer probe) |
-| `ki_scan_ursache_v480` | 943 | Root-cause analysis of real runs | **Tool**; V4.7.3 comparison removed (step 3b) |
+| `ki_scan_benchmark` | 250 | OCR benchmark, text-layer probe | **Tool** (drop text-layer probe) |
+| `ki_scan_ursache` | 943 | Root-cause analysis of real runs | **Tool**; V4.7.3 comparison removed (step 3b) |
 
 ### 3.7 Installer and tests
 
 | File | Role | V5 decision |
 |---|---|---|
-| `Install_KI_Scan_V480.py` (1287) | Install, migrate (`M480-01` … `M480-14`), backup, staging, rollback; ships `NEW_FILES` + `BASE_FILES` | **Change:** V5 migration (#15), hash manifest (#14) |
-| `KI-Scan-K23.ps1` | Package check, test install, backup, rollback, measurement | **Change** for V5 |
-| `Selbsttest_KI_Scan_V480.py`, `Selbsttest_K22_V480.py`, `Selbsttest_K23_V480.py`, `Selbsttest_Pruefbericht_V480.py`, `Selbsttest_Diagnose_V480.py`, `Selbsttest_Kategorien_V480.json` | Regression tests with isolation guard (fails on any access to a real installation) | **Reuse**; extend for V5 |
-| `Pruefskript_K23.py`, `Messlauf_K23.py`, `Dauerlauf_W26.py`, `Testdaten_K23.py`, `Test_*.py` | Windows check, measurement against the real model, long-run, test data, focused regressions | **Reuse**; `Messlauf` is the basis of the #3 comparison |
+| `Install_KI_Scan.py` (1287) | Install, migrate (`M480-01` … `M480-14`), backup, staging, rollback; ships `NEW_FILES` + `BASE_FILES` | **Change:** V5 migration (#15), hash manifest (#14) |
+| `KI-Scan.ps1` | Package check, test install, backup, rollback, measurement | **Change** for V5 |
+| `Selbsttest_KI_Scan.py`, `Selbsttest_K22.py`, `Selbsttest_K23.py`, `Selbsttest_Pruefbericht.py`, `Selbsttest_Diagnose.py`, `Selbsttest_Kategorien.json` | Regression tests with isolation guard (fails on any access to a real installation) | **Reuse**; extend for V5 |
+| `Pruefskript.py`, `Messlauf.py`, `Dauerlauf.py`, `Testdaten.py`, `Test_*.py` | Windows check, measurement against the real model, long-run, test data, focused regressions | **Reuse**; `Messlauf` is the basis of the #3 comparison |
 
 ### 3.8 Unused code
 
-All removed in refactoring step 3a. `ki_scan_diagnose_v480.PROGRAM_FILES` still names `ki_scan_review_v46`,
-`ki_scan_control_v473` and `ki_scan_diagnose_v4732`, so diagnostics keep recognising the copies left on upgraded
-installations. The other three were never in that list; diagnostics only count such files.
+All removed in refactoring step 3a. Since step 4 the update also removes the copies in upgraded installations.
 
 | Module | Finding | V5 decision |
 |---|---|---|
 | `ki_scan_analysis_v46` | Not imported anywhere | **Removed** (step 3a) |
 | `ki_scan_category_v46` | Not imported anywhere | **Removed** (step 3a) |
 | `ki_scan_retry_v46` | Not imported anywhere | **Removed** (step 3a) |
-| `ki_scan_control_v473` | Not imported anywhere (replaced by `ki_scan_control_v480`) | **Removed** (step 3a) |
+| `ki_scan_control_v473` | Not imported anywhere (replaced by `ki_scan_control`) | **Removed** (step 3a) |
 | `Install_KI_Scan_V473.py`, `Install_KI_Scan_V4732.py` | Old installers | **Removed** (step 3a) |
-| `ki_scan_review_v46` | Imported only by `Selbsttest_KI_Scan_V473.py`; still shipped in `BASE_FILES` and hash-checked in `Selbsttest_K22_V480.py` | **Removed** with its test, installer list entry and hash entry (step 3a) |
+| `ki_scan_review_v46` | Imported only by `Selbsttest_KI_Scan_V473.py`; still shipped in `BASE_FILES` and hash-checked in `Selbsttest_K22.py` | **Removed** with its test, installer list entry and hash entry (step 3a) |
 | `ki_scan_diagnose_v4732` | Imported only by its own test `Selbsttest_Diagnose_V4732.py` | **Removed** with its test (step 3a) |
 | `Selbsttest_KI_Scan_V473.py` | V4.7.3 tests, run only by the old installer | **Removed** (step 3a) |
 
@@ -166,17 +169,17 @@ installations. The other three were never in that list; diagnostics only count s
 
 | What | Where | Effect | V5 action |
 |---|---|---|---|
-| Category folder templates (34 routes, e.g. `Finanzen/Bank/{entity}`, `Autos/{entity}/Kauf`) | `kategorien.json`, validated in `archive_v4.load` | Folder = category path + sender or vehicle | Folder from sender only (ADR-0004); routes become the category list (section 6) |
-| Keyword lists per main category (`MAIN_HINTS`, e.g. `'Behoerden': ('gemeinde', 'amt', …)`) | `ki_scan_categories_v480.py` | Keyword hints for category routing | Hints only, never deciding; configurable (#6) |
-| Swiss pension and finance templates (`saeule_3a`, `ahv_iv`, `freizuegigkeit` …) | `ki_scan_categories_v480.TEMPLATES` | Optional subcategories | Move into the configurable category list |
+| Category folder templates (34 routes, e.g. `Finanzen/Bank/{entity}`, `Autos/{entity}/Kauf`) | `kategorien.json`, validated in `archive_routing.load` | Folder = category path + sender or vehicle | Folder from sender only (ADR-0004); routes become the category list (section 6) |
+| Keyword lists per main category (`MAIN_HINTS`, e.g. `'Behoerden': ('gemeinde', 'amt', …)`) | `ki_scan_categories.py` | Keyword hints for category routing | Hints only, never deciding; configurable (#6) |
+| Swiss pension and finance templates (`saeule_3a`, `ahv_iv`, `freizuegigkeit` …) | `ki_scan_categories.TEMPLATES` | Optional subcategories | Move into the configurable category list |
 | Default sender aliases (UBS, Raiffeisen, PostFinance) and vehicle aliases | `kategorien.json` (`aliases`, `shared_auto_aliases`) | Folder short names | Move to the short-name register as proposals; ship empty |
-| Document type tuple `DOC_TYPES` (`rechnung`, `police`, `kontoauszug` …) | `ki_scan_rules_v480.py` | Pre-analysis hints | Configurable vocabulary (#6) |
-| Language word lists (fillers, salutations, noun endings, low-information words) | `ki_scan_naming_v480.py`, `ki_scan_rules_v480.py` | File-name shortening | Acceptable (linguistic, not sender-specific); move to configuration |
-| Payroll profile ("Lohnabrechnung <Monat> <Jahr>") | `ki_scan_naming_v480.payroll_profile`, `ki_scan_v480.apply_payroll_profile` | Special case per document type | Generalise into date rules per document type (#6) |
-| Vehicle special case (register, base model in file name) | `ki_scan_rules_v480`, `ki_scan_naming_v480`, `ki_scan_core_v480`, `ki_scan_v480` (≈160 references) | Vehicle folders and name part | Object reference in metadata; name part is an open decision (D-07) |
-| Tesseract path `C:\Program Files\Tesseract-OCR\tesseract.exe`; Ghostscript `D:\Program Files\gs\gs10.08.0\bin` | `ki_scan_ocr_v480.py`, `ki_scan_control_v480.py` | Fixed tool paths | Configurable with a start check (#14) |
-| Root `H:\KI-Scan` | `KI-Scan-K23.ps1` defaults | Default paths | Root is already derived from the program folder or `KI_SCAN_ROOT`; keep script defaults as parameters |
-| Organisation and place names (Steueramt Zürich, AXA, Mobiliar, Swisscom, UBS, Sanitas, Bern) | Built-in `selftest()` functions inside `ki_scan_naming_v480`, `ki_scan_names_v472`, `ki_scan_core_v480` | Test fixtures only, **no effect on processing** | Move into the test package during K24-2 |
+| Document type tuple `DOC_TYPES` (`rechnung`, `police`, `kontoauszug` …) | `ki_scan_rules.py` | Pre-analysis hints | Configurable vocabulary (#6) |
+| Language word lists (fillers, salutations, noun endings, low-information words) | `ki_scan_naming.py`, `ki_scan_rules.py` | File-name shortening | Acceptable (linguistic, not sender-specific); move to configuration |
+| Payroll profile ("Lohnabrechnung <Monat> <Jahr>") | `ki_scan_naming.payroll_profile`, `ki_scan.apply_payroll_profile` | Special case per document type | Generalise into date rules per document type (#6) |
+| Vehicle special case (register, base model in file name) | `ki_scan_rules`, `ki_scan_naming`, `ki_scan_core`, `ki_scan` (≈160 references) | Vehicle folders and name part | Object reference in metadata; name part is an open decision (D-07) |
+| Tesseract path `C:\Program Files\Tesseract-OCR\tesseract.exe`; Ghostscript `D:\Program Files\gs\gs10.08.0\bin` | `ki_scan_ocr.py`, `ki_scan_control.py` | Fixed tool paths | Configurable with a start check (#14) |
+| Root `H:\KI-Scan` | `KI-Scan.ps1` defaults | Default paths | Root is already derived from the program folder or `KI_SCAN_ROOT`; keep script defaults as parameters |
+| Organisation and place names (Steueramt Zürich, AXA, Mobiliar, Swisscom, UBS, Sanitas, Bern) | Built-in `selftest()` functions inside `ki_scan_naming`, `ki_scan_names`, `ki_scan_core` | Test fixtures only, **no effect on processing** | Move into the test package during K24-2 |
 
 No hard-coded sender list, month or layout drives processing logic.
 
@@ -184,10 +187,10 @@ No hard-coded sender list, month or layout drives processing logic.
 
 | Feature | Where | Action |
 |---|---|---|
-| Full-text search and filters | `ki_scan_archive_v480.search_db/search`, `ki_scan_db_v480` FTS5 table `dokumente_fts`, archive view in `ki_scan_gui_k15_v480` | Remove from UI and database (also removes the stored full text from the database) |
-| Writing an OCR text layer into archived PDFs | `ki_scan_ocr_v480.embed_text_layer`, post-OCR job in `ki_scan_archive_v480` (≈line 1650), `ki_scan_benchmark_v480.textlayer_probe` | Remove or disable |
-| Category-based folder routing | `kategorien.json` paths, `archive_v4`, `ki_scan_v480.archive_or_review_folder`, `_folder_for()` in `ki_scan_archive_v480` | Replace by sender folders (#8) |
-| `01_Fertig/Unsortiert/<Sender>` fallback | `ki_scan_v480.destination` (`kategorie_unsicher = 'absender_ordner'`) | Obsolete; sender folder is the normal case |
+| Full-text search and filters | `ki_scan_archive.search_db/search`, `ki_scan_db` FTS5 table `dokumente_fts`, archive view in `ki_scan_gui_archive` | Remove from UI and database (also removes the stored full text from the database) |
+| Writing an OCR text layer into archived PDFs | `ki_scan_ocr.embed_text_layer`, post-OCR job in `ki_scan_archive` (≈line 1650), `ki_scan_benchmark.textlayer_probe` | Remove or disable |
+| Category-based folder routing | `kategorien.json` paths, `archive_routing`, `ki_scan.archive_or_review_folder`, `_folder_for()` in `ki_scan_archive` | Replace by sender folders (#8) |
+| `01_Fertig/Unsortiert/<Sender>` fallback | `ki_scan.destination` (`kategorie_unsicher = 'absender_ordner'`) | Obsolete; sender folder is the normal case |
 
 ## 6. Category list derived from the K23 routes
 
@@ -241,10 +244,10 @@ These K23 properties already meet V5 requirements and must be kept (regression t
 - Publishing never overwrites (exclusive create, same-volume rename); collision suffix `_002`.
 - Batch journal and resume: hard aborts before, during and after publishing continue exactly once (K23-F11, K23-F12).
 - All corrections through one journaled change path with byte-exact undo (K23-KEEP, K23-F10).
-- Model returns route IDs and evidence, never paths (`archive_v4`); folder names pass `segment()`.
+- Model returns route IDs and evidence, never paths (`archive_routing`); folder names pass `segment()`.
 - AI only on `127.0.0.1`, proxy bypassed, JSON schema output, timeouts and limited retries (K22-W23).
 - Sender register merges only orthographic variants; legal forms and locations never merged automatically.
-- Document roles detect a "sender" that only appears as recipient (`ki_scan_rollen_v480`).
+- Document roles detect a "sender" that only appears as recipient (`ki_scan_rollen`).
 - Learning distinguishes observation, proposal and confirmed rule; a confirmed rule is not applied against a
   contradicting heading (K23-F13).
 - Settings are validated against fixed choices and ranges; invalid settings are rejected.
@@ -253,7 +256,7 @@ These K23 properties already meet V5 requirements and must be kept (regression t
 
 ## 8. End-to-end evidence (baseline)
 
-Test `K23-F15` (`Selbsttest_K23_V480.f15_dokumentart`) runs the full pipeline (`ki_scan_v480.process`) on
+Test `K23-F15` (`Selbsttest_K23.f15_dokumentart`) runs the full pipeline (`ki_scan.process`) on
 synthetic one-page PDFs placed in `00_Eingang`, with OCR and publishing real and the AI simulated:
 
 | Case | Result |
@@ -264,15 +267,15 @@ synthetic one-page PDFs placed in `00_Eingang`, with OCR and publishing real and
 | No heading, but document type confirmed by the user for this sender | Accepted via `register_bestaetigt` |
 
 Result on Linux (`--portable`, 28 Dec 2026): passed. A run with the real local model needs the Windows PC with Ollama
-(`Messlauf_K23.py`); it is part of the #3 comparison baseline.
+(`Messlauf.py`); it is part of the #3 comparison baseline.
 
 ## 9. PDF metadata written today (basis for #8)
 
-Written by `ki_scan_v480.embed()` for every filed part and for review copies; later corrections change only the
-affected fields through `ki_scan_archive_v480.write_pdf()`. Both functions read the result back and fail on any
+Written by `ki_scan.embed()` for every filed part and for review copies; later corrections change only the
+affected fields through `ki_scan_archive.write_pdf()`. Both functions read the result back and fail on any
 difference in page count, page fingerprint, XMP value or PDF Info value.
 
-**Namespace:** `urn:ki-scan:index:1` (`ki_scan_base_v480.NS`), one `rdf:Description` with one element per field.
+**Namespace:** `urn:ki-scan:index:1` (`ki_scan_base.NS`), one `rdf:Description` with one element per field.
 
 ### 9.1 XMP fields
 
@@ -283,7 +286,7 @@ difference in page count, page fingerprint, XMP value or PDF Info value.
 | Document type and subject | `documentType`, `documentTypeAsFound`, `documentTypeMatch`, `typeOfDocument` (title), `subject`, `subjectFull` | Keep; `documentType` from the vocabulary (#6) |
 | Category and folder | `category`, `subcategory`, `archiveRoute`, `entity`, `archivePath`, `archiveStatus`, `categorySource`, `categoryModel` | `category` = main, `subcategory` = detail category; add category status; `archiveRoute`/`entity`/`archivePath` replaced by the sender folder (ADR-0004) |
 | File name | `fileNameSubject`, `fileNameProvider`, `fileNameProviderForm`, `fileNameShortened` | Keep |
-| Identity and integrity | `sourcePartId`, `documentId` (added by `ki_scan_ids_v480`), `originalSHA256`, `originalHashScope`, `sourcePartSHA256`, `reviewSourceSHA256`, `processingId`, `processingDate` | Keep; protected fields (`ki_scan_archive_v480.PROTECTED`) are never changed by corrections |
+| Identity and integrity | `sourcePartId`, `documentId` (added by `ki_scan_ids`), `originalSHA256`, `originalHashScope`, `sourcePartSHA256`, `reviewSourceSHA256`, `processingId`, `processingDate` | Keep; protected fields (`ki_scan_archive.PROTECTED`) are never changed by corrections |
 | Provenance | `aiModel`, `analysisStrategy`, `escalation`, `fieldProvenance` (JSON), `ocrPerformed`, `ocrSources`, `pdfTextSources`, `programVersion`, `programBuild` | Move detail into the database decision history (ADR-0002); keep versions and a reference in XMP |
 | Corrections | `manualCorrection` (correction ID), `correctionDate`, `tags` | Keep `manualCorrection`/`correctionDate`; `tags` only if still used without search |
 
@@ -291,7 +294,7 @@ difference in page count, page fingerprint, XMP value or PDF Info value.
 
 | PDF Info | Value today | V5 (#8) |
 |---|---|---|
-| `Title` | Title from document type and subject (`ki_scan_naming_v480.title`: subject, or "type - subject") | Subject |
+| `Title` | Title from document type and subject (`ki_scan_naming.title`: subject, or "type - subject") | Subject |
 | `Author` | Sender | Sender (confirmed name) |
 | `Subject` | Subject | Document type |
 | `Keywords` | Date, sender, document type | Main category, detail category, document type, sender, year |
@@ -303,7 +306,7 @@ Other existing Info fields (`Producer`, `CreationDate`, `ModDate`, `Trapped`) ar
 
 ### 10.1 Program settings
 
-File `Programm/ki_scan_v480_einstellungen.json`, validated by `ki_scan_base_v480.validate_settings()` against fixed
+File `Programm/ki_scan_v480_einstellungen.json`, validated by `ki_scan_base.validate_settings()` against fixed
 choices and ranges; an invalid value raises an error and the program does not start. Most are also editable in the settings tab of
 the window.
 
@@ -351,7 +354,7 @@ All in `Programm/`; changed mainly through the window or the correction function
 | `kurznamen_v480.json` | Short names for file names and folders | Migrated (#15) |
 | `namensprofile_v480.json` | Name profiles (e.g. payroll) | Generalised into date and naming rules (#6, #9) |
 | `abkuerzungen_v480.json` | Abbreviation register (off by default) | Keep |
-| `ablageregeln_v480.json` | Filing rules, observations, legacy assignments; since K16 imported into the database (`ki_scan_db_v480.JSON_SOURCES`) and stored there | Migrated from the database as rules (#9, #15) |
+| `ablageregeln_v480.json` | Filing rules, observations, legacy assignments; since K16 imported into the database (`ki_scan_db.JSON_SOURCES`) and stored there | Migrated from the database as rules (#9, #15) |
 | `kategorie_lernen_v480.json` | Category memory per sender | Migrated as category rules (#9, #15) |
 | `ergaenzungen_v480.json` | Supplement list (e.g. missing date) | Replaced by review and confirmation lists (#9) |
 | `korrekturen_v480.jsonl` | Correction journal | Keep |
@@ -359,6 +362,6 @@ All in `Programm/`; changed mainly through the window or the correction function
 ### 10.3 Not changeable without code changes today
 
 The file name template itself (`YYYY-MM-DD_<Sender>_<DocType>-<Subject>`), the folder template logic, the document
-type list (`ki_scan_rules_v480.DOC_TYPES`), the keyword lists (`MAIN_HINTS`), the word lists for shortening, the
+type list (`ki_scan_rules.DOC_TYPES`), the keyword lists (`MAIN_HINTS`), the word lists for shortening, the
 payroll profile rules, the year option (does not exist yet), and the tool paths for Tesseract and Ghostscript. V5
 makes the first five configurable (#6, #8) and adds the year option (#8) and configurable tool paths (#14).

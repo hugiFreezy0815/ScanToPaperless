@@ -26,7 +26,7 @@ decision already taken, so that the implementation follows it.
 
 ## D-01 · Folder and sender names
 
-**Finding.** K23 builds folder names and the sender part of file names with `archive_v4.segment()`: ASCII only,
+**Finding.** K23 builds folder names and the sender part of file names with `archive_routing.segment()`: ASCII only,
 umlauts transliterated, `&` → `und`, spaces → hyphens, max 65 characters. Examples:
 `Sparkasse Freiburg` → `Sparkasse-Freiburg`, `Müller & Söhne AG` → `Mueller-und-Soehne-AG`.
 #1 shows readable folders (`Sparkasse Freiburg/`).
@@ -67,10 +67,10 @@ folder with the category marked unconfirmed and listed for later confirmation (#
 
 ## D-04 · Single-part PDFs are rebuilt on intake
 
-**Finding.** `ki_scan_v480.split()` copies every page into a new PDF (`insert_pdf`), also when a file has no
+**Finding.** `ki_scan.split()` copies every page into a new PDF (`insert_pdf`), also when a file has no
 separator sheet, and `embed()` saves with `garbage=3`. A digitally signed portal PDF therefore loses its signature in
 the archive copy; only the copy in `03_Originale` keeps it. Later corrections already refuse signed and encrypted PDFs
-(`ki_scan_archive_v480.write_check`).
+(`ki_scan_archive.write_check`).
 
 **Recommendation.** Files without separator sheets are not rebuilt: copy the bytes, then add metadata with an
 incremental save. Batch scans with separator sheets are still split (they are own scans, not signed). Encrypted PDFs
@@ -87,7 +87,7 @@ signature wins: the archive copy stays unchanged and its metadata is kept in the
 
 **Decision (product owner, 28 Dec 2026):** built-in full-text search and writing an OCR text layer are not required.
 
-**Consequence.** Remove the search view in `ki_scan_gui_k15_v480`, `search_db()`/`search()`, the FTS5 table and the
+**Consequence.** Remove the search view in `ki_scan_gui_archive`, `search_db()`/`search()`, the FTS5 table and the
 stored full text in the database, and the post-OCR job. The archive view stays for browsing and corrections
 (rename, move to another sender, category change, undo). Removing the stored full text also reduces what a backup
 of the database contains.
@@ -113,7 +113,7 @@ reconciliation and bulk-correction tools would work on both.
 | K14 legacy installation and archive | `H:\KI-Scan` (read-only for V5) |
 
 Both roots are on the same volume, so publishing by same-volume rename from `05_Temp` stays atomic. The K23
-code assumes the archive at `<root>\01_Fertig` (`ki_scan_archive_v480.fertig()`, `base.gehoert_zu()`); V5 needs a
+code assumes the archive at `<root>\01_Fertig` (`ki_scan_archive.fertig()`, `base.gehoert_zu()`); V5 needs a
 separate, configurable archive root with the same inside-root checks (ADR-0008).
 
 ## D-07 · Vehicle in the file name

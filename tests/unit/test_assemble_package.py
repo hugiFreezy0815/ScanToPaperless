@@ -18,7 +18,7 @@ sys.path.insert(0, str(REPOSITORY / 'tools'))
 import assemble_package  # noqa: E402 - found through the path added above
 
 PRODUCT = REPOSITORY / 'src' / 'scantopaperless'
-INSTALLER = REPOSITORY / 'installer' / 'Install_KI_Scan_V480.py'
+INSTALLER = REPOSITORY / 'installer' / 'Install_KI_Scan.py'
 # Product files the V4.8.0 installer deliberately does not list in NEW_FILES or BASE_FILES.
 NOT_LISTED = {
     'kategorien.json',            # user configuration, handled separately

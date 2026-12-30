@@ -25,7 +25,7 @@ CI runs the check on Linux (`.github/workflows/checks.yml`) and on Windows with 
 For each case, in a fresh test root (the process is isolated with `testwurzel_isolieren()` and never reaches an
 installation):
 
-- whether `ki_scan_v480.process` succeeded, and the number of secured originals;
+- whether `ki_scan.process` succeeded, and the number of secured originals;
 - every new PDF: folder (`01_Fertig` or `02_Pruefen`), relative path and file name, XMP fields;
 - the review record (`grund_code`, `status`, `kategorie_quelle`);
 - the `Part finished` / `Part indexed review` / `Part review` events (release decision, document type verdict,

@@ -10,7 +10,10 @@ from pathlib import Path
 
 def load_installer(package: Path):
     sys.path.insert(0, str(package))
-    spec = importlib.util.spec_from_file_location('installer', package / 'Install_KI_Scan_V480.py')
+    # Packages up to K23 have version suffixes in their file names.
+    path = package / 'Install_KI_Scan.py'
+    spec = importlib.util.spec_from_file_location(
+        'installer', path if path.exists() else package / 'Install_KI_Scan_V480.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -26,7 +29,7 @@ def main(package: Path, action: str, installation: Path) -> None:
         installer.install(installation, log, run_selftests=action == 'install_full')
     elif action == 'plan':
         plan = installer.plan(installation)
-        log(json.dumps({'dateien': [name for name, _ in plan['dateien']],
+        log(json.dumps({'dateien': [name for name, _ in plan['dateien']], 'entfernt': plan.get('entfernt', []),
                         'migrationen_offen': plan['migrationen_offen']}))
     elif action == 'rollback_latest':
         installer.rollback(installation, log, latest=True)
