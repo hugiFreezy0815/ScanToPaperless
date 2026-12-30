@@ -208,10 +208,10 @@ def main():
     import ki_scan_v480 as scan
     import ki_scan_actions_v480 as actions
     import ki_scan_names_v472 as names
-    import ki_scan_text_v46, ki_scan_date_v46, ki_scan_ocr_v46, ki_scan_identity_v46_r26
+    import ki_scan_text_v46, ki_scan_date_v46, ki_scan_ocr_v46
 
     print('Modultests')
-    for module in (ki_scan_text_v46, ki_scan_date_v46, ki_scan_ocr_v46, ki_scan_identity_v46_r26, names):
+    for module in (ki_scan_text_v46, ki_scan_date_v46, ki_scan_ocr_v46, names):
         module.selftest()
     ok('F01-F03/F12/F15-F18', 'Namensregister V4.7.2 unveraendert (Rechtsformen, Trennregeln, gepruefte Typaenderung)')
     core.selftest()
@@ -1028,7 +1028,7 @@ def k21_tests(base):
 
 def extra_tests(base, scan, core, rules, ocr, model):
     import archive_v4 as archive
-    from ki_scan_quality_v46_r24 import SMALL, LARGE
+    from analysis_basics import SMALL, LARGE
     import ki_scan_names_v472 as names
     cfg = json.loads((TESTKONFIG).read_text(encoding='utf-8-sig'))
     # Feldbezogene Eskalation: Aussteller vom 9b bestaetigt, Dokumentart nicht -> 27b erkennt nur die Dokumentart neu
@@ -1497,7 +1497,7 @@ def k7_tests(base, core, rules, ocr):
     """K7: Reproduktion der Fehlerbilder K6-R01 bis K6-R06 mit synthetischen Daten und Nachweis der Behebung.
     Referenzwerte stehen nur hier; die Erkennungslogik kennt sie nicht. Keine Sonderfaelle fuer Korvi oder Testdokumente."""
     import re as _re
-    from ki_scan_quality_v46_r24 import SMALL, LARGE
+    from analysis_basics import SMALL, LARGE
     import ki_scan_names_v472 as names
     import ki_scan_v480 as scanmod
     cfg = json.loads((TESTKONFIG).read_text(encoding='utf-8-sig'))
@@ -1726,7 +1726,7 @@ def k8_tests(base, core, rules, scan, args):
     """K8: Restmaengel R21 (Fahrzeugbestandteile verschiedener Fahrzeuge kombiniert) und R22 (Datum in erster
     Tabellenzelle uebersprungen). Negativ- und Positivfaelle, Kategorie und vollstaendiger Ablagepfad."""
     import pymupdf
-    from ki_scan_quality_v46_r24 import SMALL
+    from analysis_basics import SMALL
     cfg = json.loads((TESTKONFIG).read_text(encoding='utf-8-sig'))
     vcfg = dict(cfg, shared_auto_aliases={**cfg['shared_auto_aliases'], 'Mercedes-Benz GLC': 'Mercedes-GLC'})
     vc = rules.vehicle_check
@@ -1915,7 +1915,7 @@ def k10_tests(base, core, rules):
     Dateiname ohne wiederholte Dokumentart. Nur synthetische Daten."""
     import ki_scan_names_v472 as names
     import ki_scan_naming_v480 as naming
-    from ki_scan_quality_v46_r24 import SMALL
+    from analysis_basics import SMALL
     cfg = json.loads((TESTKONFIG).read_text(encoding='utf-8-sig'))
 
     # --- K10-01 Datum: 'Rechnung / Datum: <Nr>/<Datum>' (Schraegstrich direkt vor dem Tag) - Befund 1
@@ -2256,7 +2256,7 @@ def k13_tests(base, scan, core, rules):
     """K13: Datum (Unsicherheit vs. Widerspruch, Belege, Vorschlag), Hauptdokumentart vs. Abschnittsueberschrift,
     Plausibilitaet der Freigabe. Synthetische Daten nach dem Muster des realen Falls."""
     import ki_scan_names_v472 as names
-    from ki_scan_quality_v46_r24 import SMALL
+    from analysis_basics import SMALL
     cfg = json.loads((TESTKONFIG).read_text(encoding='utf-8-sig'))
     section = 'Details zu den Liegenschaften'
     page = ('Stadt Ruebendorf\nSteueramt\nUsterstrasse 2\n8600 Ruebendorf\n\nHerr Max Muster\nMusterweg 1\n8600 Ruebendorf\n\n'
@@ -2379,7 +2379,7 @@ def k14_tests(base, core, rules):
     """K14: R23 (Hauptueberschrift vor Fliesstext, kein Uebernehmen bei Widerspruch) und R24 (Gegenbelege aus allen
     vorhandenen Datumskandidaten aller Seiten, Hauptdokument und Beilagen). Positive und negative Faelle, ohne KI-Zusatz."""
     import ki_scan_names_v472 as names
-    from ki_scan_quality_v46_r24 import SMALL
+    from analysis_basics import SMALL
     cfg = json.loads((TESTKONFIG).read_text(encoding='utf-8-sig'))
     section = 'Details zu den Liegenschaften'
     head = 'Stadt Ruebendorf\nSteueramt\nUsterstrasse 2\n8600 Ruebendorf\n\nHerr Max Muster\nMusterweg 1\n8600 Ruebendorf\n\n'
@@ -2525,7 +2525,7 @@ def k15_tests(base, scan, core, rules):
     import ki_scan_categories_v480 as cats
     import ki_scan_learning_v480 as learning
     import ki_scan_naming_v480 as naming
-    from ki_scan_quality_v46_r24 import SMALL
+    from analysis_basics import SMALL
     pub = patch.object(scan, 'publish', portable_publish) if _os.name != 'nt' else contextlib.nullcontext()
 
     def new_root(t):

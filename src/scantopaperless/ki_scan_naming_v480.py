@@ -27,7 +27,7 @@ import re
 import unicodedata
 from pathlib import Path
 import ki_scan_base_v480 as base
-from ki_scan_quality_v46_r24 import norm
+from analysis_basics import norm
 
 ABBREV_FILE = 'abkuerzungen_v480.json'
 FILLERS = {'fuer', 'fur', 'und', 'zum', 'zur', 'der', 'die', 'das', 'des', 'dem', 'den', 'von', 'vom', 'mit', 'im', 'in', 'an', 'am',

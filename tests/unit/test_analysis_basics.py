@@ -1,0 +1,177 @@
+"""Tests of the AI basics that moved from the V4.6 analysis modules (refactoring step 3b, item 4).
+
+They replace the self-test of ki_scan_identity_v46_r26 for the parts V4.8 uses. No AI service is contacted.
+Usage (from the repository root): python -B -m unittest discover -s tests/unit
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import jsonschema
+
+REPOSITORY = Path(__file__).resolve().parents[2]
+_isolation = tempfile.TemporaryDirectory()
+unittest.addModuleCleanup(_isolation.cleanup)
+sys.path.insert(0, str(REPOSITORY / 'src' / 'scantopaperless'))
+# The product reads its root folder on import. It must never find a real installation here.
+with patch.dict(os.environ, KI_SCAN_ROOT=_isolation.name):
+    core = importlib.import_module('ki_scan_core_v480')
+basics = importlib.import_module('analysis_basics')
+
+ANSWER = {'absender': 'Muster AG', 'sender_ref': 'P1', 'dokumentart': 'Monatsrechnung', 'betreff': 'Strom November',
+          'subject_ref': 'P1'}
+SOURCE = {'P1': 'Rechnung Strom', 'P2': 'Muster\nAG, Bern'}
+
+
+class PromptTest(unittest.TestCase):
+
+    def test_prompts_are_unchanged(self) -> None:
+        """Update a hash only together with a comparison of the results with the real models."""
+        for name, prompt, expected in (('BASE', basics.BASE, 'f367985503f589bc'),
+                                       ('RULES', core.RULES, 'ed244f80d43a97d3'),
+                                       ('DATE_RULES', core.DATE_RULES, 'dbc4d75fc2006834')):
+            with self.subTest(name):
+                self.assertEqual(hashlib.sha256(prompt.encode()).hexdigest()[:16], expected)
+
+
+class EvidenceTest(unittest.TestCase):
+
+    def test_case_white_space_and_soft_hyphens_do_not_matter(self) -> None:
+        self.assertTrue(basics.evidence('Muster AG', 'MUSTER\n  A\u00adG'))
+        self.assertFalse(basics.evidence('Fremd AG', 'Muster AG'))
+        self.assertFalse(basics.evidence('  ', 'Muster AG'))
+
+    def test_contains_needs_whole_words(self) -> None:
+        self.assertTrue(basics.contains('Muster', 'Firma Muster, Bern'))
+        self.assertFalse(basics.contains('Muster', 'Mustermann'))
+
+    def test_groups_cover_every_page_within_the_limit(self) -> None:
+        pages = ['kurz', ' ', 'wort ' * 3000]
+        chunks = basics.groups(pages)
+        self.assertGreater(len(chunks), 1)
+        self.assertTrue(all(sum(map(len, chunk.values())) <= basics.GROUP_LIMIT for chunk in chunks))
+        blocks = {key: text for chunk in chunks for key, text in chunk.items()}
+        self.assertEqual({key.split(':')[0] for key in blocks}, {'P1', 'P3'})
+        for key, text in blocks.items():
+            page, span = key[1:].split(':')
+            start, end = map(int, span.split('-'))
+            self.assertEqual(pages[int(page) - 1][start - 1:end], text)
+
+
+class ProposalTest(unittest.TestCase):
+    """An answer of the model counts only where the document supports it."""
+
+    def test_wrong_block_of_the_issuer_is_corrected(self) -> None:
+        self.assertEqual(core.checked_proposal(ANSWER, SOURCE), {**ANSWER, 'sender_ref': 'P2'})
+
+    def test_invented_issuer_is_dropped(self) -> None:
+        self.assertNotIn('absender', core.checked_proposal({**ANSWER, 'absender': 'Erfunden AG'}, SOURCE))
+
+    def test_general_subject_or_unknown_block_is_dropped(self) -> None:
+        for change in ({'betreff': 'Rechnung'}, {'dokumentart': 'Dokument'}, {'subject_ref': 'P9'}):
+            with self.subTest(change):
+                self.assertNotIn('betreff', core.checked_proposal({**ANSWER, **change}, SOURCE))
+
+
+class OriginalDateTest(unittest.TestCase):
+
+    def original(self, page: str, precision: str) -> str:
+        [option] = [o for o in core.calendar_options([page]) if o['precision'] == precision]
+        index = {'datum': option['value'], 'precision': precision, 'date_page': 1, 'date_context': option['context']}
+        return core.original_date_text([page], index)
+
+    def test_original_spelling_is_returned(self) -> None:
+        for page, precision, expected in (('Bern, 5. MÄRZ 2026', 'day', '5. MÄRZ 2026'),
+                                          ('Bern, im Dezember 2026', 'month', 'Dezember 2026'),
+                                          ('Ausgabe 2026 Bern', 'year', '2026')):
+            with self.subTest(precision):
+                self.assertEqual(self.original(page, precision), expected)
+
+    def test_date_that_does_not_match_the_page_stays_empty(self) -> None:
+        index = {'datum': '2026-03-05', 'precision': 'day', 'date_page': 1, 'date_context': 'andere stelle'}
+        self.assertEqual(core.original_date_text(['Bern, 5. März 2026'], index), '')
+        self.assertEqual(core.original_date_text([], index), '')
+
+
+class InvokeTest(unittest.TestCase):
+
+    SCHEMA = basics.obj(verdict=basics.string(20, ['yes', 'no']))
+
+    def ask(self, payload: object, answer: dict) -> list[tuple]:
+        calls: list[tuple] = []
+
+        def call(*request: object) -> dict:
+            calls.append(request)
+            return answer
+
+        self.assertEqual(basics.invoke(call, 'model', 'prompt', payload, self.SCHEMA), answer)
+        return calls
+
+    def test_request_is_compact_json(self) -> None:
+        self.assertEqual(self.ask({'text': 'Zürich'}, {'verdict': 'yes'}),
+                         [('model', 'prompt', '{"text":"Zürich"}', self.SCHEMA)])
+
+    def test_too_long_input_is_refused_before_the_call(self) -> None:
+        with self.assertRaisesRegex(basics.Review, 'budget'):
+            basics.invoke(self.fail, 'model', 'prompt', 'x' * basics.MAX_PAYLOAD, self.SCHEMA)
+
+    def test_answer_outside_the_schema_is_refused(self) -> None:
+        for answer in ({'verdict': 'maybe'}, {}, {'verdict': 'yes', 'extra': 1}):
+            with self.subTest(answer), self.assertRaises(jsonschema.ValidationError):
+                self.ask({}, answer)
+
+
+class LocalModelTest(unittest.TestCase):
+    """Loading and unloading; the service is replaced by a list of loaded models."""
+
+    def connect(self, *loaded: str, stuck: bool = False) -> tuple[basics.LocalModel, list[str]]:
+        models = list(loaded)
+        connection = basics.LocalModel()
+
+        def answer(request: object, timeout: int) -> io.BytesIO:  # noqa: ARG001 - signature of OpenerDirector.open
+            self.assertTrue(request.full_url.startswith('http://127.0.0.1:11434/api/'))
+            if request.data and not stuck:
+                models.remove(json.loads(request.data)['model'])
+            return io.BytesIO(json.dumps({'models': [{'name': name} for name in models]}).encode())
+
+        connection.opener = SimpleNamespace(open=answer)
+        return connection, models
+
+    def test_other_project_model_is_unloaded(self) -> None:
+        connection, models = self.connect(basics.SMALL)
+        connection.switch(basics.LARGE)
+        self.assertEqual((connection.active, models), (basics.LARGE, []))
+
+    def test_foreign_model_is_never_unloaded(self) -> None:
+        connection, models = self.connect(basics.SMALL, 'other')
+        with self.assertRaisesRegex(basics.Review, 'Unrelated model'):
+            connection.switch(basics.LARGE)
+        self.assertEqual((connection.active, models), (None, [basics.SMALL, 'other']))
+
+    def test_failed_unload_is_noticed(self) -> None:
+        connection, _ = self.connect(basics.SMALL, stuck=True)
+        with self.assertRaisesRegex(basics.Review, 'not confirmed'):
+            connection.switch(basics.LARGE)
+
+    def test_close_unloads_only_the_active_model(self) -> None:
+        connection, models = self.connect(basics.LARGE)
+        connection.close()
+        self.assertEqual(models, [basics.LARGE])
+        connection.switch(basics.LARGE)
+        connection.close()
+        self.assertEqual((connection.active, models), (None, []))
+
+
+if __name__ == '__main__':
+    unittest.main()

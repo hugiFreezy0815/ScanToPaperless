@@ -38,7 +38,7 @@ import ki_scan_base_v480 as base
 import ki_scan_betrieb_v480 as betrieb
 import ki_scan_progress_v473 as prog
 import ki_scan_names_v472 as names
-from ki_scan_quality_v46_r24 import LocalModel
+from analysis_basics import LocalModel
 
 ROOT = base.ROOT
 PROGRAM = ROOT / 'Programm'

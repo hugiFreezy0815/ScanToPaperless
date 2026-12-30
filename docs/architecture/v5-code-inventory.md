@@ -27,7 +27,7 @@ Entry point `ki_scan_v480.process()` (one batch) and `process_group()` (up to 20
 | 2. Split | Split at QR separator sheets (exact QR content). **Every** part, also a PDF without separator, is rebuilt page by page into a new PDF (`insert_pdf`) | `ki_scan_v480.split`, `ki_scan_v473` |
 | 3. OCR stage | Classify each page (blank, digital, scan); OCR scans with Tesseract (TSV, 300 dpi, parallel) before the first AI call | `ki_scan_ocr_v480`, `ki_scan_ocr_v46`, `ki_scan_ocr_repair_v46` |
 | 4. Pre-analysis without AI | Known senders from the register, headings, document type hints, date candidates, vehicle names. Hints only; never confirm a field | `ki_scan_rules_v480`, `ki_scan_rollen_v480` |
-| 5. AI phase A / B | `qwen3.5:9b` for all documents, `qwen3.5:27b` only for open fields; cross-check with four verdicts (confirmed, neutral, uncertain, contradiction) | `ki_scan_core_v480`, `ki_scan_model_v480`, `ki_scan_identity_v46_r26`, `ki_scan_final_v46` |
+| 5. AI phase A / B | `qwen3.5:9b` for all documents, `qwen3.5:27b` only for open fields; cross-check with four verdicts (confirmed, neutral, uncertain, contradiction) | `ki_scan_core_v480`, `ki_scan_model_v480`, `analysis_basics` |
 | 6. Sender identity | Register match; only orthographic variants are merged automatically, legal forms never | `ki_scan_names_v472` |
 | 7. Category and folder | Category route chosen from `kategorien.json` (34 routes); folder = route template with `{entity}` | `ki_scan_categories_v480`, `archive_v4`, `ki_scan_v480.destination` |
 | 8. File name | Rule-based, no AI: `YYYY-MM-DD_<Sender>_<DocType>-<Subject>.pdf`, short-name register, length budget 60/80, collision suffix `_002` | `ki_scan_naming_v480` |
@@ -87,9 +87,10 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_model_v480` | 265 | Ollama client on `127.0.0.1:11434`, proxy bypass, JSON schema output, timeouts, retries, prompt caching | **Reuse**; add model digest pinning and start check | #7, #14 |
 | `ki_scan_core_v480` | 1666 | Analysis core: field escalation 9b → 27b, cross-check verdicts, date roles | **Reuse**; return explicit field statuses for #13 | #5, #13 |
 | `ki_scan_core_v473` | 715 | V4.7.3 analysis core, last used by `ki_scan_ursache_v480` | **Removed** (step 3b) | K24-3 |
-| `ki_scan_identity_v46_r26` | 342 | Identity-first analysis; date failure never discards a verified identity | **Replace** (fold into core) | K24-3 |
-| `ki_scan_final_v46` | 180 | Verified category, conservative date fallback | **Replace** | K24-3 |
-| `ki_scan_quality_v46_r24` | 291 | Shared API helpers used by core, model and control | **Replace** | K24-3 |
+| `ki_scan_identity_v46_r26` | 342 | V4.6 identity-first analysis; prompts and proposal check moved to `ki_scan_core_v480`, bounded requests to `analysis_basics` | **Removed** (step 3b) | K24-3 |
+| `ki_scan_final_v46` | 180 | V4.6 analysis; the original date text moved to `ki_scan_core_v480` | **Removed** (step 3b) | K24-3 |
+| `ki_scan_quality_v46_r24` | 291 | V4.6 quality trial; text evidence and the Ollama connection moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
+| `analysis_basics` | 120 | Text evidence, bounded requests, Ollama connection; shared by core, model, progress and naming | **Reuse** | – |
 | `ki_scan_text_v46` | 81 | Text windows | **Replace** | K24-3 |
 | `ki_scan_date_v46` | 91 | Date evidence recognition | **Reuse** (rename) | #6 |
 

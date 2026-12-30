@@ -17,7 +17,7 @@ import time
 import uuid
 from pathlib import Path
 import jsonschema
-from ki_scan_quality_v46_r24 import LocalModel, Review, BASE, SMALL, LARGE
+from analysis_basics import LocalModel, Review, BASE, SMALL, LARGE
 
 MODEL_DE = {SMALL: '9b', LARGE: '27b'}
 PHASES = [('identity_extract', 'Identitaetserkennung'), ('identity_check', 'Gegenpruefung Identitaet'),

@@ -562,7 +562,7 @@ def harmonize(idx, pages, registry, call=None, model=None, progress=lambda **k: 
     """-> (angepasster Index, Lernoperationen). Veraendert das Register nicht.
     `verify(dokumentart, betreff)` muss eine inhaltliche Aenderung der Dokumentart mit Belegen
     bestaetigen (F17); ohne Bestaetigung bleibt die gepruefte Art erhalten."""
-    from ki_scan_identity_v46_r26 import invoke, obj, string, groups
+    from analysis_basics import invoke, obj, string, groups
     raw_s, raw_t, raw_b = idx['absender'], idx['dokumentart'], idx['betreff']
     sender, how, similar = registry.match_sender(raw_s)
     base = dict(idx, absender_original=raw_s, dokumentart_original=raw_t)
