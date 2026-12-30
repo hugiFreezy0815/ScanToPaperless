@@ -26,7 +26,7 @@ Responsibilities per step (V5 target; K23 module in brackets where it exists):
 | Category | Confirmed rules, AI proposal | Category resolver (#6) | Category status (non-blocking) |
 | Name and folder | – | Naming engine, deterministic (#8) | Preview |
 | File or review | – | **One pure function `decide_filing()`** with reason codes (#13) | Decision record with inputs and rule version |
-| Write | – | Archive writer: temp file, verify, exclusive create (`ki_scan_v45.publish`) | Real path and SHA-256 compared with the preview (#8) |
+| Write | – | Archive writer: temp file, verify, exclusive create (`ki_scan_v480.publish`) | Real path and SHA-256 compared with the preview (#8) |
 | Learning | User confirmation | Rule store (`ki_scan_learning_v480`) | Versioned rule history (#9) |
 
 Rules:

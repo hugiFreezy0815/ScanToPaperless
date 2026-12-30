@@ -57,7 +57,7 @@ def portable_publish(src, folder, stem):
 
 def portable_json(path, value):
     with Path(path).open('w', encoding='utf-8') as f:
-        json.dump(value, f, ensure_ascii=False, indent=2)  # mehrzeilig wie ki_scan_v46.atomic_json (R14)
+        json.dump(value, f, ensure_ascii=False, indent=2)  # mehrzeilig wie ki_scan_v480.create_json (R14)
 
 
 def emulate_crlf():
@@ -79,13 +79,12 @@ def driver(spec):
         emulate_crlf()
     spec = json.loads(spec)
     sys.path.insert(0, str(HERE))
-    import ki_scan_v46 as v46
     import ki_scan_base_v480 as base
     import ki_scan_v480 as scan
     import ki_scan_actions_v480 as actions
     if spec['portable']:
         scan.publish = portable_publish
-        v46.atomic_json = portable_json
+        scan.create_json = portable_json
     root = Path(spec['root'])
     if spec['aufgabe'] == 'ruecknahme':
         base.CorrectionJournal(root).undo(spec['id'])
@@ -199,8 +198,6 @@ def main():
     testwurzel_isolieren()                     # K19: vor dem ersten Import eines KI-Scan-Moduls
     import pymupdf
     import qrcode
-    import ki_scan_v45 as legacy
-    import ki_scan_v46 as v46
     import ki_scan_base_v480 as base
     import ki_scan_ocr_v480 as ocr
     import ki_scan_model_v480 as model
@@ -254,7 +251,7 @@ def main():
 
     def separator(doc):
         for _ in range(2):  # doppelseitiges Trennblatt
-            doc.new_page().insert_image(pymupdf.Rect(150, 150, 450, 450), stream=qr_png(legacy.MARK))
+            doc.new_page().insert_image(pymupdf.Rect(150, 150, 450, 450), stream=qr_png(scan.MARK))
 
     SKIP = ('Programm/Korrekturen/', 'Programm/Korrektur-Sicherungen/', 'Programm/Wiederholungen/', 'Programm/Stapel/', '05_Temp/')
 
@@ -309,7 +306,7 @@ def main():
         work = Path(tmp)
         if args.portable:
             st.enter_context(patch.object(scan, 'publish', portable_publish))
-            st.enter_context(patch.object(v46, 'atomic_json', portable_json))
+            st.enter_context(patch.object(scan, 'create_json', portable_json))
         root = make_root(work)
         src = root / '00_Eingang' / 'stapel.pdf'
 
@@ -713,7 +710,7 @@ def main():
         cz = [x for x in J(root).entries() if x['art'] == 'pruefung_abgeschlossen' and x['status'] == 'abgeschlossen'][-1]['id']
         J(root).undo(cz)
         s14 = snap(root)
-        with patch.object(base, 'atomic_json', win_json), patch.object(v46, 'atomic_json', win_json):
+        with patch.object(base, 'atomic_json', win_json), patch.object(scan, 'create_json', win_json):
             item = next(r for r in actions.review_documents(root) if r['pdf'] == korvi_pdf)
             dest, cz = actions.finalize_review(root, item, values, cfg, settings)
             J(root).undo(cz)
@@ -893,13 +890,13 @@ def main():
     print('K7-Pruefungen')
     k7_tests(base, core, rules, ocr)
     print('K8-Pruefungen')
-    k8_tests(base, core, rules, scan, v46, args)
+    k8_tests(base, core, rules, scan, args)
     print('K10-Pruefungen')
     k10_tests(base, core, rules)
     print('K11-Pruefungen')
-    k11_tests(base, scan, v46, args)
+    k11_tests(base, scan, args)
     print('K12-Pruefungen')
-    k12_tests(base, scan, v46, args)
+    k12_tests(base, scan, args)
     print('K13-Pruefungen')
     k13_tests(base, scan, core, rules)
     print('K14-Pruefungen')
@@ -1725,7 +1722,7 @@ def k7_tests(base, core, rules, ocr):
 
 
 
-def k8_tests(base, core, rules, scan, v46, args):
+def k8_tests(base, core, rules, scan, args):
     """K8: Restmaengel R21 (Fahrzeugbestandteile verschiedener Fahrzeuge kombiniert) und R22 (Datum in erster
     Tabellenzelle uebersprungen). Negativ- und Positivfaelle, Kategorie und vollstaendiger Ablagepfad."""
     import pymupdf
@@ -1831,7 +1828,7 @@ def k8_tests(base, core, rules, scan, v46, args):
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K8-', ignore_cleanup_errors=True) as tmp, ExitStack() as st:
         if args.portable:
             st.enter_context(patch.object(scan, 'publish', portable_publish))
-            st.enter_context(patch.object(v46, 'atomic_json', portable_json))
+            st.enter_context(patch.object(scan, 'create_json', portable_json))
         for name, lines, entity, want in cases:
             root = Path(tmp) / name
             for n in ('00_Eingang', 'Programm'):
@@ -2052,7 +2049,7 @@ def k10_tests(base, core, rules):
                  'unterscheidenden Teil reduziert; nur eindeutige Zerlegungen, Dokumentart unveraendert und vollstaendig')
 
 
-def k11_tests(base, scan, v46, args):
+def k11_tests(base, scan, args):
     """K11: Dateiname - Gesamtlaenge 60/80 inkl. '.pdf', Rechtsform, Kurznamensregister, Rangfolge, XMP vollstaendig,
     Kollision, Transaktion/Ruecknahme, keine Umbenennung des Bestands, keine zusaetzlichen KI-Aufrufe."""
     import pymupdf
@@ -2094,7 +2091,7 @@ def k11_tests(base, scan, v46, args):
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K11-', ignore_cleanup_errors=True) as tmp, ExitStack() as st:
         if args.portable:
             st.enter_context(patch.object(scan, 'publish', portable_publish))
-            st.enter_context(patch.object(v46, 'atomic_json', portable_json))
+            st.enter_context(patch.object(scan, 'create_json', portable_json))
         root = Path(tmp) / 'root'
         for n in ('00_Eingang', 'Programm'):
             (root / n).mkdir(parents=True)
@@ -2168,7 +2165,7 @@ def k11_tests(base, scan, v46, args):
                      'mit Standard 60/80/ein, Obergrenze nie unter Ziel; Rechtsform-Entfernung abschaltbar')
 
 
-def k12_tests(base, scan, v46, args):
+def k12_tests(base, scan, args):
     """K12: Fahrzeug im Dateinamen (fahrzeug_im_dateinamen basismodell/vollstaendig). Nur Namensbildung; XMP, Pruefvorschlag,
     Fahrzeugregister und Analyse unveraendert vollstaendig; keine zusaetzlichen KI-Aufrufe."""
     import pymupdf
@@ -2202,7 +2199,7 @@ def k12_tests(base, scan, v46, args):
         with tempfile.TemporaryDirectory(prefix='KI-Scan-K12-', ignore_cleanup_errors=True) as tmp, ExitStack() as st:
             if args.portable:
                 st.enter_context(patch.object(scan, 'publish', portable_publish))
-                st.enter_context(patch.object(v46, 'atomic_json', portable_json))
+                st.enter_context(patch.object(scan, 'create_json', portable_json))
             root = Path(tmp) / 'root'
             for n in ('00_Eingang', 'Programm'):
                 (root / n).mkdir(parents=True)
@@ -3930,7 +3927,6 @@ def k19_tests(base, scan, core, rules, portable):
     import contextlib
     import pymupdf
     import archive_v4 as archive
-    import ki_scan_v46 as v46
     import ki_scan_categories_v480 as cats
     import ki_scan_learning_v480 as learning
     full = 'Korvi 4KT Privilege Launch Edition AWD'
@@ -3965,7 +3961,7 @@ def k19_tests(base, scan, core, rules, portable):
         with tempfile.TemporaryDirectory(prefix='KI-Scan-K19-', ignore_cleanup_errors=True) as tmp, contextlib.ExitStack() as st:
             if portable:
                 st.enter_context(patch.object(scan, 'publish', portable_publish))
-                st.enter_context(patch.object(v46, 'atomic_json', portable_json))
+                st.enter_context(patch.object(scan, 'create_json', portable_json))
             root = Path(tmp) / 'root'
             for n in ('00_Eingang', 'Programm'):
                 (root / n).mkdir(parents=True)
@@ -4013,7 +4009,7 @@ def k19_tests(base, scan, core, rules, portable):
         with tempfile.TemporaryDirectory(prefix='KI-Scan-K19-', ignore_cleanup_errors=True) as tmp, contextlib.ExitStack() as st:
             if portable:
                 st.enter_context(patch.object(scan, 'publish', portable_publish))
-                st.enter_context(patch.object(v46, 'atomic_json', portable_json))
+                st.enter_context(patch.object(scan, 'create_json', portable_json))
             root = Path(tmp) / 'root'
             for n in ('00_Eingang', 'Programm'):
                 (root / n).mkdir(parents=True)

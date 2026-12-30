@@ -28,6 +28,7 @@ OLD_SETTINGS = ('ki_scan_v473_einstellungen.json', 'ki_scan_v472_einstellungen.j
                 'ki_scan_v47_einstellungen.json')
 NAMES_FILE = 'namen_v472.json'
 REVIEW_SCHEMA = 'ki-scan-pruefung-v480-1'
+NS = 'urn:ki-scan:index:1'  # XMP namespace of every document already filed; never change it
 REVIEW_SUFFIX = '.v480.json'
 STATUS_FILE = 'status_v480.json'
 INSTALL_LOCK = 'installation.lock'

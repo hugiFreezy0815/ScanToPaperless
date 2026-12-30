@@ -57,8 +57,8 @@ NEW_FILES = ['ki_scan_base_v480.py', 'ki_scan_ocr_v480.py', 'ki_scan_model_v480.
              # K22: temporaere Auftragsdateien, Dokument-IDs, Betriebssicherheit, Regressionstests
              'ki_scan_temp_v480.py', 'ki_scan_ids_v480.py', 'ki_scan_betrieb_v480.py', 'ki_scan_rollen_v480.py', 'Selbsttest_K22_V480.py',
              'Test_K18_T_Ordnervorschau.py', 'Selbsttest_K23_V480.py']
-BASE_FILES = ['archive_v4.py', 'ki_scan_v45.py', 'ki_scan_v46.py', 'ki_scan_progress_v473.py',
-              'ki_scan_names_v472.py', 'ki_scan_date_v46.py', 'ki_scan_final_v46.py', 'ki_scan_identity_v46_r26.py',
+BASE_FILES = ['archive_v4.py', 'ki_scan_progress_v473.py', 'ki_scan_names_v472.py',
+              'ki_scan_date_v46.py', 'ki_scan_final_v46.py', 'ki_scan_identity_v46_r26.py',
               'ki_scan_ocr_repair_v46.py', 'ki_scan_ocr_v46.py', 'ki_scan_quality_v46_r24.py',
               'ki_scan_text_v46.py']
 V473_CORE_HASH = '8e6cf5f7f44ce1a2aa2fed40bc2dd7fc96090f106ac14824ca6b5fba5e38d733'

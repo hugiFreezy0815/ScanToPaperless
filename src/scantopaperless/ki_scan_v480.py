@@ -14,18 +14,22 @@ import csv
 from collections import Counter
 import datetime as dt
 import json
+import logging
 import os
+import shutil
+import subprocess
+import sys
 import tempfile
 import time
+import urllib.error
 import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
+import jsonschema
 import pymupdf
 import zxingcpp
 from PIL import Image
 import archive_v4 as archive
-import ki_scan_v45 as legacy
-import ki_scan_v46 as v46
 import ki_scan_base_v480 as base
 import ki_scan_core_v480 as core
 import ki_scan_model_v480 as model
@@ -42,13 +46,9 @@ from ki_scan_quality_v46_r24 import SMALL, LARGE
 
 VERSION = base.VERSION
 ROOT = base.ROOT
-legacy.ROOT = ROOT
-LOG = legacy.LOG
-event = legacy.event
-error_reason = legacy.error_reason
-digest = legacy.digest
-publish = legacy.publish
-MARK = legacy.MARK
+LOG = logging.getLogger('ki_scan')
+digest = base.sha256
+MARK = 'KI-SCAN:TRENNBLATT:V1:9B7E4C21'  # QR text on the printed separator sheets; never change it
 NAMES_FILE = base.NAMES_FILE
 REVIEW_SCHEMA = base.REVIEW_SCHEMA
 REVIEW_SUFFIX = base.REVIEW_SUFFIX
@@ -58,6 +58,93 @@ CHOICES = base.CHOICES
 REASON_CODES = {'REVIEW': 'IDENTITAET_UNGEKLAERT', 'REVIEW_SENDER': 'ABSENDER_BESTAETIGEN', 'REVIEW_OCR': 'OCR_FEHLGESCHLAGEN',
                 'REVIEW_VISUAL_OCR': 'OCR_ALTERNATIVE_SICHTPRUEFUNG', 'REVIEW_TECHNICAL': 'TECHNISCHER_FEHLER',
                 'REVIEW_OCR_CONFLICT': 'OCR_WIDERSPRUCH', 'REVIEW_ROLLE': 'ABSENDER_BESTAETIGEN'}
+
+
+class DailyLog(logging.Handler):
+    """One log file per day."""
+
+    def __init__(self, folder):
+        super().__init__()
+        self.folder = folder
+
+    def emit(self, record):
+        day = dt.datetime.fromtimestamp(record.created).strftime('%Y-%m-%d')
+        with (self.folder / (day + '.log')).open('a', encoding='utf-8') as f:
+            f.write(self.format(record) + '\n')
+
+
+def setup_logging(root):
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s',
+                        handlers=[DailyLog(root / '04_Protokolle'), logging.StreamHandler(sys.stdout)], force=True)
+
+
+def event(token, action, **fields):
+    LOG.info('%s %s %s', token, action, json.dumps(fields, ensure_ascii=False, default=str))
+
+
+def error_reason(exc):
+    """Short reason for logs and review files. Never contains raw model output, OCR messages or document text."""
+    if isinstance(exc, archive.ArchiveError):
+        return str(exc)
+    if isinstance(exc, jsonschema.ValidationError):
+        return 'JSON schema validation failed'
+    if isinstance(exc, json.JSONDecodeError):
+        return 'Invalid JSON response'
+    if isinstance(exc, urllib.error.URLError):
+        detail = ': ' + str(exc.reason) if isinstance(exc.reason, OSError) else ''
+        return 'Local Ollama connection failed' + detail
+    if isinstance(exc, subprocess.CalledProcessError):
+        return f'OCR exit code {exc.returncode}'
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return 'OCR timeout'
+    if isinstance(exc, ValueError) and str(exc) in {'Empty filename field', 'Empty PDF', 'Generic subject'}:
+        return str(exc)
+    if isinstance(exc, OSError):
+        return f'{type(exc).__name__} errno={exc.errno} winerror={getattr(exc, "winerror", None)}'
+    return type(exc).__name__
+
+
+def publish(src, folder, stem):
+    """Copy a PDF into a folder under a free name; an existing file is never overwritten.
+
+    Relies on os.rename failing when the target exists, which only Windows does.
+    """
+    if os.name != 'nt':
+        raise RuntimeError('Windows required for safe rename')
+    temp = folder / ('.ki-scan-' + uuid.uuid4().hex + '.tmp')
+    expected = digest(src)
+    try:
+        with temp.open('xb') as out, src.open('rb') as inp:
+            shutil.copyfileobj(inp, out)
+            out.flush()
+            os.fsync(out.fileno())
+        if digest(temp) != expected or digest(src) != expected:
+            raise RuntimeError('Copy integrity verification failed')
+        for i in range(1, 10000):
+            dest = folder / (stem + ('' if i == 1 else f'_{i:03d}') + '.pdf')
+            try:
+                os.rename(temp, dest)
+            except FileExistsError:
+                continue
+            return dest
+        raise RuntimeError('No free filename')
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def create_json(path, value):
+    """Write a new JSON file completely or not at all. Unlike base.atomic_json it never replaces an existing file."""
+    temp = path.with_name('.ki-scan-' + uuid.uuid4().hex + '.tmp')
+    try:
+        with temp.open('x', encoding='utf-8') as f:
+            json.dump(value, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        if os.name != 'nt':
+            raise RuntimeError('Windows required for publication')
+        os.rename(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def required_models(settings):
@@ -277,14 +364,14 @@ def prepare_batch(parts, work, settings, root, token, reporter, timer, registry=
 
 # ---------------------------------------------------------------- Metadaten
 def embed(src, dest, a, fields, token, original_hash, part_hash, row, item_ocr, extra=None):
-    value = v46.date_value(a)
+    value = naming.date_value(a)
     herkunft = row.get('herkunft') or {}
     record = {'documentdate': value, 'documentDatePrecision': a['precision'],
               'documentDateRole': a.get('date_role', 'uncertain'), 'documentDateStatus': a.get('date_status', 'DATE_PENDING'),
               'documentDateSource': a.get('date_source', ''), 'documentDatePage': str(a.get('date_page', '')),
               'documentDateOriginal': a.get('date_quote', ''), 'provider': a['absender'],
               'providerAsFound': a.get('absender_original', a['absender']),
-              'typeOfDocument': v46.title(a), 'documentType': a['dokumentart'],
+              'typeOfDocument': naming.title(a), 'documentType': a['dokumentart'],
               'documentTypeAsFound': a.get('dokumentart_original', a['dokumentart']),
               'documentTypeMatch': a.get('dokumentart_abgleich', ''), 'subject': a['betreff'], 'subjectFull': a['betreff'],
               'processingDate': dt.datetime.now().astimezone().isoformat(timespec='seconds'),
@@ -299,24 +386,24 @@ def embed(src, dest, a, fields, token, original_hash, part_hash, row, item_ocr, 
               'reviewSourceSHA256': '', 'processingId': token, **(extra or {}), **fields}
     x = 'adobe:ns:meta/'
     rdf = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#'
-    for p, u in [('x', x), ('rdf', rdf), ('ks', legacy.NS)]:
+    for p, u in [('x', x), ('rdf', rdf), ('ks', base.NS)]:
         ET.register_namespace(p, u)
     tree = ET.Element(f'{{{x}}}xmpmeta')
     desc = ET.SubElement(ET.SubElement(tree, f'{{{rdf}}}RDF'), f'{{{rdf}}}Description', {f'{{{rdf}}}about': ''})
     for k, v in record.items():
-        ET.SubElement(desc, f'{{{legacy.NS}}}{k}').text = str(v)
+        ET.SubElement(desc, f'{{{base.NS}}}{k}').text = str(v)
     with pymupdf.open(src) as doc:
         count = len(doc)
         meta = {k: v for k, v in (doc.metadata or {}).items() if k in {'title', 'author', 'subject', 'keywords', 'creator', 'producer',
                                                                      'creationDate', 'modDate', 'trapped'} and v is not None}
-        meta.update(title=v46.title(a), author=a['absender'], subject=a['betreff'],
+        meta.update(title=naming.title(a), author=a['absender'], subject=a['betreff'],
                     keywords=', '.join([value, a['absender'], a['dokumentart']]), creator=VERSION)
         doc.set_metadata(meta)
         doc.set_xml_metadata(ET.tostring(tree, encoding='unicode'))
         doc.save(dest, garbage=3, deflate=True)
     with pymupdf.open(dest) as doc:
         xml = ET.fromstring(doc.get_xml_metadata())
-        if len(doc) != count or any(xml.findtext(f'.//{{{legacy.NS}}}{k}') != str(v) for k, v in record.items()) or \
+        if len(doc) != count or any(xml.findtext(f'.//{{{base.NS}}}{k}') != str(v) for k, v in record.items()) or \
                 any(doc.metadata[k] != meta[k] for k in ('title', 'author', 'subject', 'keywords', 'creator')):
             raise ValueError('Metadata or page count readback mismatch')
     return record
@@ -328,7 +415,7 @@ def read_xmp(path):
     if not xml:
         return {}
     root = ET.fromstring(xml)
-    prefix = f'{{{legacy.NS}}}'
+    prefix = f'{{{base.NS}}}'
     return {el.tag[len(prefix):]: el.text or '' for el in root.iter() if el.tag.startswith(prefix)}
 
 
@@ -358,12 +445,71 @@ ARCHIVE_REASONS = [('Ambiguous existing archive folder', 'MEHRDEUTIGER_ARCHIVORD
                    ('Archive path too long', 'PFAD_ZU_LANG', 'Archivpfad zu lang')]
 
 
+def pending_fields():
+    return {**dict.fromkeys(('category', 'subcategory', 'entity', 'archivePath', 'archiveRoute'), ''), 'archiveStatus': 'pending'}
+
+
+def planned_folder(root, row, config):
+    """Archive folder of a confirmed category without creating it. Raises when the folder is not unambiguous."""
+    if row.get('status') not in core.VALID or 'classified' not in row or '_source' not in row:
+        raise ValueError('Identity or category not approved')
+    route, entity = archive.selection(row['classified'], row['_source'], config)
+    current = root / '01_Fertig'
+    archive.plain_dir(current)
+    anchor = current.resolve(strict=True)
+    exists = True
+    for segment in route['path']:
+        part = entity if segment == '{entity}' else segment
+        if not exists:
+            current = current / part
+            continue
+        matches = [p for p in current.iterdir() if p.name.casefold() == part.casefold()]
+        if len(matches) > 1:
+            raise archive.ArchiveError('Ambiguous existing archive folder')
+        if not matches and segment == '{entity}':
+            candidates = [p for p in current.iterdir() if archive.SEG.fullmatch(p.name)]
+            if route['entity'] == 'provider':
+                matches = archive.provider_match(part, candidates)
+            if not matches and any(archive.similar_entity(part, p.name) for p in candidates):
+                raise archive.ArchiveError('Similar archive entity; verify and configure alias')
+        child = matches[0] if matches else current / part
+        if matches:
+            archive.plain_dir(child)
+            if not child.resolve(strict=True).is_relative_to(anchor):
+                raise archive.ArchiveError('Archive path outside root')
+        else:
+            exists = False
+        current = child
+    naming.check_name(row['index'], current)
+    return current
+
+
+def archive_or_review_folder(root, row, config):
+    """Create and return the archive folder with its XMP fields, or the review folder if there is no safe one."""
+    if row.get('status') not in core.VALID:
+        raise ValueError('Identity not approved')
+    if 'classified' in row and '_source' in row:
+        try:
+            expected = planned_folder(root, row, config)
+            folder, fields = archive.destination(root / '01_Fertig', row['classified'], row['_source'], config)
+            if folder != expected:
+                raise archive.ArchiveError('Archive changed since plan')
+            naming.check_name(row['index'], folder)
+            return folder, {**fields, 'archiveStatus': 'assigned'}
+        except (ValueError, OSError):
+            pass   # the document goes to review; folder_reason names the cause
+    folder = root / '02_Pruefen'
+    archive.plain_dir(folder)
+    naming.check_name(row['index'], folder)
+    return folder, pending_fields()
+
+
 def folder_reason(root, row, config):
     """F28: Grund, warum eine bestaetigte Kategorie nicht zu einem Archivordner fuehrt (read-only)."""
     if 'classified' not in row or '_source' not in row:
         return None
     try:
-        v46.proposed_destination(root, row, config)
+        planned_folder(root, row, config)
         return None
     except (ValueError, OSError) as exc:
         msg = str(exc)
@@ -383,7 +529,7 @@ def note_folder_problem(row, reason):
 def destination(root, row, config, settings):
     cfg = core.config_for(row.get('classified'), config)
     reason = folder_reason(root, row, cfg)
-    folder, _, fields = v46.destination(root, row, cfg)
+    folder, fields = archive_or_review_folder(root, row, cfg)
     route = cfg.get('routes', {}).get(fields.get('archiveRoute') or '')
     if route and fields.get('archivePath'):   # K22-05: Unterkategorie aus der Vorlage, nie der Ausstellerordner
         fields = dict(fields, subcategory=base.template_subcategory(route['path'], fields['archivePath'].split('/')))
@@ -402,7 +548,7 @@ def destination(root, row, config, settings):
                 if not target.resolve(strict=True).is_relative_to(b.resolve(strict=True)):
                     raise archive.ArchiveError('Archive path outside root')
                 folder = target
-                fields = {**v46.pending_fields(), 'category': 'Unsortiert', 'entity': sender,
+                fields = {**pending_fields(), 'category': 'Unsortiert', 'entity': sender,
                           'archivePath': 'Unsortiert/' + sender, 'archiveStatus': 'sender_fallback'}
             except (ValueError, OSError):
                 pass
@@ -493,7 +639,7 @@ def review_record(dest, row, token, batch_hash, part_hash):
 
 
 def persist_review(dest, row, token, batch_hash='', part_hash=''):
-    v46.atomic_json(dest.with_suffix(REVIEW_SUFFIX), review_record(dest, row, token, batch_hash, part_hash))
+    create_json(dest.with_suffix(REVIEW_SUFFIX), review_record(dest, row, token, batch_hash, part_hash))
 
 
 # ---------------------------------------------------------------- Analyse
@@ -663,12 +809,12 @@ def tag_part(src, dest, token, part_id):
     """R09: Auch Pruefdokumente ohne Index tragen Verarbeitungs- und Teilkennung im XMP (Wiederaufnahme)."""
     x = 'adobe:ns:meta/'
     rdf = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#'
-    for p_, u in [('x', x), ('rdf', rdf), ('ks', legacy.NS)]:
+    for p_, u in [('x', x), ('rdf', rdf), ('ks', base.NS)]:
         ET.register_namespace(p_, u)
     tree = ET.Element(f'{{{x}}}xmpmeta')
     desc = ET.SubElement(ET.SubElement(tree, f'{{{rdf}}}RDF'), f'{{{rdf}}}Description', {f'{{{rdf}}}about': ''})
     for k, v in (('processingId', token), ('sourcePartId', part_id), ('archiveStatus', 'review'), ('programVersion', VERSION)):
-        ET.SubElement(desc, f'{{{legacy.NS}}}{k}').text = v
+        ET.SubElement(desc, f'{{{base.NS}}}{k}').text = v
     with pymupdf.open(src) as doc:
         count = len(doc)
         doc.set_xml_metadata(ET.tostring(tree, encoding='unicode'))
@@ -705,7 +851,7 @@ def complete_part(root, journal, token, part_id, path):
                                               'grund_code': 'WIEDERAUFNAHME_ERGAENZT', 'grund': 'Pruefdatei nach Unterbrechung ergaenzt',
                                               'felder': {}, 'processingId': token, 'part_id': part_id}
             rec = dict(rec, file=Path(path).name, sha256=digest(path))
-            v46.atomic_json(side, rec)
+            create_json(side, rec)
             notes.append('pruefdatei')
     else:
         x = read_xmp(path)
@@ -781,7 +927,7 @@ def publish_part(journal, item, kind, src, folder, stem, record=None):
     journal.published(item['part_id'], dest, kind)
     if record is not None:
         _fault('vor_pruefdatei')
-        v46.atomic_json(dest.with_suffix(REVIEW_SUFFIX), dict(record, file=dest.name, sha256=digest(dest)))
+        create_json(dest.with_suffix(REVIEW_SUFFIX), dict(record, file=dest.name, sha256=digest(dest)))
     return dest
 
 
@@ -1289,7 +1435,7 @@ def proposed(root, row, config, settings):
         return False, '', ''
     cfg = core.config_for(row.get('classified'), config)
     try:
-        folder = v46.proposed_destination(root, row, cfg)
+        folder = planned_folder(root, row, cfg)
     except (ValueError, OSError, KeyError):
         reason = folder_reason(root, row, cfg)
         if reason:

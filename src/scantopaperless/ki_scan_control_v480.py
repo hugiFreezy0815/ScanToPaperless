@@ -41,7 +41,6 @@ import ki_scan_names_v472 as names
 from ki_scan_quality_v46_r24 import LocalModel
 
 ROOT = base.ROOT
-scan.legacy.ROOT = ROOT
 PROGRAM = ROOT / 'Programm'
 STOP = PROGRAM / 'stop.request'
 ABBRUCH = PROGRAM / 'ki_abbruch.request'   # K22 (W23): laufende KI-Anfrage abbrechen
@@ -102,7 +101,7 @@ def _daily_emit(handler):
 
 def setup_logging(root=None):
     import logging
-    scan.legacy.setup_logging(root or ROOT)
+    scan.setup_logging(root or ROOT)
     for h in logging.getLogger().handlers:
         if type(h).__name__ == 'DailyLog':       # K22 (F32): neue Tagesdateien mit BOM, damit PowerShell 5.1 sie als UTF-8 liest
             h.emit = _daily_emit(h)

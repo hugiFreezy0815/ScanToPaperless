@@ -41,7 +41,10 @@ every push: start it by hand at the end of the step (see "Test levels" in the [R
      2. (done) Drop the V4.7.3 comparison from `ki_scan_ursache_v480`, then delete `ki_scan_core_v473`. The analysis
         tool stays; its anonymous report has the new format `ursachenanalyse-2`. `tests/unit/test_cause_analysis.py`
         runs its self-test, which nothing did before.
-     3. `ki_scan_v46` and `ki_scan_v45`: move what V4.8 uses into the pipeline and archive modules.
+     3. (done) Move what V4.8 used from `ki_scan_v45` and `ki_scan_v46`, then delete both: publishing, log and folder
+        choice into `ki_scan_v480`; `clean`, `date_value`, `title` and the path check into `ki_scan_naming_v480`; the
+        XMP namespace into `ki_scan_base_v480`. `v46.atomic_json` is now `create_json`, because it never replaces a
+        file. `tests/unit/test_filing.py` covers "never overwrite" and interrupted writes.
      4. `ki_scan_final_v46`, `ki_scan_identity_v46_r26` and `ki_scan_quality_v46_r24` into the analysis core.
      5. `ki_scan_ocr_repair_v46`, `ki_scan_ocr_v46` and `ki_scan_text_v46` into the V4.8 OCR and text code.
 

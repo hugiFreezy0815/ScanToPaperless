@@ -28,13 +28,11 @@ import ki_scan_temp_v480 as tempjobs
 import ki_scan_categories_v480 as cats
 import ki_scan_db_v480 as kdb
 import ki_scan_naming_v480 as naming
-import ki_scan_v45 as legacy
-import ki_scan_v46 as v46
 
 INDEX_FILE = 'archivindex_v480.json'
 SNAPSHOT_FILE = 'archivbestand_v480.json'
 ABGLEICH_FILE = 'abgleich_offen_v480.json'
-NS = legacy.NS
+NS = base.NS
 RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#'
 X = 'adobe:ns:meta/'
 DATE_RE = re.compile(r'(\d{4})-(\d{2})-(\d{2})\Z')
@@ -578,7 +576,7 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
         if new['datum'] != cur['datum']:
             if x.get('documentDateDecision'):
                 xu['documentDateDecision'] = None
-            xu.update(documentdate=v46.date_value({'datum': new['datum'], 'precision': prec}), documentDatePrecision=prec,
+            xu.update(documentdate=naming.date_value({'datum': new['datum'], 'precision': prec}), documentDatePrecision=prec,
                       documentDateSource='manuell',
                       documentDateStatus='DATE_VALID' if prec == 'day' else 'DATE_PENDING',
                       documentDateRole='issue' if prec != 'unknown' else 'uncertain')
@@ -592,9 +590,9 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
         if any(k in xu for k in ('provider', 'documentType', 'subject', 'documentdate')):
             a = {'datum': new['datum'], 'precision': prec, 'absender': new['absender'], 'dokumentart': new['dokumentart'],
                  'betreff': new['betreff']}
-            xu['typeOfDocument'] = v46.title(a)
-            mu = {'title': v46.title(a), 'author': new['absender'], 'subject': new['betreff'],
-                  'keywords': ', '.join([v46.date_value(dict(a)), new['absender'], new['dokumentart']])}
+            xu['typeOfDocument'] = naming.title(a)
+            mu = {'title': naming.title(a), 'author': new['absender'], 'subject': new['betreff'],
+                  'keywords': ', '.join([naming.date_value(dict(a)), new['absender'], new['dokumentart']])}
         it.update(neu=new, xmp=xu, meta=mu, ziel_rel=target_rel, ziel_stem=stem,
                   felder=[k for k in FIELD_LABELS if new.get(k) != cur.get(k)])
         if not xu:
