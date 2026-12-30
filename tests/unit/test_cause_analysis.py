@@ -75,7 +75,8 @@ class ModuleList(unittest.TestCase):
                     imported |= {alias.name for alias in node.names}
                 elif isinstance(node, ast.ImportFrom) and node.module:
                     imported.add(node.module)
-            missing = {m for m in imported if m.startswith(('ki_scan_', 'archive_v4')) and f'{m}.py' not in files}
+            product = {m for m in imported if m.startswith(('ki_scan_', 'archive_v4', 'analysis_'))}
+            missing = {m for m in product if f'{m}.py' not in files}
             self.assertEqual(missing, set(), name)
 
     def test_installer_lists_existing_files(self) -> None:

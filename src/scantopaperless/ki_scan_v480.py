@@ -42,7 +42,7 @@ import ki_scan_rules_v480 as rules
 import ki_scan_scoring_v480 as scoring
 import ki_scan_names_v472 as names
 from ki_scan_ocr_v46 import inspect_page
-from ki_scan_quality_v46_r24 import SMALL, LARGE
+from analysis_basics import SMALL, LARGE
 
 VERSION = base.VERSION
 ROOT = base.ROOT

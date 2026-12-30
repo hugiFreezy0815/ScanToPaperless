@@ -123,7 +123,7 @@ CORR_STATES = {'vorbereitet', 'laufend', 'abgeschlossen', 'fehlgeschlagen_zuruec
                'abgebrochen_rueckstellung_unvollstaendig'}
 LANGS = {'deu', 'eng+deu', 'fra+deu', 'ita+deu', 'deu+eng+fra+ita'}
 FIELDS_PROV = {'absender', 'dokumentart', 'betreff'}
-PROGRAM_FILES = {'archive_v4.py', 'ki_scan_v45.py', 'ki_scan_v46.py', 'ki_scan_v473.py', 'ki_scan_core_v473.py', 'ki_scan_progress_v473.py',
+PROGRAM_FILES = {'analysis_basics.py', 'archive_v4.py', 'ki_scan_v45.py', 'ki_scan_v46.py', 'ki_scan_v473.py', 'ki_scan_core_v473.py', 'ki_scan_progress_v473.py',
                  'ki_scan_names_v472.py', 'ki_scan_date_v46.py', 'ki_scan_final_v46.py', 'ki_scan_identity_v46_r26.py',
                  'ki_scan_ocr_repair_v46.py', 'ki_scan_ocr_v46.py', 'ki_scan_quality_v46_r24.py', 'ki_scan_review_v46.py',
                  'ki_scan_text_v46.py', 'ki_scan_scoring_v473.py', 'ki_scan_control_v473.py', 'ki_scan_diagnose_v4732.py',

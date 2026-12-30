@@ -45,7 +45,13 @@ every push: start it by hand at the end of the step (see "Test levels" in the [R
         choice into `ki_scan_v480`; `clean`, `date_value`, `title` and the path check into `ki_scan_naming_v480`; the
         XMP namespace into `ki_scan_base_v480`. `v46.atomic_json` is now `create_json`, because it never replaces a
         file. `tests/unit/test_filing.py` covers "never overwrite" and interrupted writes.
-     4. `ki_scan_final_v46`, `ki_scan_identity_v46_r26` and `ki_scan_quality_v46_r24` into the analysis core.
+     4. (done) Move what V4.8 used from `ki_scan_final_v46`, `ki_scan_identity_v46_r26` and `ki_scan_quality_v46_r24`,
+        then delete all three. The prompts, the check of the proposals and the original date text are in the analysis
+        core. Text evidence, bounded requests and the Ollama connection are in the new `analysis_basics`, because the
+        model transport, progress, names and naming modules need them too and must not depend on the core. The
+        prompts are unchanged; `tests/unit/test_analysis_basics.py` pins them by hash. `ki_scan_names_v472` and
+        `ki_scan_progress_v473` only changed an import, so they are in `NEW_FILES` now. Nothing imports
+        `ki_scan_ocr_repair_v46` any more; item 5 removes it.
      5. `ki_scan_ocr_repair_v46`, `ki_scan_ocr_v46` and `ki_scan_text_v46` into the V4.8 OCR and text code.
 
      `ki_scan_date_v46`, `ki_scan_names_v472`, `ki_scan_progress_v473` and `archive_v4` are kept and only renamed in
