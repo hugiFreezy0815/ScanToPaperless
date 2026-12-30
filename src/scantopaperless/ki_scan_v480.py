@@ -41,7 +41,6 @@ import ki_scan_progress_v473 as prog
 import ki_scan_rules_v480 as rules
 import ki_scan_scoring_v480 as scoring
 import ki_scan_names_v472 as names
-from ki_scan_ocr_v46 import inspect_page
 from analysis_basics import SMALL, LARGE
 
 VERSION = base.VERSION
@@ -210,7 +209,7 @@ def split(src, work, token, original_hash, drop_blank=False):
             if is_marker(page):
                 markers.append(n + 1)
                 emit()
-            elif drop_blank and inspect_page(page).status == 'NEAR_BLANK':
+            elif drop_blank and ocr.near_blank(page):
                 blanks.append(n + 1)
             else:
                 current.append(n)

@@ -59,7 +59,7 @@ NEW_FILES = ['ki_scan_base_v480.py', 'ki_scan_ocr_v480.py', 'ki_scan_model_v480.
              'Test_K18_T_Ordnervorschau.py', 'Selbsttest_K23_V480.py',
              # K24: shared basics of the AI analysis; the other two are V4.7 files whose imports changed
              'analysis_basics.py', 'ki_scan_names_v472.py', 'ki_scan_progress_v473.py']
-BASE_FILES = ['archive_v4.py', 'ki_scan_date_v46.py', 'ki_scan_ocr_repair_v46.py', 'ki_scan_ocr_v46.py', 'ki_scan_text_v46.py']
+BASE_FILES = ['archive_v4.py', 'ki_scan_date_v46.py']
 V473_CORE_HASH = '8e6cf5f7f44ce1a2aa2fed40bc2dd7fc96090f106ac14824ca6b5fba5e38d733'
 DATA_FILES = ['ki_scan_v473_einstellungen.json', 'ki_scan_v480_einstellungen.json', 'namen_v472.json', 'kategorien.json',
               'kategorie_lernen_v480.json', 'ergaenzungen_v480.json', 'abkuerzungen_v480.json', 'migrationen.json', 'korrekturen_v480.jsonl',

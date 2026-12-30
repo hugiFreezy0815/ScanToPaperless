@@ -208,10 +208,10 @@ def main():
     import ki_scan_v480 as scan
     import ki_scan_actions_v480 as actions
     import ki_scan_names_v472 as names
-    import ki_scan_text_v46, ki_scan_date_v46, ki_scan_ocr_v46
+    import ki_scan_date_v46
 
     print('Modultests')
-    for module in (ki_scan_text_v46, ki_scan_date_v46, ki_scan_ocr_v46, names):
+    for module in (ki_scan_date_v46, names):
         module.selftest()
     ok('F01-F03/F12/F15-F18', 'Namensregister V4.7.2 unveraendert (Rechtsformen, Trennregeln, gepruefte Typaenderung)')
     core.selftest()
