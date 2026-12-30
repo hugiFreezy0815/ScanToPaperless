@@ -213,7 +213,7 @@ def lauf(wurzel, anzahl):
                 sicher = pfad.read_bytes()
             originale[base.sha256(pfad)] = s
             assert verarbeite(pfad, str(s)), f'Stapel {s} nicht verarbeitet'
-        # absichtliche Kopien: dasselbe Dokument als eigener Stapel (anderer Dateiinhalt) -> zweites Exemplar erwartet
+        # absichtliche Kopien: dasselbe Dokument als eigener Stapel (anderer Dateiinhalt) -> zweites Exemplar in der Pruefung erwartet
         for d in [d for d in docs if d['kopie']]:
             pfad = root / '00_Eingang' / f"Kopie_{d['id']}.pdf"
             baue_stapel(pfad, [d], scan.MARK)
@@ -256,8 +256,9 @@ def lauf(wurzel, anzahl):
             fehler.append(f"{d['id']}: Seitenfolge oder Trennung falsch")
         zustaende = {x[0] for o in orte for x in o}
         soll = 'pruefung' if d['ohne_absender'] else 'abgelegt'
-        if zustaende != {soll}:
-            fehler.append(f"{d['id']}: Endzustand {sorted(zustaende)} statt {soll}")
+        erlaubt = {soll, 'pruefung'} if d['kopie'] else {soll}      # a copy of a filed document goes to review (#4)
+        if zustaende != erlaubt:
+            fehler.append(f"{d['id']}: Endzustand {sorted(zustaende)} statt {sorted(erlaubt)}")
         endzustand[soll] += 1
         gruppen[d['id']] = sorted(str(p.relative_to(root)) for p in dateien)
     fremd = len(wo) - len({h for v in soll_seiten.values() for h in v})
