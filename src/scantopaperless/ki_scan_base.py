@@ -443,16 +443,16 @@ class BatchJournal:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         atomic_json(self.path, self.data)
 
-    def intent(self, part_id, kind, folder, stem, record=None):
+    def intent(self, part_id, kind, folder, stem, record=None, history=None):
         """R09: Absicht VOR der Veroeffentlichung speichern (bei Pruefdokumenten mit dem Inhalt der Pruefdatei)."""
         self.data['teile'][part_id] = {'status': 'wird_veroeffentlicht', 'art': kind, 'ordner': str(folder), 'stem': stem,
-                                       'pruefdatei': record, 'zeit': dt.datetime.now().astimezone().isoformat(timespec='seconds')}
+                                       'pruefdatei': record, 'history': history, 'zeit': dt.datetime.now().astimezone().isoformat(timespec='seconds')}
         self.save()
 
     def published(self, part_hash, dest, kind):
         old = self.data['teile'].get(part_hash) or {}
         self.data['teile'][part_hash] = {'status': 'veroeffentlicht', 'ziel': str(dest), 'art': kind, 'sha256': sha256(dest),
-                                         'pruefdatei': old.get('pruefdatei'),
+                                         'pruefdatei': old.get('pruefdatei'), 'history': old.get('history'),
                                          'zeit': dt.datetime.now().astimezone().isoformat(timespec='seconds')}
         self.save()
 
@@ -934,6 +934,7 @@ class CorrectionJournal:
                     raise
                 else:
                     self._sync_index(entry)   # K22-03: gemeinsam fuer alle Schreiber, noch unter der Sperre
+                    self._record_history(entry)
             finally:
                 self._active.discard(entry['id'])
 
@@ -1118,7 +1119,22 @@ class CorrectionJournal:
             entry['rueckgaengig'] = self.now()
             entry['rueckgaengig_us'] = dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f')   # K16: Reihenfolge fuer DB-Wiederherstellung
         self.save(entry)
+        if mode == 'ruecknahme' and not problems and entry.get('history'):
+            self._record_history(entry, undone=True)
         return problems
+
+    def _record_history(self, entry, *, undone=False):
+        """Add the correction to the decision history. It is in the journal entry first, from where it can be restored."""
+        import history
+        if undone:
+            new = history.undo(entry)
+        else:
+            import ki_scan as scan
+            new = history.correction(entry, self.root, scan.read_xmp)
+        if new:
+            entry['history'] = entry.get('history', []) + new
+            self.save(entry)
+            history.record(self.root, new)
 
     def _sync_index(self, entry):
         """K18: Index in der Datenbank (Zwischenspeicher) nach der Rueckstellung an die Dateien anpassen. Ein Fehler hier

@@ -21,6 +21,7 @@ import uuid
 from collections import Counter
 from pathlib import Path
 
+import history
 import ki_scan_actions as actions
 import ki_scan_archive as arc
 import ki_scan_base as base
@@ -252,6 +253,7 @@ def document_details(root, pdf):
         if files & set(names):
             changes.append(f"{e['zeit'][:16].replace('T', ' ')} {e['beschreibung']} [{e.get('status')}]")
     out.append(('Aenderungen', '\n'.join(changes[-10:]) if changes else 'keine'))
+    out.append(('Entscheidungsverlauf', history.describe(history.trace(root, history.document_id(x))) or 'keiner aufgezeichnet'))
     return out
 
 
