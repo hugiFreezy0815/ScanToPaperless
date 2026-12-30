@@ -19,6 +19,7 @@ WHITE = (1, 1, 1)
 
 
 class PageKindTest(unittest.TestCase):
+    """The kind decides whether a page is recognised again and whether it may be removed as blank."""
 
     def check(self, blank: bool, kind: str, *, text: str = '', color: tuple[float, ...] = (0, 0, 0),
               square: float = 0) -> None:
@@ -27,8 +28,23 @@ class PageKindTest(unittest.TestCase):
             if text:
                 page.insert_text((50, 50), text, color=color)
             if square:
-                page.draw_rect(pymupdf.Rect(50, 100, 50 + square, 100 + square), fill=(0, 0, 0), color=None)
+                page.draw_rect(pymupdf.Rect(50, 100, 50 + square, 100 + square), fill=color, color=None)
             self.assertEqual((ocr.near_blank(page), ocr.classify(page)), (blank, kind))
+
+    def test_limits_are_unchanged(self) -> None:
+        self.assertEqual((ocr.MIN_ALNUM, ocr.BLANK_INK), (25, 0.0005))
+
+    def test_text_over_an_image_is_a_scan(self) -> None:
+        with pymupdf.open() as doc:
+            page = doc.new_page()
+            page.insert_text((50, 50), 'Invoice date and provider are visible here.')
+            pixmap = pymupdf.Pixmap(pymupdf.csGRAY, pymupdf.IRect(0, 0, 20, 20))
+            pixmap.clear_with(0)
+            page.insert_image(pymupdf.Rect(100, 100, 200, 200), pixmap=pixmap)
+            self.assertEqual(ocr.classify(page), 'scan')
+
+    def test_light_grey_content_is_not_blank(self) -> None:
+        self.check(False, 'scan', square=100, color=(0.7, 0.7, 0.7))
 
     def test_empty_page_and_a_speck_of_dust_are_blank(self) -> None:
         self.check(True, 'leer')
