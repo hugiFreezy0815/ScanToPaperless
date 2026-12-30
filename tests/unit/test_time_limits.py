@@ -75,10 +75,9 @@ class Base(unittest.TestCase):
     def use_stub(self) -> Path:
         stub, log = self.folder / 'stub.py', self.folder / 'checked.txt'
         stub.write_text(STUB.format(source=str(Path(self.check.__file__).parent), log=str(log)), encoding='utf-8')
-        for name, value in (('SCRIPT', stub), ('PAGE_LIMIT_S', 1.5)):
-            context = patch.object(self.check, name, value)
-            context.__enter__()
-            self.addCleanup(context.__exit__, None, None, None)
+        context = patch.object(self.check, 'SCRIPT', stub)
+        context.__enter__()
+        self.addCleanup(context.__exit__, None, None, None)
         return log
 
 
@@ -95,7 +94,8 @@ class CheckerTest(Base):
 
     def test_hang_and_crash_are_tried_twice_and_the_next_file_works(self) -> None:
         log = self.use_stub()
-        self.assertEqual(self.checker.check(self.written('hang.pdf')), 'REVIEW_PDF_TIME')
+        with patch.object(self.check, 'PAGE_LIMIT_S', 1.5):     # only here: a crash can take longer to be noticed
+            self.assertEqual(self.checker.check(self.written('hang.pdf')), 'REVIEW_PDF_TIME')
         self.assertEqual(self.checker.check(self.written('crash.pdf')), 'REVIEW_PDF_CRASH')
         self.assertEqual(self.checker.check(self.written('once.pdf')), '')
         self.assertEqual(self.checker.check(self.written('good.pdf')), '')
