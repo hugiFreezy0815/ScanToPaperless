@@ -65,7 +65,7 @@ jobs:
       # The acceptance test runs it with 110 documents. The short version finds a broken balance much earlier.
       - name: Long-run test, short version
         if: ${{ !cancelled() && steps.regression.conclusion != 'skipped' }}
-        run: python -B Dauerlauf_W26.py --dokumente 40
+        run: python -B Dauerlauf.py --dokumente 40
       - name: Performance comparison script
         if: ${{ !cancelled() && steps.regression.conclusion != 'skipped' }}
         run: python -B Test_Messvergleich.py

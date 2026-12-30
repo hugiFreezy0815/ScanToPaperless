@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(REPOSITORY / 'tools'), str(REPOSITORY / 'installer')]
@@ -44,9 +45,14 @@ class InstallationTest(unittest.TestCase):
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
+        self.root = Path(folder.name) / 'KI-Scan'
         self.program = self.root / 'Programm'
-        self.program.mkdir()
+        self.program.mkdir(parents=True)
+        package = Path(folder.name) / 'package'                   # the installer works next to the files it installs
+        assemble_package.assemble(package)
+        patcher = patch.multiple(installer, HERE=package)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def write(self, name: str, text: str) -> None:
         (self.program / name).write_text(text, encoding='utf-8')
@@ -69,10 +75,8 @@ class InstallationTest(unittest.TestCase):
 
     def test_changed_base_file_stops_the_update_under_its_old_name(self) -> None:
         """As before: the update refuses to replace a routing file that was changed on this computer."""
-        delivered = REPOSITORY / 'src' / 'scantopaperless' / 'archive_routing.py'
-        (installer.HERE, before) = (delivered.parent, installer.HERE)
-        self.addCleanup(setattr, installer, 'HERE', before)
-        for text, refused in ((delivered.read_text(encoding='utf-8'), False), ('# changed', True)):
+        delivered = (installer.HERE / 'archive_routing.py').read_text(encoding='utf-8')
+        for text, refused in ((delivered, False), ('# changed', True)):
             self.write('archive_v4.py', text)
             errors = installer.preflight(self.root, require_models=False)[0]
             self.assertEqual(any(e.startswith('archive_v4.py weicht') for e in errors), refused, errors)
