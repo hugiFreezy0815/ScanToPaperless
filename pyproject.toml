@@ -16,7 +16,6 @@ extend-exclude = [
     "src/scantopaperless/ki_scan_betrieb_v480.py",
     "src/scantopaperless/ki_scan_categories_v480.py",
     "src/scantopaperless/ki_scan_control_v480.py",
-    "src/scantopaperless/ki_scan_core_v473.py",
     "src/scantopaperless/ki_scan_core_v480.py",
     "src/scantopaperless/ki_scan_date_v46.py",
     "src/scantopaperless/ki_scan_db_v480.py",
