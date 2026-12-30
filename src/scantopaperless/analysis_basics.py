@@ -7,6 +7,7 @@ import json
 import re
 import unicodedata
 import urllib.request
+from collections.abc import Iterator
 
 import jsonschema
 
@@ -41,13 +42,15 @@ def contains(name, text):
     return bool(norm(name) and re.search(r'(?<!\w)' + re.escape(norm(name)) + r'(?!\w)', norm(text)))
 
 
-def windows(text):
+def windows(text: str) -> Iterator[tuple[int, int]]:
     """Cover a page completely with overlapping excerpts of limited length; yields (start, end).
 
     A cut is moved back to the last line break, or else the last space, in the final quarter of the excerpt.
     """
+    if not text.strip():
+        return
     start = 0
-    while text.strip():
+    while True:
         end = min(start + WINDOW_LIMIT, len(text))
         if end < len(text):
             earliest = start + WINDOW_LIMIT * 3 // 4
