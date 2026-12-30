@@ -43,6 +43,7 @@ import ki_scan_scoring as scoring
 import ki_scan_names as names
 import pdf_check
 import pdf_update
+import possible_duplicates
 from analysis_basics import SMALL, LARGE
 
 VERSION = base.VERSION
@@ -63,7 +64,7 @@ REASON_CODES = {'REVIEW': 'IDENTITAET_UNGEKLAERT', 'REVIEW_SENDER': 'ABSENDER_BE
                 'REVIEW_NO_PAGES': 'PDF_OHNE_SEITEN', 'REVIEW_SIGNATURE': 'PDF_SIGNATUR_SPERRT',
                 'REVIEW_FILE_LIMIT': 'PDF_DATEI_ZU_GROSS', 'REVIEW_PAGE_LIMIT': 'PDF_ZU_VIELE_SEITEN',
                 'REVIEW_IMAGE_LIMIT': 'PDF_BILD_ZU_GROSS', 'REVIEW_PDF_TIME': 'PDF_ZEITLIMIT', 'REVIEW_PDF_CRASH': 'PDF_ABSTURZ',
-                'REVIEW_TIME_LIMIT': 'ANALYSE_ZEITLIMIT'}
+                'REVIEW_TIME_LIMIT': 'ANALYSE_ZEITLIMIT', 'REVIEW_DUPLICATE': 'MOEGLICHES_DUPLIKAT'}
 UNSAFE = ('REVIEW_PDF_TIME', 'REVIEW_PDF_CRASH')     # never open these files again, only move them
 # Why a file was not split into documents; shown as the reason in the review tab.
 UNREADABLE = {
@@ -142,7 +143,7 @@ def publish(src, folder, stem):
         for i in range(1, 10000):
             dest = folder / (stem + ('' if i == 1 else f'_{i:03d}') + '.pdf')
             try:
-                os.rename(temp, dest)
+                base.when_unlocked(lambda target=dest: os.rename(temp, target))
             except FileExistsError:
                 continue
             return dest
@@ -161,7 +162,7 @@ def create_json(path, value):
             os.fsync(f.fileno())
         if os.name != 'nt':
             raise RuntimeError('Windows required for publication')
-        os.rename(temp, path)
+        base.when_unlocked(lambda: os.rename(temp, path))
     finally:
         temp.unlink(missing_ok=True)
 
@@ -1269,6 +1270,11 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                             journal.published(item['part_id'], dup, 'duplikat')
                             event(token, 'Part duplicate', part=n)
                             continue
+                        twin = None if fields['archiveStatus'] == 'pending' else possible_duplicates.find(best, stem, index.values())
+                        if twin:
+                            row.update(status='REVIEW_DUPLICATE', reason='Moeglicherweise schon abgelegt: '
+                                       + Path(twin).relative_to(root).as_posix())
+                            raise core.Review('Possible duplicate')
                         output = work / f'indexed-{n}.pdf'
                         info = row.get('dateiname_info') or {}
                         with timer.step('metadaten'):
@@ -1311,6 +1317,7 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                         reviewed += 1
                     else:
                         archived += 1
+                        index[item['part_id']] = dest
                         if row['index'].get('date_status') != 'DATE_VALID':
                             supplement_add(root, dest, token, item['part_id'], row['index'].get('date_grund') or 'DATUM_OFFEN',
                                            date_hints(item))
@@ -1367,7 +1374,7 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
     _fault('vor_abschluss')                           # K23 (F11): alles abgelegt, Journal und Eingang noch offen
     with base.write_lock(root, PIPE_LOCK_S):
         if src is not None and Path(src).exists():
-            Path(src).unlink()
+            base.when_unlocked(Path(src).unlink, src)
         journal.finish()
         _index_nachfuehren(root, journal)
     event(token, 'Complete', seconds=round(time.monotonic() - started, 2))

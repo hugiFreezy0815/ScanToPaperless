@@ -188,14 +188,15 @@ class PipelineTest(Base):
 
         def run() -> tuple[list[str], int]:
             requests.clear()
-            before = len(list((self.root / '01_Fertig').rglob('*.pdf')))
+            for filed in (self.root / '01_Fertig').rglob('*.pdf'):
+                filed.unlink()      # otherwise the document is a possible duplicate
             path = self.root / '00_Eingang' / 'a.pdf'
             path.write_bytes(self.written('x.pdf').read_bytes() + b'\n' * run.count)
             run.count += 1
             known = {r['pdf'] for r in self.actions.review_documents(self.root)}
             self.assertTrue(self.scan.process(path, self.root, TimedModel(1)))
             codes = [r['grund_code'] for r in self.actions.review_documents(self.root) if r['pdf'] not in known]
-            return codes, len(list((self.root / '01_Fertig').rglob('*.pdf'))) - before
+            return codes, len(list((self.root / '01_Fertig').rglob('*.pdf')))
         run.count = 0
 
         self.assertEqual(run(), ([], 1))

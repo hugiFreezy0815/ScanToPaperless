@@ -9,6 +9,7 @@
 Keine Dokumentinhalte in Protokollen."""
 import datetime as dt
 import os
+import re
 import shutil
 from pathlib import Path
 import ki_scan_base as base
@@ -74,9 +75,23 @@ def bestandsabweichungen(root, stand=None):
     return out
 
 
-def startpruefung(root, abweichungen=True):
+def leftovers(root):
+    """Files and folders that the processing left behind when it was interrupted. Only complete if no processing runs.
+
+    Other temporary folders are not listed: an open window may still need them, for example for an OCR preview.
+    """
+    root = Path(root)
+    working = [p for p in (root / '05_Temp').glob('*') if re.match(r'(\d{8}-\d{6}-[0-9a-f]{10}|wiederholung)-', p.name)]
+    copies = [Path(folder) / name for top in ('01_Fertig', '02_Pruefen', '03_Originale')
+              for folder, _dirs, names in os.walk(root / top) for name in names
+              if name.startswith('.ki-scan-') and name.endswith('.tmp')]
+    return sorted(working + copies)
+
+
+def startpruefung(root, abweichungen=True, processing=None):
     """Beim Start: Speicherziel, Datenbank, offene Vorgaenge, fehlende Archivdateien. Schreibt nichts.
-    Rueckgabe {'blockiert': bool, 'befunde': [{'code', 'stufe', 'anzahl', 'text'}]}."""
+    Rueckgabe {'blockiert': bool, 'befunde': [{'code', 'stufe', 'anzahl', 'text'}]}.
+    processing: False if the caller itself makes sure that no processing runs."""
     root = Path(root)
     out = []
 
@@ -119,6 +134,13 @@ def startpruefung(root, abweichungen=True):
             len(lage['verwaist']))
     if lage['unklar']:
         add('OFFENE_STAPEL', 'warnung', 'Stapel mit unklarem Zustand: KI-Scan beenden und erneut pruefen.', len(lage['unklar']))
+    if processing is None:
+        processing = base.watcher_running(root) is not False
+    rest = leftovers(root) if speicher_ok and not processing and not lage['verwaist'] else []
+    if rest:
+        add('RESTE', 'warnung', 'Zwischendateien einer unterbrochenen Verarbeitung; sie werden nicht mehr gebraucht und koennen '
+                                'geloescht werden: ' + ', '.join(p.relative_to(root).as_posix() for p in rest[:5])
+            + (' ...' if len(rest) > 5 else ''), len(rest))
     halb = len(base.CorrectionJournal(root).incomplete())
     if halb:
         add('OFFENE_KORREKTUREN', 'warnung', 'Unvollstaendig zurueckgestellte Korrektur(en): Reiter Korrekturen.', halb)

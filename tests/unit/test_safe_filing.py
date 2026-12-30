@@ -1,0 +1,281 @@
+"""Tests for safe filing: a stop at any file operation, locked files, leftovers and possible duplicates (#4).
+
+Usage (from the repository root): python -B -m unittest discover -s tests/unit
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import importlib
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+
+REPOSITORY = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPOSITORY / 'tests' / 'reference'))
+import case_files  # noqa: E402 - found through the path added above
+import reference_run  # noqa: E402
+
+CASE = case_files.load('R18_*')[0]
+UNDATED = case_files.load('R11_*')[0]      # is filed with an entry in the list of missing dates
+
+
+class PowerCutError(BaseException):
+    """The program is gone: no code of the product may handle this."""
+
+
+class FilingCase(unittest.TestCase):
+    case = CASE
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.mods = reference_run.engine._import_product()
+        cls.scan = cls.mods['scan']
+        cls.base = importlib.import_module('ki_scan_base')
+        cls.actions = importlib.import_module('ki_scan_actions')
+
+    def setUp(self) -> None:
+        for context in (reference_run.engine._quiet_logging(), reference_run.engine._portable(self.mods)):
+            context.__enter__()
+            self.addCleanup(context.__exit__, None, None, None)
+        self.new_root(self.case)
+
+    def new_root(self, case: dict[str, Any]) -> None:
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.root = self.mods['k22'].neue_wurzel(Path(folder.name))
+        self.inbox = self.root / '00_Eingang'
+        self.inbox.mkdir()
+        reference_run._prepare(self.mods, self.root, case)
+        self.model = reference_run.simulated_model(self.mods, case['model'])
+
+    def scanned(self, pages: list[list[Any]] | None = None, name: str = 'a.pdf') -> Path:
+        path = self.inbox / name
+        reference_run.write_pdf(path, pages or self.case['pages'])
+        return path
+
+    def filed(self) -> list[Path]:
+        return sorted((self.root / '01_Fertig').rglob('*.pdf'))
+
+    def reviews(self) -> list[dict[str, Any]]:
+        return self.actions.review_documents(self.root)
+
+
+class InterruptionTest(FilingCase):
+
+    @contextlib.contextmanager
+    def stop_at(self, number: int | None, error: Callable[[], BaseException], *, after: bool) -> Iterator[list[str]]:
+        """Let the file operation with this number fail; `after`: once it is done. Collects all operations."""
+        done: list[str] = []
+
+        def watched(name: str, original: Callable[..., Any], affects: Callable[..., bool]) -> Callable[..., Any]:
+            def call(*args: Any, **kwargs: Any) -> Any:
+                if not affects(*args):
+                    return original(*args, **kwargs)
+                done.append(name)
+                hit = len(done) == number
+                if hit and not after:
+                    raise error()
+                result = original(*args, **kwargs)
+                if hit:
+                    raise error()
+                return result
+            return call
+
+        def in_inbox(path: Path, *_: Any) -> bool:
+            return Path(path).parent == self.inbox
+
+        def always(*_: Any) -> bool:
+            return True
+        with patch.object(self.scan, 'publish', watched('publish', self.scan.publish, always)), \
+                patch.object(self.scan, 'create_json', watched('create_json', self.scan.create_json, always)), \
+                patch.object(self.base, 'atomic_json', watched('atomic_json', self.base.atomic_json, always)), \
+                patch.object(Path, 'unlink', watched('unlink', Path.unlink, in_inbox)):
+            yield done
+
+    def restart(self, path: Path) -> None:
+        """What the user does after an interruption: continue the open batch, then process what is in the inbox."""
+        for journal in self.base.open_batches(self.root):
+            self.assertTrue(self.scan.process(None, self.root, self.model, resume_journal=journal))
+        if path.exists():
+            self.assertTrue(self.scan.process(path, self.root, self.model))
+
+    def check_every_step(self, case: dict[str, Any], error: Callable[[], BaseException], *, after: bool) -> None:
+        self.new_root(case)
+        with self.stop_at(None, error, after=False) as operations:
+            self.assertTrue(self.scan.process(self.scanned(case['pages']), self.root, self.model))
+        self.assertGreater(len(operations), 5)
+        for number, name in enumerate(operations, 1):
+            with self.subTest(case['id'], number=number, operation=name):
+                self.new_root(case)
+                path = self.scanned(case['pages'])
+                content = path.read_bytes()
+                with self.stop_at(number, error, after=after), contextlib.suppress(PowerCutError, OSError):
+                    self.scan.process(path, self.root, self.model)
+                self.check_nothing_lost(path, content)
+                self.restart(path)
+                self.check_nothing_lost(path, content)
+                self.assertFalse(path.exists())
+                self.assertEqual(self.base.open_batches(self.root), [])
+                self.assertEqual((len(self.filed()), len(self.reviews())), (1, 0))
+                supplement = self.base.read_json(self.root / 'Programm' / self.base.SUPPLEMENT_FILE, {})
+                self.assertEqual(len(supplement.get('eintraege', {})), int(case is UNDATED))
+
+    def check_nothing_lost(self, path: Path, content: bytes) -> None:
+        originals = list((self.root / '03_Originale').glob('*.pdf'))
+        self.assertTrue(path.exists() or originals)
+        for original in originals:
+            self.assertEqual(hashlib.sha256(original.read_bytes()).digest(), hashlib.sha256(content).digest())
+
+    def test_power_cut_after_every_file_operation(self) -> None:
+        for case in (CASE, UNDATED):
+            self.check_every_step(case, PowerCutError, after=True)
+
+    def test_disk_full_at_every_file_operation(self) -> None:
+        for case in (CASE, UNDATED):
+            self.check_every_step(case, lambda: OSError(28, 'No space left on device'), after=False)
+
+
+class LockedFileTest(FilingCase):
+
+    def setUp(self) -> None:
+        super().setUp()
+        for context in (patch.object(self.base, 'LOCKED_WAIT_S', 0.5), patch.object(self.base.time, 'sleep')):
+            context.__enter__()
+            self.addCleanup(context.__exit__, None, None, None)
+
+    def test_short_lock_is_waited_for(self) -> None:
+        answers = [PermissionError(13, 'in use'), PermissionError(13, 'in use'), 'done']
+
+        def operation() -> str:
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        self.assertEqual(self.base.when_unlocked(operation), 'done')
+
+    def test_other_errors_and_long_locks_are_reported(self) -> None:
+        for error in (FileExistsError(17, 'exists'), OSError(28, 'full'), PermissionError(13, 'in use')):
+            with self.subTest(type(error)), patch.object(self.base, 'LOCKED_WAIT_S', 0), self.assertRaises(type(error)):
+                self.base.when_unlocked(lambda error=error: (_ for _ in ()).throw(error))
+
+    def test_file_locked_in_the_inbox_after_filing(self) -> None:
+        path, unlink, refused = self.scanned(), Path.unlink, []
+
+        def locked_twice(target: Path, *args: Any, **kwargs: Any) -> None:
+            if target == path and len(refused) < 2:  # noqa: PLR2004 - two refusals
+                refused.append(target)
+                raise PermissionError(13, 'in use')
+            unlink(target, *args, **kwargs)
+        with patch.object(Path, 'unlink', locked_twice):
+            self.assertTrue(self.scan.process(path, self.root, self.model))
+        self.assertFalse(path.exists())
+        self.assertEqual((len(refused), len(self.filed()), self.base.open_batches(self.root)), (2, 1, []))
+
+    def test_read_only_file_is_filed(self) -> None:
+        """Windows does not delete a read-only file; the batch could never be completed."""
+        path, unlink = self.scanned(), Path.unlink
+        path.chmod(0o444)
+
+        def as_windows(target: Path, *args: Any, **kwargs: Any) -> None:
+            if target == path and not target.stat().st_mode & 0o200:
+                raise PermissionError(5, 'access denied')
+            unlink(target, *args, **kwargs)
+        with patch.object(Path, 'unlink', as_windows):
+            self.assertTrue(self.scan.process(path, self.root, self.model))
+        self.assertFalse(path.exists())
+        self.assertEqual(len(self.filed()), 1)
+
+
+class PossibleDuplicateTest(FilingCase):
+
+    def second(self, pages: list[list[Any]]) -> None:
+        self.assertTrue(self.scan.process(self.scanned(), self.root, self.model))
+        self.assertEqual(len(self.filed()), 1)
+        path = self.scanned(pages, 'b.pdf')
+        path.write_bytes(path.read_bytes() + b'\n')      # never the same bytes
+        self.content = path.read_bytes()
+        self.assertTrue(self.scan.process(path, self.root, self.model))
+        self.assertFalse(path.exists())
+
+    def test_same_content_goes_to_review_and_can_still_be_filed(self) -> None:
+        [first] = CASE['pages']
+        with_ocr_error = first[3].replace('Monatsrechnung', 'Monatsrechnunq')
+        self.second([[*first[:3], with_ocr_error, *first[4:]]])
+        [filed] = self.filed()
+        [review] = self.reviews()
+        self.assertEqual(review['grund_code'], 'MOEGLICHES_DUPLIKAT')
+        self.assertIn(filed.relative_to(self.root).as_posix(), review['grund'])
+        self.assertIn(self.content, [p.read_bytes() for p in (self.root / '03_Originale').iterdir()])
+        settings = self.scan.load_settings(self.root)
+        config = self.scan.runtime_config(self.root, settings)
+        category = review['kategorie']
+        values = dict(review['werte'], route=category['route'], entity=category['entity'], dateiname='')
+        values['dateiname'] = self.actions.preview_review(self.root, review, values, config, settings)['stem']
+        self.actions.finalize_review(self.root, review, values, config, settings)
+        self.assertEqual((len(self.filed()), self.reviews()), (2, []))
+
+    def test_other_document_of_the_same_day_is_filed(self) -> None:
+        [first] = CASE['pages']
+        self.second([[line.replace('49.00', '61.35') for line in first]])
+        self.assertEqual((len(self.filed()), self.reviews()), (2, []))
+
+    def test_both_scans_in_one_group(self) -> None:
+        files = [self.scanned(name='1.pdf'), self.scanned(name='2.pdf')]
+        files[1].write_bytes(files[1].read_bytes() + b'\n')
+        self.assertTrue(self.scan.process_group(files, self.root, self.model))
+        self.assertEqual((len(self.filed()), [r['grund_code'] for r in self.reviews()]), (1, ['MOEGLICHES_DUPLIKAT']))
+
+    def test_comparison(self) -> None:
+        duplicates = importlib.import_module('possible_duplicates')
+        letter = 'Rechnung 4711 vom 30.11.2026 ' + 'Leistung laut Vertrag ' * 20 + 'Betrag 120.50'
+        for other, same in ((letter, True), (letter.upper(), True), (letter.replace('120.50', '99.95'), False),
+                            (letter.replace('Leistung', 'Lieferung'), False), ('', False)):
+            with self.subTest(other[:60]):
+                self.assertEqual(duplicates.is_same(letter, other), same)
+        self.assertFalse(duplicates.is_same('', ''))        # two scans without any text
+        self.assertTrue(duplicates.is_same('Brief ohne Zahlen', 'Brief ohne Zahlen'))
+
+
+class LeftoversTest(FilingCase):
+
+    def found(self, **options: Any) -> list[dict[str, Any]]:
+        betrieb = importlib.import_module('ki_scan_betrieb')
+        findings = betrieb.startpruefung(self.root, **options)
+        self.assertFalse(findings['blockiert'])
+        return [f for f in findings['befunde'] if f['code'] == 'RESTE']
+
+    def test_leftovers_are_reported_and_kept(self) -> None:
+        self.assertTrue(self.scan.process(self.scanned(), self.root, self.model))
+        self.assertEqual(self.found(), [])                  # nothing is left after success
+        left = [self.root / '05_Temp' / '20261230-101112-0123456789-abcd', self.root / '05_Temp' / 'wiederholung-x']
+        for folder in left:
+            folder.mkdir()
+        left.append(self.filed()[0].with_name('.ki-scan-0123.tmp'))
+        left[-1].write_bytes(b'half a PDF')
+        (self.root / '05_Temp' / 'ocr-0123').mkdir()        # preview in an open window
+        [finding] = self.found()
+        self.assertEqual((finding['stufe'], finding['anzahl']), ('warnung', 3))
+        for path in left:
+            self.assertIn(path.relative_to(self.root).as_posix(), finding['text'])
+            self.assertTrue(path.exists())
+        self.assertEqual(self.found(processing=True), [])   # the folder of a running batch is not a leftover
+
+
+class ReasonTest(FilingCase):
+
+    def test_reason_is_known_to_the_diagnosis(self) -> None:
+        diagnose = importlib.import_module('ki_scan_diagnose')
+        self.assertIn('REVIEW_DUPLICATE', diagnose.STATUS)
+        self.assertIn(self.scan.REASON_CODES['REVIEW_DUPLICATE'], diagnose.CODES)
+
+
+if __name__ == '__main__':
+    unittest.main()

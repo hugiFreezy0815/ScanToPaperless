@@ -74,13 +74,13 @@ class PipelineTest(PdfTest):
     def test_filed_copy_starts_with_the_original_bytes(self) -> None:
         for variant in ({}, {'signed': True}, {'encrypt': 'owner'}):
             with self.subTest(variant):
-                before = set(self.pdfs('01_Fertig'))
                 content = self.processed(**variant)
-                [filed] = set(self.pdfs('01_Fertig')) - before
+                [filed] = self.pdfs('01_Fertig')
                 self.assertTrue(filed.read_bytes().startswith(content))
                 self.assertEqual(self.scan.read_xmp(filed)['provider'], CASE['model']['sender'])
                 if 'signed' in variant:
                     self.assertEqual(risky_pdf.signature_status(filed), INTACT)
+                filed.unlink()      # otherwise the next variant is a possible duplicate
 
     def test_later_correction_keeps_the_signature(self) -> None:
         content = self.processed(signed=True)
