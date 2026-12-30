@@ -34,11 +34,11 @@ jobs:
         run: python -B tests/characterisation/k23_golden.py --check
       # Report mode (#3): the V5 targets are not met yet, so only escapes, damaged files, duplicate entries,
       # extracted attachments, files that are not processed and pipeline errors (crash, hang, time limit) fail the job.
-      # Tighten --fail-on as the V5 issues land (severe_misfilings, metadata_path_characters, signature_broken).
+      # Tighten --fail-on as the V5 issues land (severe_misfilings, metadata_path_characters).
       - name: Reference tests against the V5 expected values (report)
         run: >-
           python -B tests/reference/reference_run.py --out build/reference-report
-          --fail-on escapes,damaged,errors,duplicate_entries,extracted_attachments,not_processed
+          --fail-on escapes,damaged,errors,duplicate_entries,extracted_attachments,not_processed,signature_broken
       - name: Reference report in the job summary
         if: always()
         shell: bash
@@ -72,4 +72,4 @@ jobs:
       - name: Reference tests against the V5 expected values (Windows paths)
         run: >-
           python -B tests/reference/reference_run.py --out build/reference-report
-          --fail-on escapes,damaged,errors,duplicate_entries,extracted_attachments,not_processed
+          --fail-on escapes,damaged,errors,duplicate_entries,extracted_attachments,not_processed,signature_broken

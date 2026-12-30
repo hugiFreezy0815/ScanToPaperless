@@ -24,7 +24,7 @@ Entry point `ki_scan.process()` (one batch) and `process_group()` (up to 20 wait
 | Step | What happens | Module(s) |
 |---|---|---|
 | 1. Secure original | Copy the inbox file to `03_Originale/<token>_Original` with exclusive create, compare SHA-256 of source and copy, open a batch journal | `ki_scan.publish`, `ki_scan_base.BatchJournal` |
-| 2. Split | Split at QR separator sheets (exact QR content). **Every** part, also a PDF without separator, is rebuilt page by page into a new PDF (`insert_pdf`) | `ki_scan.split`, `ki_scan_v473` |
+| 2. Split | *Since V5 #4 a part without separator is a byte copy.* K23: split at QR separator sheets (exact QR content). **Every** part, also a PDF without separator, is rebuilt page by page into a new PDF (`insert_pdf`) | `ki_scan.split`, `ki_scan_v473` |
 | 3. OCR stage | Classify each page (blank, digital, scan); OCR scans with Tesseract (TSV, 300 dpi, parallel) before the first AI call | `ki_scan_ocr` |
 | 4. Pre-analysis without AI | Known senders from the register, headings, document type hints, date candidates, vehicle names. Hints only; never confirm a field | `ki_scan_rules`, `ki_scan_rollen` |
 | 5. AI phase A / B | `qwen3.5:9b` for all documents, `qwen3.5:27b` only for open fields; cross-check with four verdicts (confirmed, neutral, uncertain, contradiction) | `ki_scan_core`, `ki_scan_model`, `analysis_basics` |
@@ -96,6 +96,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_final_v46` | 180 | V4.6 analysis; the original date text moved to `ki_scan_core` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_quality_v46_r24` | 291 | V4.6 quality trial; text evidence and the Ollama connection moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `analysis_basics` | 120 | Text evidence, bounded requests, Ollama connection; shared by core, model, progress and naming | **Reuse** | – |
+| `pdf_update` | 71 | Changes a PDF by appending to a byte copy, so that the original bytes and a signature stay intact (ADR-0003); used by every place that writes metadata or a text layer | **Reuse** | #4 |
 | `ki_scan_text_v46` | 81 | Text windows; moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_date` | 91 | Date evidence recognition | **Reuse** | #6 |
 

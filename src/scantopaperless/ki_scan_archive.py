@@ -28,6 +28,7 @@ import ki_scan_temp as tempjobs
 import ki_scan_categories as cats
 import ki_scan_db as kdb
 import ki_scan_naming as naming
+import pdf_update
 
 INDEX_FILE = 'archivindex_v480.json'
 SNAPSHOT_FILE = 'archivbestand_v480.json'
@@ -154,11 +155,8 @@ def write_check(pdf):
                 return 'geschuetzt'
             if getattr(doc, 'is_repaired', False):
                 return 'beschaedigt'
-            try:
-                if doc.get_sigflags() > 0:
-                    return 'signiert'
-            except Exception:
-                pass
+            if pdf_update.is_signed(doc) and not pdf_update.allows_updates(doc):
+                return 'signiert'
             if not len(doc):
                 return 'beschaedigt'
             x = xmp_fields(doc.get_xml_metadata())
@@ -176,7 +174,7 @@ def doc_id(x, sha=''):
 
 def write_pdf(src, dest, xmp_updates, meta_updates, check_content=True):
     """Temporaere PDF mit gezielten Aenderungen schreiben, erneut oeffnen und pruefen."""
-    with pymupdf.open(src) as doc:
+    with pdf_update.changed_copy(src, dest) as doc:
         count, fp = len(doc), fingerprint(doc)
         xml = xmp_with_updates(doc.get_xml_metadata(), xmp_updates)
         if meta_updates:
@@ -185,7 +183,6 @@ def write_pdf(src, dest, xmp_updates, meta_updates, check_content=True):
             meta.update(meta_updates)
             doc.set_metadata(meta)
         doc.set_xml_metadata(xml)
-        doc.save(dest, garbage=3, deflate=True)
     with pymupdf.open(dest) as doc:
         x = xmp_fields(doc.get_xml_metadata())
         if len(doc) != count:
@@ -218,9 +215,8 @@ def preserve_origin(src, tmp):
     xml = xmp_with_updates(old_xml, updates)
     tmp2 = Path(tmp).with_name('herkunft-' + uuid.uuid4().hex + '.pdf')
     try:
-        with pymupdf.open(tmp) as d:
+        with pdf_update.changed_copy(tmp, tmp2) as d:
             d.set_xml_metadata(xml)
-            d.save(tmp2, garbage=3, deflate=True)
         with pymupdf.open(tmp2) as d:
             x = xmp_fields(d.get_xml_metadata())
             if len(d) != count or any(x.get(k) != str(v) for k, v in updates.items()) or \

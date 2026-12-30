@@ -24,6 +24,7 @@ import ki_scan_naming as naming
 import ki_scan_names as names
 import ki_scan_rules as rules
 import ki_scan as scan
+import pdf_update
 
 REASON_TEXT = {
     'IDENTITAET_UNGEKLAERT': 'Aussteller oder Dokumentart nicht sicher erkannt',
@@ -39,6 +40,7 @@ REASON_TEXT = {
     'FAHRZEUG_MEHRDEUTIG': 'Mehrere Fahrzeuge bzw. Modelle im Dokument - bitte Fahrzeug bestaetigen',
     'DOKUMENTART_NICHT_BELEGT': 'Dokumentart nicht belegt oder widerspruechlich - bitte bestaetigen', 'MEHRDEUTIGER_ARCHIVORDNER': 'Mehrdeutiger Archivordner',
     'NAMENSKONFLIKT_ORDNER': 'Aehnlicher Archivordner vorhanden - Alias klaeren', 'PFAD_ZU_LANG': 'Archivpfad zu lang', 'DATEINAME_FEHLER': 'Dateiname nicht bildbar',
+    'PDF_SIGNATUR_SPERRT': 'Signatur erlaubt keine Aenderung - Dokument bleibt unveraendert',
     **{scan.REASON_CODES[status]: text for status, text in scan.UNREADABLE.items()}}
 DATE_RE = re.compile(r'^(\d{4})-(\d{2})-(\d{2})$')
 
@@ -470,7 +472,7 @@ def write_xmp_fields(src, dest, updates):
     """Aendert einzelne KI-Scan-XMP-Felder, prueft das Ergebnis (Seitenzahl, Felder) und speichert nach dest."""
     import xml.etree.ElementTree as ET
     ns = base.NS
-    with pymupdf.open(src) as doc:
+    with pdf_update.changed_copy(src, dest) as doc:
         count = len(doc)
         tree = ET.fromstring(doc.get_xml_metadata())
         desc = next(tree.iter('{http://www.w3.org/1999/02/22-rdf-syntax-ns#}Description'))
@@ -480,7 +482,6 @@ def write_xmp_fields(src, dest, updates):
                 el = ET.SubElement(desc, f'{{{ns}}}{k}')
             el.text = str(v)
         doc.set_xml_metadata(ET.tostring(tree, encoding='unicode'))
-        doc.save(dest, garbage=3, deflate=True)
     with pymupdf.open(dest) as doc:
         x = ET.fromstring(doc.get_xml_metadata())
         if len(doc) != count or any(x.findtext(f'.//{{{ns}}}{k}') != str(v) for k, v in updates.items()):

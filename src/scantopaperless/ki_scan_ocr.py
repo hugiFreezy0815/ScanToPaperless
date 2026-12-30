@@ -32,6 +32,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 import pymupdf
+import pdf_update
 
 WIN_TESSERACT = Path(r'C:\Program Files\Tesseract-OCR\tesseract.exe')
 DPI = 300
@@ -603,7 +604,8 @@ LAYER_MAP = {'\u2019': "'", '\u2018': "'", '\u201a': "'", '\u2032': "'", '\u00b4
 REASON_CODES = {'seitenzahl': 'TEXTEBENE_SEITENZAHL', 'seitenbild': 'TEXTEBENE_SEITENBILD', 'andere_seite_veraendert': 'TEXTEBENE_ANDERE_SEITE',
                 'doppelte_textebene': 'TEXTEBENE_DOPPELT', 'kein_ocr_text': 'TEXTEBENE_KEIN_OCR_TEXT', 'abweichung': 'TEXTEBENE_ABWEICHUNG',
                 'fehlende_angaben': 'TEXTEBENE_FEHLENDE_ANGABEN', 'zeichen': 'TEXTEBENE_ZEICHEN', 'nicht_durchsuchbar': 'TEXTEBENE_NICHT_DURCHSUCHBAR',
-                'gedreht': 'TEXTEBENE_GEDREHT', 'zweiter_durchgang': 'TEXTEBENE_ZWEITER_DURCHGANG', 'schreibfehler': 'TEXTEBENE_SCHREIBFEHLER'}
+                'gedreht': 'TEXTEBENE_GEDREHT', 'zweiter_durchgang': 'TEXTEBENE_ZWEITER_DURCHGANG', 'schreibfehler': 'TEXTEBENE_SCHREIBFEHLER',
+                'signiert': 'TEXTEBENE_SIGNIERT'}
 
 
 def layer_text(text):
@@ -689,7 +691,7 @@ def verify_page_text(extracted, res, page=None):
 
 
 def _write_layer(src, dest, targets):
-    with pymupdf.open(src) as doc:
+    with pdf_update.changed_copy(src, dest) as doc:
         for pno, res in targets.items():
             page = doc[pno - 1]
             rot = page.rotation
@@ -730,7 +732,6 @@ def _write_layer(src, dest, targets):
                                      morph=((pymupdf.Point(x, y), pymupdf.Matrix(breite / tl, 1))) if tl else None)
                 except (ValueError, RuntimeError):
                     continue
-        doc.save(dest, garbage=3, deflate=True)
 
 
 def embed_text_layer(src, dest, result):
@@ -754,6 +755,10 @@ def embed_text_layer(src, dest, result):
             notes.append({'seite': pno, 'hinweis': 'textebene_ausgelassen', 'grund': f'ausgelassen_{len(skipped)}',
                           'anzahl': len(skipped)})
     with pymupdf.open(src) as doc:
+        if pdf_update.is_signed(doc):       # a text layer would count as a change after signing
+            for pno in targets:
+                note(pno, 'signiert')
+            return Path(src), [], notes
         before = [_render_hash(pg) for pg in doc]
         count = len(doc)
     for attempt in range(2):
