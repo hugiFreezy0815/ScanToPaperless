@@ -204,13 +204,11 @@ def _import_product() -> dict[str, Any]:
     import ki_scan_model_v480 as model
     import ki_scan_names_v472 as names
     import ki_scan_naming_v480 as naming
-    import ki_scan_v45 as legacy
-    import ki_scan_v46 as v46
     import ki_scan_v480 as scan
     import Selbsttest_K22_V480 as k22  # noqa: N813
 
     return {'fx': fx, 'base': base, 'kdb': kdb, 'learning': learning, 'model': model, 'names': names,
-            'naming': naming, 'legacy': legacy, 'v46': v46, 'scan': scan, 'k22': k22}
+            'naming': naming, 'scan': scan, 'k22': k22}
 
 
 def _simulated_model(mods: dict[str, Any], answer: Answer) -> Any:
@@ -263,7 +261,7 @@ def _write_pdf(mods: dict[str, Any], path: Path, case: Case) -> None:
             if number in case.separator_after_page:
                 for _ in range(2):  # double-sided separator sheet, as in the K23 self-tests
                     sheet = doc.new_page()
-                    sheet.insert_image(pymupdf.Rect(150, 150, 450, 450), stream=_qr_png(mods['legacy'].MARK))
+                    sheet.insert_image(pymupdf.Rect(150, 150, 450, 450), stream=_qr_png(mods['scan'].MARK))
         doc.set_metadata({})
         doc.save(path, no_new_id=True)
 
@@ -299,9 +297,9 @@ def _prepare_root(mods: dict[str, Any], root: Path, case: Case) -> None:
 @contextlib.contextmanager
 def _portable(mods: dict[str, Any]) -> Iterator[None]:
     """Same portable publishing the K23 self-tests use outside Windows; on Windows the real publishing runs."""
-    v46, fx, k22 = mods['v46'], mods['fx'], mods['k22']
-    json_writer = v46.atomic_json if os.name == 'nt' else fx.portable_json
-    with k22.ablage_portabel(), patch.object(v46, 'atomic_json', json_writer):
+    scan, fx, k22 = mods['scan'], mods['fx'], mods['k22']
+    json_writer = scan.create_json if os.name == 'nt' else fx.portable_json
+    with k22.ablage_portabel(), patch.object(scan, 'create_json', json_writer):
         yield
 
 

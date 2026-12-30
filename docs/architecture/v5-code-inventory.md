@@ -23,16 +23,16 @@ Entry point `ki_scan_v480.process()` (one batch) and `process_group()` (up to 20
 
 | Step | What happens | Module(s) |
 |---|---|---|
-| 1. Secure original | Copy the inbox file to `03_Originale/<token>_Original` with exclusive create, compare SHA-256 of source and copy, open a batch journal | `ki_scan_v480`, `ki_scan_v45.publish`, `ki_scan_base_v480.BatchJournal` |
+| 1. Secure original | Copy the inbox file to `03_Originale/<token>_Original` with exclusive create, compare SHA-256 of source and copy, open a batch journal | `ki_scan_v480.publish`, `ki_scan_base_v480.BatchJournal` |
 | 2. Split | Split at QR separator sheets (exact QR content). **Every** part, also a PDF without separator, is rebuilt page by page into a new PDF (`insert_pdf`) | `ki_scan_v480.split`, `ki_scan_v473` |
 | 3. OCR stage | Classify each page (blank, digital, scan); OCR scans with Tesseract (TSV, 300 dpi, parallel) before the first AI call | `ki_scan_ocr_v480`, `ki_scan_ocr_v46`, `ki_scan_ocr_repair_v46` |
 | 4. Pre-analysis without AI | Known senders from the register, headings, document type hints, date candidates, vehicle names. Hints only; never confirm a field | `ki_scan_rules_v480`, `ki_scan_rollen_v480` |
 | 5. AI phase A / B | `qwen3.5:9b` for all documents, `qwen3.5:27b` only for open fields; cross-check with four verdicts (confirmed, neutral, uncertain, contradiction) | `ki_scan_core_v480`, `ki_scan_model_v480`, `ki_scan_identity_v46_r26`, `ki_scan_final_v46` |
 | 6. Sender identity | Register match; only orthographic variants are merged automatically, legal forms never | `ki_scan_names_v472` |
-| 7. Category and folder | Category route chosen from `kategorien.json` (34 routes); folder = route template with `{entity}` | `ki_scan_categories_v480`, `archive_v4`, `ki_scan_v480.destination`, `ki_scan_v46.destination` |
+| 7. Category and folder | Category route chosen from `kategorien.json` (34 routes); folder = route template with `{entity}` | `ki_scan_categories_v480`, `archive_v4`, `ki_scan_v480.destination` |
 | 8. File name | Rule-based, no AI: `YYYY-MM-DD_<Sender>_<DocType>-<Subject>.pdf`, short-name register, length budget 60/80, collision suffix `_002` | `ki_scan_naming_v480` |
 | 9. Metadata | XMP (own namespace `legacy.NS`) plus PDF Info fields; full rewrite with `save(garbage=3)`; read-back check | `ki_scan_v480.embed` |
-| 10. Publish or review | Exclusive create in the target folder (`01_Fertig/...`) or `02_Pruefen` with a review sidecar; journal entry; inbox file removed only if byte-identical to the secured original | `ki_scan_v480`, `ki_scan_v45.publish` |
+| 10. Publish or review | Exclusive create in the target folder (`01_Fertig/...`) or `02_Pruefen` with a review sidecar; journal entry; inbox file removed only if byte-identical to the secured original | `ki_scan_v480.publish` |
 | 11. Learning | Automatic observation per document ID; rules only after confirmation | `ki_scan_learning_v480`, `ki_scan_names_v472` |
 
 Resume after a crash: the batch journal plus the `sourcePartId` stored in XMP (`published_index`) detect parts that
@@ -70,8 +70,8 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 |---|---:|---|---|---|
 | `ki_scan_v480` | 1303 | Batch pipeline (section 2), group processing, re-analysis, evaluation | **Change:** extract the filing decision into one function; sender-folder destination; non-blocking category; no page rebuild for single-part PDFs | #4, #8, #13 |
 | `ki_scan_v473` | 641 | V4.7.3 pipeline; its helpers moved to `ki_scan_v480` | **Removed** (step 3b) | K24-3 |
-| `ki_scan_v46` | 210 | `destination()`, `date_value()`, `atomic_json()`, title helper | **Replace**; destination logic superseded by #8 | #8 |
-| `ki_scan_v45` | 269 | `publish()` (exclusive create, same-volume rename, never overwrite; Windows only), XMP namespace, digests | **Reuse** semantics, move into the V5 archive module | #4 |
+| `ki_scan_v46` | 210 | V4.6 pipeline; folder choice and `create_json()` moved to `ki_scan_v480`, date and title helpers to `ki_scan_naming_v480` | **Removed** (step 3b); folder choice superseded by #8 | K24-3, #8 |
+| `ki_scan_v45` | 269 | V4.5 pipeline; `publish()` (exclusive create, same-volume rename, never overwrite; Windows only) and the log moved to `ki_scan_v480`, the XMP namespace to `ki_scan_base_v480` | **Removed** (step 3b); reuse the `publish()` semantics in the V5 archive module | K24-3, #4 |
 | `ki_scan_control_v480` | 503 | Manual Windows starter: watcher, stop, status, resume, reset | **Reuse** | – |
 | `ki_scan_progress_v473` | 175 | Progress display, AI call measurement | **Reuse** (rename in K24) | #3 |
 
@@ -185,7 +185,7 @@ No hard-coded sender list, month or layout drives processing logic.
 |---|---|---|
 | Full-text search and filters | `ki_scan_archive_v480.search_db/search`, `ki_scan_db_v480` FTS5 table `dokumente_fts`, archive view in `ki_scan_gui_k15_v480` | Remove from UI and database (also removes the stored full text from the database) |
 | Writing an OCR text layer into archived PDFs | `ki_scan_ocr_v480.embed_text_layer`, post-OCR job in `ki_scan_archive_v480` (≈line 1650), `ki_scan_benchmark_v480.textlayer_probe` | Remove or disable |
-| Category-based folder routing | `kategorien.json` paths, `archive_v4`, `ki_scan_v46.destination`, `_folder_for()` in `ki_scan_archive_v480` | Replace by sender folders (#8) |
+| Category-based folder routing | `kategorien.json` paths, `archive_v4`, `ki_scan_v480.archive_or_review_folder`, `_folder_for()` in `ki_scan_archive_v480` | Replace by sender folders (#8) |
 | `01_Fertig/Unsortiert/<Sender>` fallback | `ki_scan_v480.destination` (`kategorie_unsicher = 'absender_ordner'`) | Obsolete; sender folder is the normal case |
 
 ## 6. Category list derived from the K23 routes
@@ -271,7 +271,7 @@ Written by `ki_scan_v480.embed()` for every filed part and for review copies; la
 affected fields through `ki_scan_archive_v480.write_pdf()`. Both functions read the result back and fail on any
 difference in page count, page fingerprint, XMP value or PDF Info value.
 
-**Namespace:** `urn:ki-scan:index:1` (`ki_scan_v45.NS`), one `rdf:Description` with one element per field.
+**Namespace:** `urn:ki-scan:index:1` (`ki_scan_base_v480.NS`), one `rdf:Description` with one element per field.
 
 ### 9.1 XMP fields
 
@@ -290,7 +290,7 @@ difference in page count, page fingerprint, XMP value or PDF Info value.
 
 | PDF Info | Value today | V5 (#8) |
 |---|---|---|
-| `Title` | Title from document type and subject (`ki_scan_v46.title`: subject, or "type - subject") | Subject |
+| `Title` | Title from document type and subject (`ki_scan_naming_v480.title`: subject, or "type - subject") | Subject |
 | `Author` | Sender | Sender (confirmed name) |
 | `Subject` | Subject | Document type |
 | `Keywords` | Date, sender, document type | Main category, detail category, document type, sender, year |

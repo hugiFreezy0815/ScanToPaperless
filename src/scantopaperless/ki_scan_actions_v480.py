@@ -23,8 +23,6 @@ import ki_scan_learning_v480 as learning
 import ki_scan_naming_v480 as naming
 import ki_scan_names_v472 as names
 import ki_scan_rules_v480 as rules
-import ki_scan_v45 as legacy
-import ki_scan_v46 as v46
 import ki_scan_v480 as scan
 
 REASON_TEXT = {
@@ -437,7 +435,7 @@ def set_date(root, pdf, datum, settings, unknown_confirmed=False):
         finally:
             tmp.unlink(missing_ok=True)
     precision = date_precision(datum)
-    value = v46.date_value({'datum': datum, 'precision': precision})
+    value = naming.date_value({'datum': datum, 'precision': precision})
     new_stem = datum + pdf.stem[10:] if re.match(r'^\d{4}-\d{2}-\d{2}_', pdf.name) else pdf.stem
     tmp = pdf.with_name('.datum-' + uuid.uuid4().hex + '.pdf')
     try:
@@ -470,7 +468,7 @@ def set_date(root, pdf, datum, settings, unknown_confirmed=False):
 def write_xmp_fields(src, dest, updates):
     """Aendert einzelne KI-Scan-XMP-Felder, prueft das Ergebnis (Seitenzahl, Felder) und speichert nach dest."""
     import xml.etree.ElementTree as ET
-    ns = legacy.NS
+    ns = base.NS
     with pymupdf.open(src) as doc:
         count = len(doc)
         tree = ET.fromstring(doc.get_xml_metadata())
@@ -608,7 +606,7 @@ def short_name_preview(root, sender, short, settings, kind='Rechnung', subject='
     else:
         table.pop(key, None)
     part, how = naming.sender_for_name(sender, settings, root, short_names=table)
-    return f'2026-01-31_{part}_{legacy.clean(subject, 10_000)}.pdf', how
+    return f'2026-01-31_{part}_{naming.clean(subject, 10_000)}.pdf', how
 
 
 def set_short_name(root, sender, short):

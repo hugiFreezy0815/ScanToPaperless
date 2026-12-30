@@ -546,7 +546,6 @@ def _einzeldoc(base, zeilen, art, bestaetigt=False, regel=False):
     import logging
     from unittest.mock import patch
     import pymupdf
-    import ki_scan_v46 as v46
     import Selbsttest_KI_Scan_V480 as fx
     import ki_scan_names_v472 as names
     import ki_scan_v480 as scan
@@ -586,7 +585,7 @@ def _einzeldoc(base, zeilen, art, bestaetigt=False, regel=False):
         alt = logging.getLogger().level
         logging.getLogger().setLevel(logging.INFO)
         try:
-            with k22.ablage_portabel(), patch.object(v46, 'atomic_json', v46.atomic_json if os.name == 'nt'
+            with k22.ablage_portabel(), patch.object(scan, 'create_json', scan.create_json if os.name == 'nt'
                                                      else fx.portable_json):
                 assert scan.process(p, root, sim)
         finally:
@@ -629,7 +628,6 @@ def _lohnstapel(base, blaetter, profil=True):
     import pymupdf
     import ki_scan_archive_v480 as arc
     import ki_scan_naming_v480 as naming
-    import ki_scan_v46 as v46
     import ki_scan_v480 as scan
     import Selbsttest_K22_V480 as k22
     import Selbsttest_KI_Scan_V480 as fx
@@ -657,7 +655,7 @@ def _lohnstapel(base, blaetter, profil=True):
                 d.save(p, no_new_id=True)
             if name.startswith('gleich'):
                 p.write_bytes(erste.setdefault('gleich', p.read_bytes()))
-            with k22.ablage_portabel(), patch.object(v46, 'atomic_json', v46.atomic_json if os.name == 'nt'
+            with k22.ablage_portabel(), patch.object(scan, 'create_json', scan.create_json if os.name == 'nt'
                                                      else fx.portable_json):
                 assert scan.process(p, root, sim)
             for z in ergebnisse(root):           # nichts wird je ueberschrieben
@@ -1124,11 +1122,10 @@ def run(base, fx):
 # ---------------------------------------------------------------- Kindprozesse
 def _kind(aufgabe, root, rest):
     import Selbsttest_KI_Scan_V480 as fx
-    import ki_scan_v46 as v46
     import ki_scan_v480 as scan
     if os.name != 'nt':
         scan.publish = fx.portable_publish
-        v46.atomic_json = fx.portable_json
+        scan.create_json = fx.portable_json
     if aufgabe == 'klaeren':
         ersatz = os.name != 'nt' and 'msvcrt' not in sys.modules
         if ersatz:                                     # nur die Verarbeitungssperre; unter Windows das echte Modul

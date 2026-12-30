@@ -41,8 +41,6 @@ extend-exclude = [
     "src/scantopaperless/ki_scan_temp_v480.py",
     "src/scantopaperless/ki_scan_text_v46.py",
     "src/scantopaperless/ki_scan_ursache_v480.py",
-    "src/scantopaperless/ki_scan_v45.py",
-    "src/scantopaperless/ki_scan_v46.py",
     "src/scantopaperless/ki_scan_v480.py",
     "tests/regression/Selbsttest_Diagnose_V480.py",
     "tests/regression/Selbsttest_K22_V480.py",

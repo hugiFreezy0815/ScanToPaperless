@@ -170,7 +170,6 @@ def lauf(wurzel, anzahl):
     import pymupdf
     import ki_scan_base_v480 as base
     import ki_scan_v480 as scan
-    import ki_scan_v45 as legacy
     import ki_scan_archive_v480 as arc
     import ki_scan_betrieb_v480 as betrieb
     import ki_scan_db_v480 as kdb
@@ -193,7 +192,7 @@ def lauf(wurzel, anzahl):
     start = time.monotonic()
     import contextlib
     ohne_windows = [] if os.name == 'nt' else [patch.object(scan, 'publish', fx.portable_publish),
-                                              patch.object(scan.v46, 'atomic_json', fx.portable_json)]
+                                              patch.object(scan, 'create_json', fx.portable_json)]
     with contextlib.ExitStack() as stapelweise:
         for p in ohne_windows:
             stapelweise.enter_context(p)
@@ -209,7 +208,7 @@ def lauf(wurzel, anzahl):
         for s in stapel:
             teil = [d for d in docs if d['stapel'] == s]
             pfad = root / '00_Eingang' / f'Scan_Stapel_{s:02d}_mit_einem_laengeren_Namen_zur_Pfadpruefung.pdf'
-            soll_seiten.update(baue_stapel(pfad, teil, legacy.MARK))
+            soll_seiten.update(baue_stapel(pfad, teil, scan.MARK))
             if s == 1:
                 sicher = pfad.read_bytes()
             originale[base.sha256(pfad)] = s
@@ -217,7 +216,7 @@ def lauf(wurzel, anzahl):
         # absichtliche Kopien: dasselbe Dokument als eigener Stapel (anderer Dateiinhalt) -> zweites Exemplar erwartet
         for d in [d for d in docs if d['kopie']]:
             pfad = root / '00_Eingang' / f"Kopie_{d['id']}.pdf"
-            baue_stapel(pfad, [d], legacy.MARK)
+            baue_stapel(pfad, [d], scan.MARK)
             originale[base.sha256(pfad)] = 'kopie'
             assert verarbeite(pfad, 'Kopie ' + d['id'])
         # Wiedereinlegen eines bereits verarbeiteten Stapels (identische Bytes): keine neuen Dokumente

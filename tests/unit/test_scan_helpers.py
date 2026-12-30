@@ -68,7 +68,7 @@ class FolderReasonTest(unittest.TestCase):
     ROW = {'classified': {'route': 'r', 'entity': 'e'}, '_source': 'text'}
 
     def reason(self, error: Exception | None) -> dict | None:
-        with patch.object(scan.v46, 'proposed_destination', side_effect=error):
+        with patch.object(scan, 'planned_folder', side_effect=error):
             return scan.folder_reason(Path(), self.ROW, {})
 
     def test_known_errors_have_their_own_code(self) -> None:

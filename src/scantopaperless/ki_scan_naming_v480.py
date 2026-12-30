@@ -21,12 +21,13 @@ Muster unveraendert: JJJJ-MM-TT_Aussteller_Betreff.pdf (Betreff beginnt mit der 
 - Abkuerzungsregister: eingebaut, standardmaessig aus und leer (Entscheid Auftraggeber).
 - Vollstaendiger Absender, Dokumentart und Betreff bleiben in den XMP-Metadaten (F81).
 """
+import datetime as dt
 import json
 import re
 import unicodedata
 from pathlib import Path
-import ki_scan_v45 as legacy
-import ki_scan_v46 as v46
+import ki_scan_base_v480 as base
+from ki_scan_quality_v46_r24 import norm
 
 ABBREV_FILE = 'abkuerzungen_v480.json'
 FILLERS = {'fuer', 'fur', 'und', 'zum', 'zur', 'der', 'die', 'das', 'des', 'dem', 'den', 'von', 'vom', 'mit', 'im', 'in', 'an', 'am',
@@ -51,6 +52,56 @@ LEGAL_FORMS = sorted([('ag',), ('gmbh',), ('sa',), ('sarl',), ('s', 'a'), ('s', 
                       ('e', 'v'), ('ev',), ('gbr',), ('aktiengesellschaft',)], key=len, reverse=True)
 WINDOWS_MAX = 240
 TOLERANCE = 5
+
+
+def clean(s, limit):
+    """File name part: ASCII letters and digits joined by hyphens, at most `limit` characters."""
+    s = s.translate(str.maketrans({'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'Ä': 'Ae', 'Ö': 'Oe', 'Ü': 'Ue', 'ß': 'ss', 'ẞ': 'SS', '&': ' und '}))
+    s = unicodedata.normalize('NFKD', s)
+    s = ''.join(c for c in s if not unicodedata.combining(c))
+    s = re.sub(r'[^A-Za-z0-9]+', '-', s).strip('-')[:limit].rstrip('-')
+    if not s:
+        raise ValueError('Empty filename field')
+    return s
+
+
+def date_value(a):
+    """Document date as stored in XMP: YYYY-MM-DD, YYYY-MM, YYYY or empty, depending on the known precision."""
+    d = a.get('datum', '0000-00-00')
+    precision = a.get('precision', 'unknown')
+    if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', d):
+        raise ValueError('Invalid date prefix')
+    y, m, day = map(int, d.split('-'))
+    if precision == 'unknown' and d == '0000-00-00':
+        return ''
+    if precision == 'year' and y and m == day == 0:
+        return d[:4]
+    if precision == 'month' and y and 1 <= m <= 12 and day == 0:
+        return d[:7]
+    if precision == 'day':
+        return dt.date(y, m, day).isoformat()
+    raise ValueError('Date precision mismatch')
+
+
+def title(a):
+    """Document type and subject; the type is not repeated when the subject already contains it."""
+    kind = a['dokumentart'].strip()
+    subject = a['betreff'].strip()
+    if not kind or not subject:
+        raise ValueError('Missing identity')
+    return subject if norm(kind) in norm(subject) else kind + ' - ' + subject
+
+
+def check_name(a, folder):
+    """Raise ValueError if date, issuer or subject cannot form a file name or the path would get too long.
+
+    Uses the full issuer name, so it is stricter than `stem_for`, which may shorten it.
+    """
+    date_value(a)
+    prefix = a['datum'] + '_' + clean(a['absender'], 65) + '_'
+    if WINDOWS_MAX - len(str(folder)) - 1 - len(prefix) - 9 < 15:
+        raise ValueError('Path budget exceeded')
+    clean(title(a), 90)
 
 
 def fold(s):
@@ -151,7 +202,7 @@ def validate_short_names(entries):
             errors.append('Eintrag ungueltig')
             continue
         try:
-            c = legacy.clean(short, 10_000)
+            c = clean(short, 10_000)
         except ValueError:
             errors.append(f'Kurzname leer: {full}')
             continue
@@ -315,12 +366,12 @@ def subject_part(kind, subject, sender='', target=60, budget=90, abbreviations=N
         table = {fold(a): b for a, b in abbreviations.items()}
         kept = [table.get(fold(w), w) for w in kept]
     full = kind_words + kept
-    info['laenge_voll'] = len(legacy.clean(' '.join(full), 10_000))
+    info['laenge_voll'] = len(clean(' '.join(full), 10_000))
     # K11: mit `upper` (Gesamtlaenge) gilt das Ziel exakt; ohne `upper` wie bisher Betreffziel mit Toleranz
     limit = min(budget, target if upper is not None else target + TOLERANCE)
 
     def length(ws):
-        return len(legacy.clean(' '.join(ws), 10_000))
+        return len(clean(' '.join(ws), 10_000))
     # R12: zur Laengenkuerzung entfallen nur inhaltsarme Woerter, nie unterscheidende Angaben
     while length(kind_words + kept) > limit and any(fold(w) in LOW_INFO for w in kept):
         idx = max(i for i, w in enumerate(kept) if fold(w) in LOW_INFO)
@@ -365,12 +416,12 @@ def subject_part(kind, subject, sender='', target=60, budget=90, abbreviations=N
 def sender_part(sender, limit=65):
     """Ausstellername ganzwortig auf hoechstens `limit` Zeichen (AP5.04). K11: nie ein Wort abschneiden; ist schon das
     erste Wort laenger als das Limit, bleibt es ganz."""
-    clean = legacy.clean(sender, 10_000)
-    if len(clean) <= limit:
-        return clean
-    head = clean[:limit + 1]
+    name = clean(sender, 10_000)
+    if len(name) <= limit:
+        return name
+    head = name[:limit + 1]
     if '-' not in head:
-        return clean.split('-', 1)[0]
+        return name.split('-', 1)[0]
     return head.rsplit('-', 1)[0]
 
 
@@ -378,7 +429,7 @@ def stem_for(a, folder, settings=None, root=None, protect=(), short_names=None, 
     """Dateiname ohne .pdf. Gibt (stem, info) zurueck. K11: Ziel- und Obergrenze fuer den ganzen Namen inkl. '.pdf';
     `protect`: Bezeichnungen, deren Woerter nie entfallen (z.B. Fahrzeug)."""
     settings = settings or {}
-    v46.date_value(a)
+    date_value(a)
     target = int(settings.get('dateiname_ziellaenge', 60))
     upper = max(target, int(settings.get('dateiname_obergrenze', 80)))
     sender, how = sender_for_name(a['absender'], settings, root, short_names)
@@ -396,7 +447,7 @@ def stem_for(a, folder, settings=None, root=None, protect=(), short_names=None, 
     parts, info = subject_part(a['dokumentart'], a['betreff'], a['absender'], target - fixed, budget, abbreviations,
                                upper=upper - fixed, protect=protect, extra_sender=sender.replace('-', ' '), drop=drop)
     info['pfadbedingt'] = budget < upper - fixed
-    subject = legacy.clean(' '.join(parts), 10_000)
+    subject = clean(' '.join(parts), 10_000)
     info['betreff_laenge'] = len(subject)
     info['absender_art'] = how
     info['dateiname_laenge'] = len(prefix) + len(subject) + len('.pdf')
@@ -432,7 +483,7 @@ def exceptions(info):
     return out
 
 
-def find_duplicate(folder, part_id, ns=legacy.NS):
+def find_duplicate(folder, part_id, ns=base.NS):
     """AP5.10: Bereits abgelegtes identisches Dokument (gleiche Teilkennung im XMP: Original + Seitenbereich)."""
     import pymupdf
     import xml.etree.ElementTree as ET
@@ -460,7 +511,7 @@ def selftest():
                         f, settings, root, protect, short_names, vehicle)
 
     def no_cut(stem, *sources):   # K11: jedes Wort des Namens ist ein ganzes Wort der Quelle
-        src = {fold(w) for x in sources for w in words(legacy.clean(x, 10_000).replace('-', ' '))}
+        src = {fold(w) for x in sources for w in words(clean(x, 10_000).replace('-', ' '))}
         return all(fold(w) in src for w in stem.split('_', 2)[2].split('-') + stem.split('_', 2)[1].split('-'))
 
     # 1. Gesamtlaenge inkl. '.pdf': unter dem Ziel nichts entfernt; zwischen Ziel und Obergrenze nur Ueberfluessiges
