@@ -35,14 +35,7 @@
  },
  "expected": {
   "outcome": "review",
-  "sender": "Mustertel AG",
-  "date": "2026-08-01",
-  "doctype": "Monatsrechnung",
-  "subject": "Juli 2026",
-  "category": [
-   "Wohnen",
-   "Telekommunikation"
-  ]
+  "review_reason": "not_a_pdf"
  },
  "set": "evaluation",
  "tags": [

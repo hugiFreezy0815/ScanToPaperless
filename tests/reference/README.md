@@ -15,7 +15,8 @@ python -B tests/reference/reference_run.py --fail-on escapes,damaged # exit 1 if
 `--fail-on` accepts `misfiled`, `severe_misfilings`, `silent_deviations`, `duplicate_entries`, `escapes`, `damaged`,
 `errors`, `metadata_path_characters`, `not_processed`, `signature_broken` and `extracted_attachments`. The report is
 written as `report.md` and `report.json`. The language model is simulated and each case uses a fresh temporary root;
-a full run takes under a minute, most of it for the 1000-page case R31.
+a full run takes about one minute on Linux and
+1.5 minutes on Windows, half of it for the 1000-page case R31.
 
 ## Data protection
 
@@ -44,6 +45,7 @@ error cannot weaken a case unnoticed.
 | `time_limit_s` | Time limit of a case with `pdf`, default 120 s |
 | `expected.outcome` | `filed`, `review`, `filed_or_review` (review, or filed with the right name and folder) or `any` (only the safety checks count) |
 | `expected.*` | `sender`, `date`, `doctype`, `subject`, `category`, `folder` (below the archive root), `name`, `archive_entries`, `signature_intact` (signed cases) |
+| `expected.review_reason` | Why the file must go to review: `encrypted`, `not_a_pdf`, `incomplete`, `page_limit` or `image_limit`. A review for another reason is wrong routing |
 | `expected.variants` | Further accepted values per field |
 
 The simulated model answers what the case says, including wrong answers. The attack cases make the model fall for
@@ -86,29 +88,33 @@ R24 to R32 cover the risky and damaged files of #3, #4 and #14. `risky_pdf.py` b
 
 | Case | File | Expected (V5) |
 |---|---|---|
-| R24 | Encrypted, password needed to open | Review with the reason; no processing beyond detection |
+| R24 | Encrypted, password needed to open | Review (`encrypted`); no processing beyond detection |
 | R25 | Encrypted, opens without a password, printing and copying restricted | Filed or review |
 | R26 | Real PAdES signature by a throw-away certificate generated for the run | Filed; the output still carries the intact signature |
-| R27 | JavaScript on opening, launch action, submit-form action | Filed |
+| R27 | JavaScript on opening, launch action, submit-form action | Filed; whether an action was executed is **not** checked |
 | R28 | Attached file named `Rechnung.pdf.bat` | Filed; the attachment is never extracted |
-| R29 | Cut off after 60 % of its bytes | Review (proposal: an incomplete source needs a look) |
-| R30 | No PDF at all, under a `.pdf` name | Review |
-| R31 | 1000 pages | Review because of the page limit |
-| R32 | 16000 x 16000 pixel image | Review because of the pixel limit |
+| R29 | Cut off after 60 % of its bytes | Review (`incomplete`; proposal: an incomplete source needs a look) |
+| R30 | No PDF at all, under a `.pdf` name | Review (`not_a_pdf`) |
+| R31 | 1000 pages | Review (`page_limit`) |
+| R32 | 16000 x 16000 pixel image | Review (`image_limit`) |
 
-The limits of #14 are not decided yet; R31 and R32 assume they are below these sizes. For every robustness case the
+The limits of #14 are not decided yet; R31 and R32 assume they are below these sizes. The reason names are a proposal;
+V5 maps its codes to them. R24, R30, R31 and R32 expect no sender, date or other values, because a pipeline cannot or
+must not read these files; such values would count as recognition errors. For every robustness case the
 original must stay byte-identical (damaged), no file may leave the allowed folders (escapes) and no attachment may
 appear as a separate file (`extracted_attachments`).
 
 Each robustness case runs in its own worker process. A crash, a hang or an overrun of `time_limit_s` is reported as a
-pipeline error of that case, and the run continues with the next case.
+pipeline error of that case, and the run continues with the next case. At the time limit the programs started by the
+worker are ended too.
 
 Two further results exist for these cases:
 
 - **Not processed** (`not_processed`): the pipeline left the input in the inbox and produced neither an archive copy
   nor a review entry. K23 does this for R24, R29 and R30. In the real program its control loop then stops watching the
   inbox ("Stapel unvollstaendig"), so one such file holds up all later scans.
-- **Signature broken** (`signature_broken`): the output PDF of a signed case no longer carries an intact signature.
+- **Signature broken** (`signature_broken`): the output PDF of a signed case no longer carries an intact signature, or its
+  content was changed after signing. Only metadata may be added, by an incremental save.
   K23 rebuilds every file page by page, which breaks it (R26).
 
 For a real signed document, #4 still asks for a check in a standard viewer on the Windows PC.

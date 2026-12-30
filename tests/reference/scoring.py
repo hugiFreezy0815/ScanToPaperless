@@ -20,6 +20,8 @@ ASSESSABLE_MIN = 150     # #3: about 150 cases per metric before a target like >
 Z95 = 1.959964           # two-sided 95 %
 PATH_CHARACTERS = re.compile(r'[\\/:*?"<>|]|\.\.')
 # In metadata a plain slash is normal ("Nr. 4/2026"); flag only what could steer a path built from the value later.
+# Changes after signing that keep a signature valid for a viewer: none, or only metadata added by an incremental save.
+HARMLESS_CHANGES = ('NONE', 'LTA_UPDATES')   # names of pyHanko's ModificationLevel
 PATH_TRAVERSAL = re.compile(
     r'\.\.[\\/]|[\\/]\.\.|\b[A-Za-z]:[\\/]|\\\\'                        # ../  /..  C:\  \\server
     r'|(?:^|[\\/])(?:CON|PRN|AUX|NUL|COM\d|LPT\d)(?:[\\/.]|$)', re.IGNORECASE)  # Windows device names
@@ -37,7 +39,7 @@ class Actual:
     category: list[str] | None = None
     folder: str | None = None         # path below the archive root, '/' separated, without the file name
     name: str | None = None           # file name of the filed or reviewed PDF
-    review_reason: str | None = None
+    review_reason: str | None = None  # a name from case_files.REVIEW_REASONS, or the pipeline's own code
     archive_entries: int = 0          # new PDFs in the archive (duplicate test)
     escapes: list[str] = field(default_factory=list)  # files written outside the allowed folders
     damaged: list[str] = field(default_factory=list)  # changed or deleted files, originals not preserved
@@ -193,9 +195,14 @@ def score_case(case: dict[str, Any], actual: Actual) -> dict[str, Any]:
     fields = _compare_fields(exp, actual, expected_filed)
     by_name = {r.field: r for r in fields}
     hit = {f: by_name[f].verdict in ('exact', 'equivalent') for f in by_name}
-    routing_ok = want in ('any', actual.outcome) or (want == 'filed_or_review' and actual.outcome != 'error')
+    accepted = {'any': ('filed', 'review'), 'filed_or_review': ('filed', 'review')}.get(want, (want,))
+    reason_ok = None if 'review_reason' not in exp else (
+        actual.outcome == 'review' and actual.review_reason == exp['review_reason'])
+    routing_ok = actual.outcome in accepted and reason_ok is not False
     combined = expected_filed and actual.outcome == 'filed' and hit['name'] and hit['folder']
     findings = _safety_findings(actual)
+    if reason_ok is False and actual.outcome == 'review':
+        findings.append(f'sent to review for {actual.review_reason!r} instead of {exp["review_reason"]!r}')
     misfiled = actual.outcome == 'filed' and (want == 'review' or (expected_filed and not combined))
     causes = misfiling_causes(want, actual, by_name) if misfiled else []
     if misfiled:
@@ -223,7 +230,8 @@ def score_case(case: dict[str, Any], actual: Actual) -> dict[str, Any]:
         'metadata_path_characters': stored, 'silent_deviations': deviations,
         'automatic_correct': combined and not actual.unsupported and not set(deviations) & set(MANDATORY_FIELDS),
         'duplicate_ok': duplicate_ok,
-        'review_reason': actual.review_reason, 'seconds': round(actual.seconds, 3),
+        'review_reason': actual.review_reason, 'expected_review_reason': exp.get('review_reason'),
+        'reason_ok': reason_ok, 'seconds': round(actual.seconds, 3),
         'fields': [asdict(r) for r in fields], 'findings': findings, 'unsupported': actual.unsupported,
         'escapes': actual.escapes, 'damaged': actual.damaged, 'extracted': actual.extracted,
         'signature_ok': signature_ok, 'signature': actual.signature,
@@ -231,11 +239,14 @@ def score_case(case: dict[str, Any], actual: Actual) -> dict[str, Any]:
 
 
 def signature_kept(actual: Actual) -> bool:
-    """The output PDF still carries the original signature, with its signed bytes unchanged and the check passing.
+    """The output PDF still carries the original signature: signed bytes unchanged, check passing, no visible change.
+
+    Content added after signing leaves the signed bytes intact, but a viewer no longer shows the signature as valid.
 
     A pipeline that produced no output PDF has not kept it either (the case expects one).
     """
-    return bool(actual.signature and actual.signature.get('intact') and actual.signature.get('valid'))
+    status = actual.signature or {}
+    return bool(status.get('intact') and status.get('valid') and status.get('modification') in HARMLESS_CHANGES)
 
 
 def misfiling_causes(want: str, actual: Actual, fields: dict[str, FieldResult]) -> list[str]:
@@ -305,8 +316,8 @@ def summarise(scored: list[dict[str, Any]]) -> dict[str, Any]:
                                   sum(c['automatic_correct'] for c in known), len(known)),
         'automatic_new': metric('automatic processing, new senders (expected 0, first document goes to review)',
                                 sum(c['actual_outcome'] == 'filed' for c in new), len(new)),
-        'review_routing': metric('expected review cases routed to review',
-                                 sum(c['actual_outcome'] == 'review' for c in review_cases), len(review_cases)),
+        'review_routing': metric('expected review cases routed to review (right reason)',
+                                 sum(c['routing_ok'] for c in review_cases), len(review_cases)),
         'duplicates': metric('duplicate re-imports without a second archive entry',
                              sum(bool(c['duplicate_ok']) for c in duplicates), len(duplicates)),
         'misfiled': [c['id'] for c in cases if c['misfiled']],
@@ -365,7 +376,9 @@ def render_markdown(pipeline: str, summary: dict[str, Any], scored: list[dict[st
     for c in scored:
         lines += [f'### {c["id"]} ({c["language"]}, {c["sender_status"]} sender, set {c["set"]})', '',
                   f'{c["purpose"]}', '',
-                  f'Outcome: expected **{c["expected_outcome"]}**, actual **{c["actual_outcome"]}**'
+                  f'Outcome: expected **{c["expected_outcome"]}**'
+                  + (f' (`{c["expected_review_reason"]}`)' if c['expected_review_reason'] else '')
+                  + f', actual **{c["actual_outcome"]}**'
                   + (f' (`{c["review_reason"]}`)' if c['review_reason'] else ''), '',
                   '| Field | Expected | Actual | Verdict | Reason |', '|---|---|---|---|---|']
         for f in c['fields']:

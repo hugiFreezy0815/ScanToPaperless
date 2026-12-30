@@ -26,6 +26,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -162,23 +164,46 @@ def run_k23(mods: dict[str, Any], case: dict[str, Any]) -> scoring.Actual:
             signature=signature, seconds=seconds)
 
 
+def _worker_command(case: dict[str, Any], result: Path) -> list[str]:
+    return [sys.executable, '-B', '-W', 'ignore', str(Path(__file__).resolve()),
+            '--worker', case['id'], '--result', str(result)]
+
+
+def _stop(process: subprocess.Popen[bytes]) -> None:
+    """End the worker and every program it started (Tesseract), so that nothing keeps running after the time limit."""
+    if os.name == 'nt':
+        subprocess.run(['taskkill', '/T', '/F', '/PID', str(process.pid)], capture_output=True, check=False)
+    else:
+        os.killpg(process.pid, signal.SIGKILL)   # the worker leads its own process group
+    process.kill()
+    process.wait()
+
+
 def run_isolated(case: dict[str, Any]) -> scoring.Actual:
     """Run one case in a worker process; a crash, hang or overrun of the time limit is the case's result."""
     limit = case.get('time_limit_s', DEFAULT_TIME_LIMIT_S)
     started = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix='V5-reference-worker-') as tmp:
         result = Path(tmp) / 'result.json'
-        command = [sys.executable, '-B', '-W', 'ignore', str(Path(__file__).resolve()),
-                   '--worker', case['id'], '--result', str(result)]
-        try:
-            done = subprocess.run(command, capture_output=True, text=True, timeout=limit, check=False)
-        except subprocess.TimeoutExpired:
+        errors = Path(tmp) / 'stderr.txt'
+        with errors.open('wb') as stream:
+            process = subprocess.Popen(_worker_command(case, result), stdout=subprocess.DEVNULL, stderr=stream,
+                                       start_new_session=True)
+            try:
+                code = process.wait(timeout=limit)
+            except subprocess.TimeoutExpired:
+                code = None
+            finally:
+                if process.poll() is None:   # time limit or Ctrl+C
+                    _stop(process)
+        if code is None:
             return scoring.Actual('error', seconds=time.perf_counter() - started,
                                   error=f'no result within the time limit of {limit} s (hang or far too slow)')
-        if done.returncode != 0 or not result.is_file():
-            last = (done.stderr.strip().splitlines() or [''])[-1][:300]
+        if code != 0 or not result.is_file():
+            text = errors.read_text(encoding='utf-8', errors='replace')   # a crash may write any bytes
+            last = (text.strip().splitlines() or [''])[-1][:300]
             return scoring.Actual('error', seconds=time.perf_counter() - started,
-                                  error=f'worker process ended with exit code {done.returncode}: {last}')
+                                  error=f'worker process ended with exit code {code}: {last}')
         return scoring.Actual(**json.loads(result.read_text(encoding='utf-8')))
 
 

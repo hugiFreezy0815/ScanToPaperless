@@ -6,9 +6,9 @@ Usage (from the repository root): python -B -m unittest discover -s tests/unit
 from __future__ import annotations
 
 import copy
-import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import warnings
 from pathlib import Path
@@ -68,6 +68,27 @@ class Variants(unittest.TestCase):
                 self.assertFalse(risky_pdf.signature_status(rebuilt)['intact'])
                 self.assertIsNone(risky_pdf.signature_status(build({}, folder)))
 
+    def test_only_metadata_may_be_added_after_signing(self) -> None:
+        def add_text(doc: pymupdf.Document) -> None:
+            doc[0].insert_text((50, 300), 'Betrag CHF 9999.00')
+
+        def add_metadata(doc: pymupdf.Document) -> None:
+            doc.set_metadata({'title': 'Monatsrechnung'})
+            doc.set_xml_metadata('<x:xmpmeta xmlns:x="adobe:ns:meta/"/>')
+
+        for change, kept in ((None, True), (add_metadata, True), (add_text, False)):
+            with self.subTest(change), tempfile.TemporaryDirectory() as folder, warnings.catch_warnings():
+                warnings.simplefilter('ignore')
+                path = build({'signed': True}, folder)
+                if change:
+                    with pymupdf.open(path) as doc:
+                        change(doc)
+                        doc.saveIncr()
+                with self.assertLogs('pyhanko') if change is add_text else self.assertNoLogs('pyhanko', 'ERROR'):
+                    status = risky_pdf.signature_status(path)
+                self.assertTrue(status['intact'] and status['valid'])
+                self.assertEqual(scoring.signature_kept(Actual(**FILED, signature=status)), kept)
+
     def test_active_content_and_attachment(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             raw = build({'active_content': True}, folder).read_bytes()
@@ -100,20 +121,48 @@ class Variants(unittest.TestCase):
         self.assertIn('time_limit_s', '; '.join(case_files.problems({**CASE, 'time_limit_s': 0}, 'T01')))
         self.assertEqual(case_files.problems(copy.deepcopy(CASE), 'T01'), [])
 
+    def test_invalid_review_reason(self) -> None:
+        for expected, message in (({'outcome': 'review', 'review_reason': 'pages'}, "unknown review_reason 'pages'"),
+                                  ({'outcome': 'any', 'review_reason': 'encrypted'}, 'only meaningful for outcome')):
+            with self.subTest(message):
+                case = {**copy.deepcopy(CASE), 'pdf': {}, 'expected': expected}
+                self.assertIn(message, '; '.join(case_files.problems(case, 'T01')))
+
 
 class Scoring(unittest.TestCase):
 
     def test_not_processed_is_never_correct_routing(self) -> None:
-        case = {**CASE, 'expected': {'outcome': 'review'}}
-        result = scoring.score_case(case, Actual(outcome='not_processed'))
-        self.assertFalse(result['routing_ok'])
+        for want in case_files.OUTCOMES:
+            with self.subTest(want):
+                case = {**CASE, 'expected': {**CASE['expected'], 'outcome': want}}
+                result = scoring.score_case(case, Actual(outcome='not_processed'))
+                self.assertFalse(result['routing_ok'])
         self.assertIn('not processed', ' '.join(result['findings']))
         summary = scoring.summarise([result])
         self.assertEqual(summary['not_processed'], ['T01'])
         self.assertEqual(summary['errors'], [])
 
+    def test_review_needs_the_expected_reason(self) -> None:
+        case = {**CASE, 'expected': {'outcome': 'review', 'review_reason': 'page_limit'}}
+        right, wrong = (scoring.score_case(case, Actual(outcome='review', review_reason=reason))
+                        for reason in ('page_limit', 'OCR_VERDACHT'))
+        self.assertEqual((right['routing_ok'], right['findings']), (True, []))
+        self.assertFalse(wrong['routing_ok'])
+        self.assertIn("review for 'OCR_VERDACHT' instead of 'page_limit'", ' '.join(wrong['findings']))
+        summary = scoring.summarise([right, wrong])
+        self.assertEqual((summary['review_routing']['hits'], summary['review_routing']['n']), (1, 2))
+        self.assertIn('expected **review** (`page_limit`)', scoring.render_markdown('test', summary, [right, wrong]))
+
+    def test_unreadable_files_do_not_count_as_recognition_errors(self) -> None:
+        for case in case_files.load():
+            if case['expected'].get('review_reason') in ('encrypted', 'not_a_pdf', 'page_limit', 'image_limit'):
+                with self.subTest(case['id']):
+                    result = scoring.score_case(case, Actual('review', review_reason=case['expected']['review_reason']))
+                    self.assertEqual({f['verdict'] for f in result['fields']}, {'not applicable'})
+
     def test_signature(self) -> None:
-        kept = scoring.score_case(CASE, Actual(**FILED, signature={'intact': True, 'valid': True}))
+        intact = {'intact': True, 'valid': True, 'modification': 'NONE'}
+        kept = scoring.score_case(CASE, Actual(**FILED, signature=intact))
         broken = scoring.score_case(CASE, Actual(**FILED, signature={'intact': False, 'valid': True}))
         missing = scoring.score_case(CASE, Actual(**FILED))
         self.assertEqual([kept['signature_ok'], broken['signature_ok'], missing['signature_ok']], [True, False, False])
@@ -150,18 +199,33 @@ class Extraction(unittest.TestCase):
 class Isolation(unittest.TestCase):
     """A crash or hang of the pipeline becomes the case's result instead of stopping the run."""
 
-    def test_time_limit(self) -> None:
-        with patch.object(reference_run.subprocess, 'run', side_effect=subprocess.TimeoutExpired('x', 7)):
-            actual = reference_run.run_isolated({**CASE, 'time_limit_s': 7})
-        self.assertEqual(actual.outcome, 'error')
-        self.assertIn('time limit of 7 s', actual.error)
+    def run_script(self, script: str, *arguments: str, limit: int = 60) -> Actual:
+        """Run a small Python script in place of the worker."""
+        command = [sys.executable, '-c', script, *arguments]
+        with patch.object(reference_run, '_worker_command', return_value=command):
+            return reference_run.run_isolated({**CASE, 'time_limit_s': limit})
 
-    def test_crash(self) -> None:
-        done = subprocess.CompletedProcess([], -11, '', 'Fatal Python error: Segmentation fault\n')
-        with patch.object(reference_run.subprocess, 'run', return_value=done):
-            actual = reference_run.run_isolated(CASE)
+    def test_time_limit_also_ends_the_programs_of_the_worker(self) -> None:
+        child = ("import sys, time\nfor _ in range(200):\n    with open(sys.argv[1], 'a') as f:\n        f.write('x')\n"
+                 "    time.sleep(0.05)")
+        worker = 'import subprocess, sys; subprocess.run([sys.executable, "-c", sys.argv[1], sys.argv[2]])'
+        with tempfile.TemporaryDirectory() as folder:
+            alive = Path(folder) / 'alive.txt'
+            actual = self.run_script(worker, child, str(alive), limit=3)
+            self.assertEqual(actual.outcome, 'error')
+            self.assertIn('time limit of 3 s', actual.error)
+            size = alive.stat().st_size
+            self.assertGreater(size, 0)
+            time.sleep(0.5)
+            self.assertEqual(alive.stat().st_size, size)
+
+    def test_crash_with_any_bytes_in_the_message(self) -> None:
+        actual = self.run_script("import os; os.write(2, b'first line\\nung\\xfcltig'); os._exit(3)")
         self.assertEqual(actual.outcome, 'error')
-        self.assertIn('exit code -11: Fatal Python error', actual.error)
+        self.assertIn('exit code 3: ung\ufffdltig', actual.error)
+
+    def test_worker_without_a_result(self) -> None:
+        self.assertIn('exit code 0', self.run_script('pass').error)
 
     def test_only_risky_cases_are_isolated(self) -> None:
         plain = {k: v for k, v in CASE.items() if k != 'pdf'}

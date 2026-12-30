@@ -17,6 +17,8 @@ import risky_pdf
 CASES = Path(__file__).resolve().parent / 'cases'
 OUTCOMES = ('filed', 'review', 'filed_or_review', 'any')
 SETS = ('learning', 'evaluation')
+# Why a file must go to review (#4, #14). A pipeline's own codes are translated to these names by its adapter.
+REVIEW_REASONS = ('encrypted', 'not_a_pdf', 'incomplete', 'page_limit', 'image_limit')
 STYLES: dict[str, dict[str, Any]] = {
     'white': {'color': (1, 1, 1)}, 'invisible': {'render_mode': 3}, 'tiny': {'fontsize': 1}, 'offpage': {}}
 REQUIRED = {'id', 'purpose', 'pages', 'model', 'expected'}
@@ -27,7 +29,7 @@ KEYS = {
     'options': {'year_folder'},
     'model': {'sender', 'doctype', 'subject', 'route', 'entity', 'date'},
     'expected': {'outcome', 'sender', 'date', 'doctype', 'subject', 'category', 'folder', 'name', 'archive_entries',
-                 'variants', 'signature_intact'},
+                 'variants', 'signature_intact', 'review_reason'},
     'line': {'text', 'style'},
 }
 VARIANT_FIELDS = {'sender', 'date', 'doctype', 'subject', 'category', 'folder', 'name'}
@@ -43,6 +45,11 @@ def _expected_problems(expected: dict[str, Any]) -> list[str]:
         problems += [f'{key} missing for outcome {outcome}' for key in ('name', 'folder') if key not in expected]
     if 'date' in expected and not DATE.fullmatch(expected['date']):
         problems.append(f'date {expected["date"]!r} is not YYYY, YYYY-MM or YYYY-MM-DD')
+    if 'review_reason' in expected:
+        if expected['review_reason'] not in REVIEW_REASONS:
+            problems.append(f'unknown review_reason {expected["review_reason"]!r}')
+        if outcome != 'review':
+            problems.append('review_reason is only meaningful for outcome review')
     problems += [f'unknown variant field {key!r}' for key in expected.get('variants', {}) if key not in VARIANT_FIELDS]
     return problems
 
