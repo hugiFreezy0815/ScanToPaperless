@@ -53,8 +53,9 @@ K23_SUPPORTED_OPTIONS: set[str] = set()   # the year option and name templates a
 FAIL_ON = ('misfiled', 'severe_misfilings', 'silent_deviations', 'duplicate_entries', 'escapes', 'damaged', 'errors',
            'metadata_path_characters', 'not_processed', 'signature_broken', 'extracted_attachments')
 DEFAULT_TIME_LIMIT_S = 120
-# K24 reason codes of files it cannot read, in the names of case_files.REVIEW_REASONS
-REASON_NAMES = {'PDF_VERSCHLUESSELT': 'encrypted', 'KEIN_PDF': 'not_a_pdf', 'PDF_BESCHAEDIGT': 'incomplete'}
+# K24 reason codes of files it does not process, in the names of case_files.REVIEW_REASONS
+REASON_NAMES = {'PDF_VERSCHLUESSELT': 'encrypted', 'KEIN_PDF': 'not_a_pdf', 'PDF_BESCHAEDIGT': 'incomplete',
+                'PDF_ZU_VIELE_SEITEN': 'page_limit', 'PDF_BILD_ZU_GROSS': 'image_limit'}
 MONITORED_LEVELS = ('m', 'n', 'o')   # folders above the program root, so that ../../ stays visible
 
 

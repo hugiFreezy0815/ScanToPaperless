@@ -49,6 +49,7 @@ ROOT = base.ROOT
 LOG = logging.getLogger('ki_scan')
 digest = base.sha256
 MARK = 'KI-SCAN:TRENNBLATT:V1:9B7E4C21'  # QR text on the printed separator sheets; never change it
+MARKER_DPI = 200
 NAMES_FILE = base.NAMES_FILE
 REVIEW_SCHEMA = base.REVIEW_SCHEMA
 REVIEW_SUFFIX = base.REVIEW_SUFFIX
@@ -59,13 +60,23 @@ REASON_CODES = {'REVIEW': 'IDENTITAET_UNGEKLAERT', 'REVIEW_SENDER': 'ABSENDER_BE
                 'REVIEW_VISUAL_OCR': 'OCR_ALTERNATIVE_SICHTPRUEFUNG', 'REVIEW_TECHNICAL': 'TECHNISCHER_FEHLER',
                 'REVIEW_OCR_CONFLICT': 'OCR_WIDERSPRUCH', 'REVIEW_ROLLE': 'ABSENDER_BESTAETIGEN',
                 'REVIEW_ENCRYPTED': 'PDF_VERSCHLUESSELT', 'REVIEW_NOT_A_PDF': 'KEIN_PDF', 'REVIEW_DAMAGED': 'PDF_BESCHAEDIGT',
-                'REVIEW_NO_PAGES': 'PDF_OHNE_SEITEN', 'REVIEW_SIGNATURE': 'PDF_SIGNATUR_SPERRT'}
-# Why a file could not be split into documents; shown as the reason in the review tab.
+                'REVIEW_NO_PAGES': 'PDF_OHNE_SEITEN', 'REVIEW_SIGNATURE': 'PDF_SIGNATUR_SPERRT',
+                'REVIEW_FILE_LIMIT': 'PDF_DATEI_ZU_GROSS', 'REVIEW_PAGE_LIMIT': 'PDF_ZU_VIELE_SEITEN',
+                'REVIEW_IMAGE_LIMIT': 'PDF_BILD_ZU_GROSS'}
+# Larger files are not processed but go to review (product owner, 2026-12-30). An A3 scan at 600 dpi has 70 megapixels.
+MAX_FILE_BYTES = 200 * 1024 * 1024
+MAX_PAGES = 500
+MAX_PIXELS = 100_000_000
+# Why a file was not split into documents; shown as the reason in the review tab.
 UNREADABLE = {
     'REVIEW_ENCRYPTED': 'PDF ist mit einem Passwort geschuetzt - ohne Passwort speichern und neu in den Eingang legen',
     'REVIEW_NOT_A_PDF': 'Datei ist kein PDF',
     'REVIEW_DAMAGED': 'PDF ist beschaedigt oder unvollstaendig - neu herunterladen oder neu scannen',
-    'REVIEW_NO_PAGES': 'PDF enthaelt nur Trennblaetter oder leere Seiten'}
+    'REVIEW_NO_PAGES': 'PDF enthaelt nur Trennblaetter oder leere Seiten',
+    'REVIEW_FILE_LIMIT': f'Datei ist groesser als {MAX_FILE_BYTES >> 20} MB - in kleineren Teilen einlegen oder von Hand ablegen',
+    'REVIEW_PAGE_LIMIT': f'PDF hat mehr als {MAX_PAGES} Seiten - in kleineren Teilen einlegen oder von Hand ablegen',
+    'REVIEW_IMAGE_LIMIT': f'Ein Bild oder eine Seite ist groesser als {MAX_PIXELS // 1_000_000} Megapixel - mit geringerer '
+                          'Aufloesung scannen oder von Hand ablegen'}
 
 
 class DailyLog(logging.Handler):
@@ -173,13 +184,42 @@ def runtime_config(root, settings):
 
 
 # ---------------------------------------------------------------- Trennung
+def limit_status(path):
+    """Review status of a file that is too large to process, otherwise ''. Nothing is rendered or decompressed."""
+    if Path(path).stat().st_size > MAX_FILE_BYTES:
+        return 'REVIEW_FILE_LIMIT'
+    with pymupdf.open(path) as doc:
+        if doc.needs_pass:
+            return ''
+        if len(doc) > MAX_PAGES:
+            return 'REVIEW_PAGE_LIMIT'
+        return 'REVIEW_IMAGE_LIMIT' if has_oversized_image(doc) else ''
+
+
+def has_oversized_image(doc):
+    """True if an image, or a page rendered to look for a separator sheet, has more than MAX_PIXELS."""
+    def number(xref, key):
+        kind, value = doc.xref_get_key(xref, key)
+        if kind == 'xref':
+            value = doc.xref_object(int(value.split()[0]))
+        return int(value) if value.isdigit() else 0
+
+    def pixels(xref):
+        try:
+            return number(xref, 'Width') * number(xref, 'Height') if doc.xref_is_image(xref) else 0
+        except pymupdf.mupdf.FzErrorBase:       # a number without an object, as in many signed files
+            return 0
+    return (any(pixels(x) > MAX_PIXELS for x in range(1, doc.xref_length()))
+            or any(page.rect.width * page.rect.height * (MARKER_DPI / 72) ** 2 > MAX_PIXELS for page in doc))
+
+
 def is_marker(page):
     def found(pix):
         im = Image.frombytes('L' if pix.n == 1 else 'RGB', (pix.width, pix.height), pix.samples)
         return any(x.text == MARK for x in zxingcpp.read_barcodes(im, formats=zxingcpp.BarcodeFormat.QRCode))
     # Ausschliesslich der exakte QR-Inhalt zaehlt (F05). Andere QR-Codes oder
     # Text wie "Trennblatt" loesen nie eine Trennung aus.
-    if found(page.get_pixmap(dpi=200, colorspace=pymupdf.csRGB, alpha=False)):
+    if found(page.get_pixmap(dpi=MARKER_DPI, colorspace=pymupdf.csRGB, alpha=False)):
         return True
     # Zweiter Leseversuch nur fuer textarme Seiten (Trennblaetter haben kaum Text).
     if sum(c.isalnum() for c in page.get_text()) < 60:
@@ -964,7 +1004,7 @@ def unreadable_status(path):
 
 
 def review_unreadable(root, journal, original, token, sha256, status, error=''):
-    """Send a file without readable documents to review as an unchanged copy, so that it never blocks the other scans.
+    """Send a file that cannot or must not be split to review as an unchanged copy, so that it never blocks the other scans.
 
     The file cannot carry a part ID in its metadata. An existing copy (the same file scanned again, or a run that was
     interrupted after publishing) is therefore recognised by its content. Returns False if there was one already.
@@ -1161,9 +1201,11 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
         with tempfile.TemporaryDirectory(prefix=token + '-', dir=root / '05_Temp') as tmp:
             work = Path(tmp)
             try:
-                with timer.step('split'):
-                    split_parts = split(original, work, token, before, settings['leere_seiten_entfernen'])
-                unreadable, fehler = ('' if split_parts else 'REVIEW_NO_PAGES'), ''
+                unreadable, fehler, split_parts = limit_status(original), '', []
+                if not unreadable:
+                    with timer.step('split'):
+                        split_parts = split(original, work, token, before, settings['leere_seiten_entfernen'])
+                    unreadable = '' if split_parts else 'REVIEW_NO_PAGES'
             except (OSError, MemoryError, pymupdf.mupdf.FzErrorSystem) as exc:   # the computer, not the file: stop
                 event(token, 'Split failed', reason=error_reason(exc))
                 journal.finish('abgebrochen')

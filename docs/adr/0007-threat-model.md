@@ -27,7 +27,7 @@ Inputs: own scans and PDFs downloaded from portals (bank, insurer, authorities).
 | T3 | Prompt injection changes a value (sender, date, name) | Text passed as data; schema output; sender must appear in text; document roles | Attack tests (#3); text-layer vs. render check (#7); `decide_filing()` (#13) |
 | T4 | Hidden or extra text in a portal PDF | – | Compare text layer with OCR of the rendered page (#7) |
 | T5 | Path injection through recognised values | `segment()` sanitiser, model returns IDs not paths | Full sanitising rules and inside-root check (#8) |
-| T6 | Malicious or oversized PDF (crash, hang, memory) | Timeouts on AI calls | Size, page, pixel and time limits; parsing in a worker process (#14) |
+| T6 | Malicious or oversized PDF (crash, hang, memory) | Timeouts on AI calls | Review above 200 MB, 500 pages or 100 megapixels (done); time limit and parsing in a worker process (#14) |
 | T7 | JavaScript, launch actions, embedded files | Not executed by PyMuPDF | Explicitly ignored and never extracted (#4) |
 | T8 | Signature lost or document altered | Original secured; corrections refuse signed PDFs | Byte copy plus incremental metadata (ADR-0003) |
 | T9 | Disk failure, theft, fire | Daily database backup with rotation | 3-2-1 backup, off-site copy, BitLocker on H: and backups (#11) |

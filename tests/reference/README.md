@@ -98,7 +98,7 @@ R24 to R32 cover the risky and damaged files of #3, #4 and #14. `risky_pdf.py` b
 | R31 | 1000 pages | Review (`page_limit`) |
 | R32 | 16000 x 16000 pixel image | Review (`image_limit`) |
 
-The limits of #14 are not decided yet; R31 and R32 assume they are below these sizes. The reason names are a proposal;
+The limits are 500 pages, 200 MB and 100 megapixels per image or page. The reason names are a proposal;
 V5 maps its codes to them. R24, R30, R31 and R32 expect no sender, date or other values, because a pipeline cannot or
 must not read these files; such values would count as recognition errors. For every robustness case the
 original must stay byte-identical (damaged), no file may leave the allowed folders (escapes) and no attachment may
