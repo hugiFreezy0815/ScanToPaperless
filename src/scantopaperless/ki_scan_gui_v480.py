@@ -84,17 +84,23 @@ class PagePreview(ttk.Frame):
             self.canvas.configure(image='', text='')
             self.label.configure(text='')
             return
-        with pymupdf.open(path) as doc:
-            self.count = len(doc)
-            self.page = max(0, min(page, self.count - 1))
-            pg = doc[self.page]
-            width, height = self.canvas.winfo_width(), self.canvas.winfo_height()
-            width = width - 8 if width > 60 else 370
-            height = height - 8 if height > 60 else 520
-            zoom = max(0.2, min(width / max(pg.rect.width, 1), height / max(pg.rect.height, 1), 1.6))
-            pix = pg.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
+        try:
+            with pymupdf.open(path) as doc:
+                self.count = len(doc)
+                self.page = max(0, min(page, self.count - 1))
+                pg = doc[self.page]
+                width, height = self.canvas.winfo_width(), self.canvas.winfo_height()
+                width = width - 8 if width > 60 else 370
+                height = height - 8 if height > 60 else 520
+                zoom = max(0.2, min(width / max(pg.rect.width, 1), height / max(pg.rect.height, 1), 1.6))
+                pix = pg.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
+        except Exception:   # encrypted, damaged or no PDF: never keep showing the previous document
+            self.image = None
+            self.canvas.configure(image='', text='Keine Vorschau: Datei nicht lesbar oder passwortgeschuetzt')
+            self.label.configure(text='')
+            return
         self.image = tk.PhotoImage(data=pix.tobytes('png'))
-        self.canvas.configure(image=self.image)
+        self.canvas.configure(image=self.image, text='')
         self.label.configure(text=f'Seite {self.page + 1} von {self.count}')
 
     def turn(self, step):

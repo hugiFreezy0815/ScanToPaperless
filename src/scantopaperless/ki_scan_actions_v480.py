@@ -38,7 +38,8 @@ REASON_TEXT = {
     'FAHRZEUG_OCR_WIDERSPRUCH': 'Fahrzeug nur in einer OCR-Lesart belegt - bitte am Bild pruefen',
     'FAHRZEUG_MEHRDEUTIG': 'Mehrere Fahrzeuge bzw. Modelle im Dokument - bitte Fahrzeug bestaetigen',
     'DOKUMENTART_NICHT_BELEGT': 'Dokumentart nicht belegt oder widerspruechlich - bitte bestaetigen', 'MEHRDEUTIGER_ARCHIVORDNER': 'Mehrdeutiger Archivordner',
-    'NAMENSKONFLIKT_ORDNER': 'Aehnlicher Archivordner vorhanden - Alias klaeren', 'PFAD_ZU_LANG': 'Archivpfad zu lang', 'DATEINAME_FEHLER': 'Dateiname nicht bildbar'}
+    'NAMENSKONFLIKT_ORDNER': 'Aehnlicher Archivordner vorhanden - Alias klaeren', 'PFAD_ZU_LANG': 'Archivpfad zu lang', 'DATEINAME_FEHLER': 'Dateiname nicht bildbar',
+    **{scan.REASON_CODES[status]: text for status, text in scan.UNREADABLE.items()}}
 DATE_RE = re.compile(r'^(\d{4})-(\d{2})-(\d{2})$')
 
 

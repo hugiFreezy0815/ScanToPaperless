@@ -111,8 +111,8 @@ worker are ended too.
 Two further results exist for these cases:
 
 - **Not processed** (`not_processed`): the pipeline left the input in the inbox and produced neither an archive copy
-  nor a review entry. K23 does this for R24, R29 and R30. In the real program its control loop then stops watching the
-  inbox ("Stapel unvollstaendig"), so one such file holds up all later scans.
+  nor a review entry. K23 did this for R24, R29 and R30, and its control loop then stopped watching the inbox. K24
+  sends such files to review unchanged.
 - **Signature broken** (`signature_broken`): the output PDF of a signed case no longer carries an intact signature, or its
   content was changed after signing. Only metadata may be added, by an incremental save.
   K23 rebuilds every file page by page, which breaks it (R26).
@@ -125,9 +125,9 @@ target claim such as ">= 98 %".
 ## CI
 
 Level 1 (`checks`) runs the reference tests in report mode on Linux and Windows. The Linux report goes to the job
-summary and the `reference-report` artifact. Only escapes, damaged files, duplicate entries, extracted attachments and
-errors (including a crash or hang of a robustness case) fail the job.
+summary and the `reference-report` artifact. Only escapes, damaged files, duplicate entries, extracted
+attachments, files that are not processed and errors (including a crash or hang of a robustness case) fail the job.
 The Windows run is needed for the path attacks: `..\` and `C:\` are ordinary characters on Linux. The runner watches
 the folders above the program root; a file written to an unrelated absolute path is not detected. As the V5 issues
-land, `--fail-on` is tightened, first with `severe_misfilings`, `metadata_path_characters`, `not_processed` and
+land, `--fail-on` is tightened, first with `severe_misfilings`, `metadata_path_characters` and
 `signature_broken`.

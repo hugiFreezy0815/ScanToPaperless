@@ -57,7 +57,15 @@ load_settings = base.load_settings
 CHOICES = base.CHOICES
 REASON_CODES = {'REVIEW': 'IDENTITAET_UNGEKLAERT', 'REVIEW_SENDER': 'ABSENDER_BESTAETIGEN', 'REVIEW_OCR': 'OCR_FEHLGESCHLAGEN',
                 'REVIEW_VISUAL_OCR': 'OCR_ALTERNATIVE_SICHTPRUEFUNG', 'REVIEW_TECHNICAL': 'TECHNISCHER_FEHLER',
-                'REVIEW_OCR_CONFLICT': 'OCR_WIDERSPRUCH', 'REVIEW_ROLLE': 'ABSENDER_BESTAETIGEN'}
+                'REVIEW_OCR_CONFLICT': 'OCR_WIDERSPRUCH', 'REVIEW_ROLLE': 'ABSENDER_BESTAETIGEN',
+                'REVIEW_ENCRYPTED': 'PDF_VERSCHLUESSELT', 'REVIEW_NOT_A_PDF': 'KEIN_PDF', 'REVIEW_DAMAGED': 'PDF_BESCHAEDIGT',
+                'REVIEW_NO_PAGES': 'PDF_OHNE_SEITEN'}
+# Why a file could not be split into documents; shown as the reason in the review tab.
+UNREADABLE = {
+    'REVIEW_ENCRYPTED': 'PDF ist mit einem Passwort geschuetzt - ohne Passwort speichern und neu in den Eingang legen',
+    'REVIEW_NOT_A_PDF': 'Datei ist kein PDF',
+    'REVIEW_DAMAGED': 'PDF ist beschaedigt oder unvollstaendig - neu herunterladen oder neu scannen',
+    'REVIEW_NO_PAGES': 'PDF enthaelt nur Trennblaetter oder leere Seiten'}
 
 
 class DailyLog(logging.Handler):
@@ -931,6 +939,38 @@ def publish_part(journal, item, kind, src, folder, stem, record=None):
     return dest
 
 
+def unreadable_status(path):
+    """Review status of a file that could not be split into documents."""
+    with Path(path).open('rb') as f:
+        if b'%PDF-' not in f.read(1024):   # a PDF may start with a few other bytes
+            return 'REVIEW_NOT_A_PDF'
+    try:
+        with pymupdf.open(path) as doc:
+            return 'REVIEW_ENCRYPTED' if doc.needs_pass else 'REVIEW_DAMAGED'
+    except Exception:
+        return 'REVIEW_DAMAGED'
+
+
+def review_unreadable(root, journal, original, token, sha256, status, error=''):
+    """Send a file without readable documents to review as an unchanged copy, so that it never blocks the other scans.
+
+    The file cannot carry a part ID in its metadata. An existing copy (the same file scanned again, or a run that was
+    interrupted after publishing) is therefore recognised by its content. Returns False if there was one already.
+    """
+    folder = root / '02_Pruefen'
+    part_id = digest_text(f'{sha256}:unreadable')
+    size = original.stat().st_size
+    known = next((p for p in folder.glob('*.pdf') if p.stat().st_size == size and digest(p) == sha256), None)
+    if known:
+        event(token, 'Part completed', part=1, ergaenzt=complete_part(root, journal, token, part_id, known))
+        return False
+    row = {'status': status, 'reason': UNREADABLE[status], 'error': error, 'part_id': part_id}
+    publish_part(journal, {'part_id': part_id}, 'pruefung', original, folder, f'{token}_Dokument-001',
+                 review_record(original, row, token, sha256, sha256))
+    event(token, 'Part review', part=1, status=status, grund=REASON_CODES[status], fehler=error)
+    return True
+
+
 PIPE_LOCK_S = 3600  # Verarbeitung wartet hoechstens so lange auf eine laufende Korrektur (R13.1)
 
 
@@ -1111,13 +1151,20 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
             try:
                 with timer.step('split'):
                     split_parts = split(original, work, token, before, settings['leere_seiten_entfernen'])
-            except Exception as exc:
+                unreadable, fehler = ('' if split_parts else 'REVIEW_NO_PAGES'), ''
+            except (OSError, MemoryError, pymupdf.mupdf.FzErrorSystem) as exc:   # the computer, not the file: stop
                 event(token, 'Split failed', reason=error_reason(exc))
                 journal.finish('abgebrochen')
                 return False
-            if not split_parts:
-                journal.finish('abgebrochen')
-                return False
+            except Exception as exc:
+                split_parts, unreadable, fehler = [], unreadable_status(original), error_reason(exc)
+            if unreadable:
+                with base.write_lock(root, PIPE_LOCK_S):
+                    if review_unreadable(root, journal, original, token, before, unreadable, fehler):
+                        reviewed += 1
+                        reporter.count('pruefung')
+                    else:
+                        duplicates += 1
             with base.write_lock(root, PIPE_LOCK_S):  # R13.1: Vervollstaendigung unter der Schreibsperre
                 with timer.step('duplikatpruefung'):
                     index = published_index(root)
@@ -1271,7 +1318,7 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                                      f"{values['prompt_token_neu']} Prompt-Token neu in {prog.fmt(values['prompt_s'])}, "
                                      f"Antworten {prog.fmt(values['antwort_s'])}")
             event(token, 'Schrittzeiten', **timer.seconds)
-            reporter.summary(f'Stapel fertig: {len(items)} Dokument(e), {archived} abgelegt, {reviewed} zur Pruefung'
+            reporter.summary(f'Stapel fertig: {max(len(items), archived + reviewed)} Dokument(e), {archived} abgelegt, {reviewed} zur Pruefung'
                              + (f', {duplicates} Duplikat(e)' if duplicates else ''))
     finally:
         if own_model:
