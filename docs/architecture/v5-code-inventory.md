@@ -142,7 +142,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `Install_KI_Scan_V480.py` (1287) | Install, migrate (`M480-01` … `M480-14`), backup, staging, rollback; ships `NEW_FILES` + `BASE_FILES` | **Change:** V5 migration (#15), hash manifest (#14) |
 | `KI-Scan-K23.ps1` | Package check, test install, backup, rollback, measurement | **Change** for V5 |
 | `Selbsttest_KI_Scan_V480.py`, `Selbsttest_K22_V480.py`, `Selbsttest_K23_V480.py`, `Selbsttest_Pruefbericht_V480.py`, `Selbsttest_Diagnose_V480.py`, `Selbsttest_Kategorien_V480.json` | Regression tests with isolation guard (fails on any access to a real installation) | **Reuse**; extend for V5 |
-| `Pruefskript_K23.py`, `Messlauf_K23.py`, `Dauerlauf_W26.py`, `Testdaten_K23.py`, `Test_*.py`, `Negativtests_R21_R22.py`, `Reproduktion_K6_K7.py` | Windows check, measurement against the real model, long-run, test data, focused regressions | **Reuse**; `Messlauf` is the basis of the #3 comparison |
+| `Pruefskript_K23.py`, `Messlauf_K23.py`, `Dauerlauf_W26.py`, `Testdaten_K23.py`, `Test_*.py` | Windows check, measurement against the real model, long-run, test data, focused regressions | **Reuse**; `Messlauf` is the basis of the #3 comparison |
 
 ### 3.8 Unused code
 

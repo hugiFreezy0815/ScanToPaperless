@@ -58,6 +58,12 @@ every push: start it by hand at the end of the step (see "Test levels" in the [R
      introduced. Give every package that is really installed a build ID of its own; `tests/unit/test_build_id.py`
      checks that all files agree.
 4. Rename identifiers and comments module by module. Persisted names stay as they are in this step.
+   - **File names:** Git keeps the versions, so file names lose their version and build suffixes (`_v480`, `_V480`,
+     `_K23`, ...). All files are renamed in one pull request after step 3b, so the modules that step 3b removes are not
+     renamed first and the installer changes only once.
+   - The installer, the start files and the rollback to K14, K22 and K23 look for the current names. The update has to
+     handle old and new names, so that no installation ends up with both sets of files.
+   - Data files in an installation (`ki_scan_v480.sqlite`, settings, learned rules) keep their names until step 5.
 5. Versioned data migration to English names: backup first, dry run, verification, rollback.
 6. Turn on ruff for the whole code base in CI.
 
