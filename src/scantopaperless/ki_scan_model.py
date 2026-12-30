@@ -60,6 +60,14 @@ def _jetzt():
     return dt.datetime.now().astimezone().isoformat(timespec='seconds')
 
 
+DOCUMENT_LIMIT_S = 7200     # for all requests of one document; checked before each request
+TIME_LIMIT_REASON = f'Auswertung dauerte laenger als {DOCUMENT_LIMIT_S // 60} Minuten - Angaben bitte von Hand ergaenzen'
+
+
+class DocumentTimeLimitError(Exception):
+    """The requests for one document took too long; the other documents continue."""
+
+
 class ModelUnavailable(BaseException):
     """K22 (W23): lokale KI nicht erreichbar, Frist ueberschritten oder Abbruch durch den Benutzer. Absichtlich keine
     Unterklasse von Exception: darf nicht als fachlicher Pruefgrund je Dokument enden. Der Stapel bleibt unveraendert
@@ -79,6 +87,7 @@ class Model(prog.MeteredModel):
         self.memo = {}
         self.context = {}
         self.frist, self.wiederholungen, self.abbruch = frist, wiederholungen, abbruch
+        self.document_end, self.time_is_up = None, False
 
     def _http(self, path, data, limit):
         req = urllib.request.Request(self.URL + path, data=None if data is None else json.dumps(data).encode('utf-8'),
@@ -131,9 +140,10 @@ class Model(prog.MeteredModel):
                         time.sleep(0.2)
         raise ModelUnavailable(grund)
 
-    def begin_document(self, **context):
-        """Neuer Dokumentkontext: Wiederverwendung gilt nur innerhalb eines Dokuments."""
+    def begin_document(self, used_s=0.0, **context):
+        """Neuer Dokumentkontext: Wiederverwendung gilt nur innerhalb eines Dokuments. used_s: seconds already spent on it."""
         self.memo = {}
+        self.document_end, self.time_is_up = time.monotonic() + DOCUMENT_LIMIT_S - used_s, False
         self.context = dict(context)
 
     def request(self, model, system, payload):
@@ -155,6 +165,9 @@ class Model(prog.MeteredModel):
             if self.on_call:
                 self.on_call(rec)
             return copy.deepcopy(self.memo[key])
+        if self.document_end is not None and time.monotonic() > self.document_end:
+            self.time_is_up = True
+            raise DocumentTimeLimitError
         if self.active != model:
             self.switch(model)
         if len(prompt) > MAX_INPUT:

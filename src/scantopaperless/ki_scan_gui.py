@@ -27,6 +27,7 @@ import ki_scan_naming as naming
 import ki_scan_ocr as ocr
 import ki_scan_rules as rules
 import ki_scan as scan
+import pdf_check
 
 ROOT = base.ROOT
 PROGRAM = ROOT / 'Programm'
@@ -86,8 +87,10 @@ class PagePreview(ttk.Frame):
             self.label.configure(text='')
             return
         try:
+            if scan.unsafe_to_open(path):
+                raise ValueError('Not safe to open')
             with pymupdf.open(path) as doc:
-                if scan.has_oversized_image(doc):
+                if pdf_check.has_oversized_image(doc):
                     raise ValueError('Image too large')
                 self.count = len(doc)
                 self.page = max(0, min(page, self.count - 1))

@@ -31,6 +31,7 @@ class LimitTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.mods = reference_run.engine._import_product()
         cls.scan = cls.mods['scan']
+        cls.check = importlib.import_module('pdf_check')
 
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -49,14 +50,14 @@ class LimitTest(unittest.TestCase):
         for name, limit, status in (('MAX_PAGES', 3, 'REVIEW_PAGE_LIMIT'),
                                     ('MAX_FILE_BYTES', size, 'REVIEW_FILE_LIMIT')):
             with self.subTest(name):
-                with patch.object(self.scan, name, limit):
-                    self.assertEqual(self.scan.limit_status(path), '')
-                with patch.object(self.scan, name, limit - 1):
-                    self.assertEqual(self.scan.limit_status(path), status)
+                with patch.object(self.check, name, limit):
+                    self.assertEqual(self.check.limit_status(path), '')
+                with patch.object(self.check, name, limit - 1):
+                    self.assertEqual(self.check.limit_status(path), status)
 
     def test_image_size(self) -> None:
-        self.assertEqual(self.scan.limit_status(self.written(image_pixels=10_000)), '')
-        self.assertEqual(self.scan.limit_status(self.written(image_pixels=10_001)), 'REVIEW_IMAGE_LIMIT')
+        self.assertEqual(self.check.limit_status(self.written(image_pixels=10_000)), '')
+        self.assertEqual(self.check.limit_status(self.written(image_pixels=10_001)), 'REVIEW_IMAGE_LIMIT')
 
     def test_image_size_stored_in_a_separate_object(self) -> None:
         path = self.written(image_pixels=10)
@@ -67,11 +68,11 @@ class LimitTest(unittest.TestCase):
             for key in ('Width', 'Height'):
                 doc.xref_set_key(image, key, f'{number} 0 R')
             doc.saveIncr()
-        self.assertEqual(self.scan.limit_status(path), 'REVIEW_IMAGE_LIMIT')
+        self.assertEqual(self.check.limit_status(path), 'REVIEW_IMAGE_LIMIT')
 
     def test_signed_file_with_gaps_in_the_object_numbers(self) -> None:
-        self.assertEqual(self.scan.limit_status(self.written(signed=True)), '')
-        self.assertEqual(self.scan.limit_status(self.written(signed=True, image_pixels=10_001)), 'REVIEW_IMAGE_LIMIT')
+        self.assertEqual(self.check.limit_status(self.written(signed=True)), '')
+        self.assertEqual(self.check.limit_status(self.written(signed=True, image_pixels=10_001)), 'REVIEW_IMAGE_LIMIT')
 
     def test_page_size(self) -> None:
         path = self.folder / 'page.pdf'
@@ -79,10 +80,10 @@ class LimitTest(unittest.TestCase):
             with pymupdf.open() as doc:
                 doc.new_page(width=side, height=side)
                 doc.save(path)
-            self.assertEqual(self.scan.limit_status(path), status)
+            self.assertEqual(self.check.limit_status(path), status)
 
     def test_encrypted_file_keeps_its_own_reason(self) -> None:
-        self.assertEqual(self.scan.limit_status(self.written(encrypt='user')), '')
+        self.assertEqual(self.check.limit_status(self.written(encrypt='user')), '')
 
     def test_goes_to_review_unchanged_and_can_be_filed_by_hand(self) -> None:
         actions = importlib.import_module('ki_scan_actions')

@@ -213,6 +213,8 @@ def document_details(root, pdf):
     lesbar) und fachliche Freigabe stehen getrennt."""
     root, pdf = Path(root), Path(pdf)
     out = [('Pfad', str(pdf))]
+    if actions.scan.unsafe_to_open(pdf):
+        return out + [('Lesbarkeit', 'PDF laesst sich nicht sicher oeffnen')]
     try:
         with arc.pymupdf.open(pdf) as doc:
             x = arc.xmp_fields(doc.get_xml_metadata())

@@ -41,6 +41,7 @@ import ki_scan_progress as prog
 import ki_scan_rules as rules
 import ki_scan_scoring as scoring
 import ki_scan_names as names
+import pdf_check
 import pdf_update
 from analysis_basics import SMALL, LARGE
 
@@ -49,7 +50,6 @@ ROOT = base.ROOT
 LOG = logging.getLogger('ki_scan')
 digest = base.sha256
 MARK = 'KI-SCAN:TRENNBLATT:V1:9B7E4C21'  # QR text on the printed separator sheets; never change it
-MARKER_DPI = 200
 NAMES_FILE = base.NAMES_FILE
 REVIEW_SCHEMA = base.REVIEW_SCHEMA
 REVIEW_SUFFIX = base.REVIEW_SUFFIX
@@ -62,21 +62,21 @@ REASON_CODES = {'REVIEW': 'IDENTITAET_UNGEKLAERT', 'REVIEW_SENDER': 'ABSENDER_BE
                 'REVIEW_ENCRYPTED': 'PDF_VERSCHLUESSELT', 'REVIEW_NOT_A_PDF': 'KEIN_PDF', 'REVIEW_DAMAGED': 'PDF_BESCHAEDIGT',
                 'REVIEW_NO_PAGES': 'PDF_OHNE_SEITEN', 'REVIEW_SIGNATURE': 'PDF_SIGNATUR_SPERRT',
                 'REVIEW_FILE_LIMIT': 'PDF_DATEI_ZU_GROSS', 'REVIEW_PAGE_LIMIT': 'PDF_ZU_VIELE_SEITEN',
-                'REVIEW_IMAGE_LIMIT': 'PDF_BILD_ZU_GROSS'}
-# Larger files are not processed but go to review (product owner, 2026-12-30). An A3 scan at 600 dpi has 70 megapixels.
-MAX_FILE_BYTES = 200 * 1024 * 1024
-MAX_PAGES = 500
-MAX_PIXELS = 100_000_000
+                'REVIEW_IMAGE_LIMIT': 'PDF_BILD_ZU_GROSS', 'REVIEW_PDF_TIME': 'PDF_ZEITLIMIT', 'REVIEW_PDF_CRASH': 'PDF_ABSTURZ',
+                'REVIEW_TIME_LIMIT': 'ANALYSE_ZEITLIMIT'}
+UNSAFE = ('REVIEW_PDF_TIME', 'REVIEW_PDF_CRASH')     # never open these files again, only move them
 # Why a file was not split into documents; shown as the reason in the review tab.
 UNREADABLE = {
     'REVIEW_ENCRYPTED': 'PDF ist mit einem Passwort geschuetzt - ohne Passwort speichern und neu in den Eingang legen',
     'REVIEW_NOT_A_PDF': 'Datei ist kein PDF',
     'REVIEW_DAMAGED': 'PDF ist beschaedigt oder unvollstaendig - neu herunterladen oder neu scannen',
     'REVIEW_NO_PAGES': 'PDF enthaelt nur Trennblaetter oder leere Seiten',
-    'REVIEW_FILE_LIMIT': f'Datei ist groesser als {MAX_FILE_BYTES >> 20} MB - in kleineren Teilen einlegen oder von Hand ablegen',
-    'REVIEW_PAGE_LIMIT': f'PDF hat mehr als {MAX_PAGES} Seiten - in kleineren Teilen einlegen oder von Hand ablegen',
-    'REVIEW_IMAGE_LIMIT': f'Ein Bild oder eine Seite ist groesser als {MAX_PIXELS // 1_000_000} Megapixel - mit geringerer '
-                          'Aufloesung scannen oder von Hand ablegen'}
+    'REVIEW_FILE_LIMIT': f'Datei ist groesser als {pdf_check.MAX_FILE_BYTES >> 20} MB - in kleineren Teilen einlegen oder von Hand ablegen',
+    'REVIEW_PAGE_LIMIT': f'PDF hat mehr als {pdf_check.MAX_PAGES} Seiten - in kleineren Teilen einlegen oder von Hand ablegen',
+    'REVIEW_IMAGE_LIMIT': f'Ein Bild oder eine Seite ist groesser als {pdf_check.MAX_PIXELS // 1_000_000} Megapixel - mit geringerer '
+                          'Aufloesung scannen oder von Hand ablegen',
+    'REVIEW_PDF_TIME': 'PDF laesst sich nicht in vertretbarer Zeit lesen - neu herunterladen oder neu scannen',
+    'REVIEW_PDF_CRASH': 'PDF bringt das Lesen zum Absturz - neu herunterladen oder neu scannen'}
 
 
 class DailyLog(logging.Handler):
@@ -184,42 +184,13 @@ def runtime_config(root, settings):
 
 
 # ---------------------------------------------------------------- Trennung
-def limit_status(path):
-    """Review status of a file that is too large to process, otherwise ''. Nothing is rendered or decompressed."""
-    if Path(path).stat().st_size > MAX_FILE_BYTES:
-        return 'REVIEW_FILE_LIMIT'
-    with pymupdf.open(path) as doc:
-        if doc.needs_pass:
-            return ''
-        if len(doc) > MAX_PAGES:
-            return 'REVIEW_PAGE_LIMIT'
-        return 'REVIEW_IMAGE_LIMIT' if has_oversized_image(doc) else ''
-
-
-def has_oversized_image(doc):
-    """True if an image, or a page rendered to look for a separator sheet, has more than MAX_PIXELS."""
-    def number(xref, key):
-        kind, value = doc.xref_get_key(xref, key)
-        if kind == 'xref':
-            value = doc.xref_object(int(value.split()[0]))
-        return int(value) if value.isdigit() else 0
-
-    def pixels(xref):
-        try:
-            return number(xref, 'Width') * number(xref, 'Height') if doc.xref_is_image(xref) else 0
-        except pymupdf.mupdf.FzErrorBase:       # a number without an object, as in many signed files
-            return 0
-    return (any(pixels(x) > MAX_PIXELS for x in range(1, doc.xref_length()))
-            or any(page.rect.width * page.rect.height * (MARKER_DPI / 72) ** 2 > MAX_PIXELS for page in doc))
-
-
 def is_marker(page):
     def found(pix):
         im = Image.frombytes('L' if pix.n == 1 else 'RGB', (pix.width, pix.height), pix.samples)
         return any(x.text == MARK for x in zxingcpp.read_barcodes(im, formats=zxingcpp.BarcodeFormat.QRCode))
     # Ausschliesslich der exakte QR-Inhalt zaehlt (F05). Andere QR-Codes oder
     # Text wie "Trennblatt" loesen nie eine Trennung aus.
-    if found(page.get_pixmap(dpi=MARKER_DPI, colorspace=pymupdf.csRGB, alpha=False)):
+    if found(page.get_pixmap(dpi=pdf_check.MARKER_DPI, colorspace=pymupdf.csRGB, alpha=False)):
         return True
     # Zweiter Leseversuch nur fuer textarme Seiten (Trennblaetter haben kaum Text).
     if sum(c.isalnum() for c in page.get_text()) < 60:
@@ -761,6 +732,10 @@ def analyse_steps(items, config, call, registry, settings, progress_for, reporte
                 reporter.count('fehler')
         finally:
             item['analyse_s'] = round(item.get('analyse_s', 0.0) + time.monotonic() - t, 2)
+        # The analysis turns some errors into an open field, so a document over the time limit could still be filed.
+        if getattr(call, 'time_is_up', False):
+            item['row'].update(status='REVIEW_TIME_LIMIT', reason=model.TIME_LIMIT_REASON)
+            item.update(todo=set(), learn=[])
 
     def learn(item):
         row = item.get('row') or {}
@@ -771,7 +746,7 @@ def analyse_steps(items, config, call, registry, settings, progress_for, reporte
 
     def begin(pos, item, phase):
         if isinstance(call, model.Model):
-            call.begin_document(teil=item['n'], phase=phase, grund=','.join(item.get('eskalation', [])) if phase == 'B' else '')
+            call.begin_document(item.get('analyse_s', 0.0), teil=item['n'], phase=phase, grund=','.join(item.get('eskalation', [])) if phase == 'B' else '')
         if rep:
             rep.start_doc(pos, item.get('name', f"Teil {item['n']}"))
 
@@ -878,6 +853,12 @@ def tag_part(src, dest, token, part_id):
     return dest
 
 
+def unsafe_to_open(pdf):
+    """True for a file in review that made the check of the PDF hang or crash."""
+    record = base.read_json(Path(pdf).with_suffix(REVIEW_SUFFIX), {})
+    return isinstance(record, dict) and record.get('status') in UNSAFE
+
+
 def whole_file_id(pdf):
     """Part ID of a file that is in review unchanged because its signature allows no metadata."""
     with pymupdf.open(pdf) as doc:
@@ -890,6 +871,8 @@ def published_index(root):
     for name in ('01_Fertig', '02_Pruefen'):
         folder = Path(root) / name
         for pdf in folder.rglob('*.pdf') if folder.is_dir() else []:
+            if name == '02_Pruefen' and unsafe_to_open(pdf):
+                continue
             try:
                 pid = read_xmp(pdf).get('sourcePartId') or (whole_file_id(pdf) if name == '02_Pruefen' else None)
             except Exception:
@@ -1201,7 +1184,7 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
         with tempfile.TemporaryDirectory(prefix=token + '-', dir=root / '05_Temp') as tmp:
             work = Path(tmp)
             try:
-                unreadable, fehler, split_parts = limit_status(original), '', []
+                unreadable, fehler, split_parts = pdf_check.CHECKER.check(original), '', []
                 if not unreadable:
                     with timer.step('split'):
                         split_parts = split(original, work, token, before, settings['leere_seiten_entfernen'])
