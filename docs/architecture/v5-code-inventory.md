@@ -79,7 +79,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
-| `ki_scan_ocr_v480` | 955 | Page classification, Tesseract OCR, OCR conflict check, **writing a text layer** (`embed_text_layer`) | **Change:** keep recognition; remove or disable text-layer writing (out of scope) | #7 |
+| `ki_scan_ocr_v480` | 967 | Page classification, Tesseract OCR, OCR conflict check, **writing a text layer** (`embed_text_layer`) | **Change:** keep recognition; remove or disable text-layer writing (out of scope) | #7 |
 | `ki_scan_ocr_v46` | 97 | OCR quality triage; the test for nearly blank pages moved to `ki_scan_ocr_v480` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_ocr_repair_v46` | 122 | Targeted OCR for analysis only; unused since step 3b item 4 | **Removed** (step 3b) | K24-3 |
 | `ki_scan_rules_v480` | 837 | Rule-based pre-analysis: register hits, headings, `DOC_TYPES` tuple, date candidates, vehicle codes | **Change:** document types from the configurable vocabulary; vehicle becomes an object reference | #6, #7 |
@@ -90,7 +90,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_identity_v46_r26` | 342 | V4.6 identity-first analysis; prompts and proposal check moved to `ki_scan_core_v480`, bounded requests to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_final_v46` | 180 | V4.6 analysis; the original date text moved to `ki_scan_core_v480` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_quality_v46_r24` | 291 | V4.6 quality trial; text evidence and the Ollama connection moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
-| `analysis_basics` | 120 | Text evidence, bounded requests, Ollama connection; shared by core, model, progress and naming | **Reuse** | – |
+| `analysis_basics` | 144 | Text evidence, bounded requests, Ollama connection; shared by core, model, progress and naming | **Reuse** | – |
 | `ki_scan_text_v46` | 81 | Text windows; moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_date_v46` | 91 | Date evidence recognition | **Reuse** (rename) | #6 |
 

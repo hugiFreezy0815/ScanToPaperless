@@ -437,11 +437,12 @@ class DocResult:
                                                                                and not (p.scanner_text or '').strip()))]
 
 
-def alnum_count(page):
+def alnum_count(page: pymupdf.Page) -> int:
+    """Number of letters and digits in the text of the page."""
     return sum(c.isalnum() for c in page.get_text())
 
 
-def near_blank(page):
+def near_blank(page: pymupdf.Page) -> bool:
     """Hardly any text and practically no dark pixels. A heuristic, not proof that the page is empty."""
     if alnum_count(page) >= MIN_ALNUM:
         return False
@@ -449,12 +450,11 @@ def near_blank(page):
     return sum(v < 220 for v in samples) / max(1, len(samples)) <= BLANK_INK
 
 
-def classify(page):
-    if near_blank(page):
-        return 'leer'
-    if alnum_count(page) >= MIN_ALNUM and not page.get_images(full=False):
-        return 'digital'
-    return 'scan'
+def classify(page: pymupdf.Page) -> str:
+    """Kind of the page: 'leer' (nearly blank), 'digital' (text without images) or 'scan'."""
+    if alnum_count(page) >= MIN_ALNUM:
+        return 'scan' if page.get_images(full=False) else 'digital'
+    return 'leer' if near_blank(page) else 'scan'
 
 
 REQUIRED_CONFIGS = ('configs/tsv',)

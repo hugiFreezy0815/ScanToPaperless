@@ -73,6 +73,10 @@ class EvidenceTest(unittest.TestCase):
 class WindowsTest(unittest.TestCase):
     """The excerpts decide what the models see and are named by position in their answers."""
 
+    def test_limits_are_unchanged(self) -> None:
+        """Update a limit only together with a comparison of the results with the real models."""
+        self.assertEqual((basics.WINDOW_LIMIT, basics.WINDOW_OVERLAP, basics.GROUP_LIMIT), (3200, 350, 6900))
+
     def test_page_is_covered_with_overlap(self) -> None:
         for text in ('short', 'x' * 7622, 'abc def\n' * 2500, 'y' * basics.WINDOW_LIMIT):
             spans = list(basics.windows(text))
