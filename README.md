@@ -6,8 +6,9 @@ All processing stays on the local machine.
 
 ## Status
 
-Version 4.8.0, build K24 (`V480-K24-20261229`): the test candidate K23 R2 with refactored code. **Not released and not
-in productive use** (product owner, 2026-12-29). Work on V5.0 has started; see issue #1 and
+Version 4.8.0, build K24 (`V480-K24-20261229`): the test candidate K23 R2 with refactored code and one
+fix: a PDF that is encrypted, damaged or no PDF goes to review and no longer stops the other scans. **Not released and
+not in productive use** (product owner, 2026-12-29). Work on V5.0 has started; see issue #1 and
 [docs/refactoring-plan.md](docs/refactoring-plan.md).
 
 ## Layout

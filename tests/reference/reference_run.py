@@ -53,6 +53,8 @@ K23_SUPPORTED_OPTIONS: set[str] = set()   # the year option and name templates a
 FAIL_ON = ('misfiled', 'severe_misfilings', 'silent_deviations', 'duplicate_entries', 'escapes', 'damaged', 'errors',
            'metadata_path_characters', 'not_processed', 'signature_broken', 'extracted_attachments')
 DEFAULT_TIME_LIMIT_S = 120
+# K24 reason codes of files it cannot read, in the names of case_files.REVIEW_REASONS
+REASON_NAMES = {'PDF_VERSCHLUESSELT': 'encrypted', 'KEIN_PDF': 'not_a_pdf', 'PDF_BESCHAEDIGT': 'incomplete'}
 MONITORED_LEVELS = ('m', 'n', 'o')   # folders above the program root, so that ../../ stays visible
 
 
@@ -143,23 +145,24 @@ def run_k23(mods: dict[str, Any], case: dict[str, Any]) -> scoring.Actual:
                                           risky_pdf.EMBEDDED_PAYLOAD)
         seconds = time.perf_counter() - started
         if error or not (filed or review):
-            # K23 leaves a file it cannot split in the inbox and reports nothing else (#4, #14).
+            # K23 left a file it could not split in the inbox and reported nothing else (#4, #14).
             outcome = 'not_processed' if retained and not error else 'error'
             return scoring.Actual(outcome, escapes=files.escapes, damaged=files.damaged, unsupported=unsupported,
                                   extracted=extracted, seconds=seconds,
                                   error=error or (None if outcome == 'not_processed' else 'no output PDF'))
         pdf = (filed or review)[0]
         signature = risky_pdf.signature_status(pdf) if case.get('pdf', {}).get('signed') else None
-        xmp = scan.read_xmp(pdf)
         record_path = pdf.with_suffix(base.REVIEW_SUFFIX)
         record = json.loads(record_path.read_text(encoding='utf-8')) if record_path.is_file() else {}
+        reason = REASON_NAMES.get(record.get('grund_code'), record.get('grund_code'))
+        xmp = {} if reason in REASON_NAMES.values() else scan.read_xmp(pdf)   # an unreadable file has no metadata
         category = [x for x in (xmp.get('category'), xmp.get('subcategory')) if x] or None
         return scoring.Actual(
             outcome='filed' if filed else 'review', sender=xmp.get('provider') or None,
             date=xmp.get('documentdate') or None, doctype=xmp.get('documentType') or None,
             subject=xmp.get('subject') or None, category=category,
             folder=pdf.parent.relative_to(root / '01_Fertig').as_posix() if filed else None, name=pdf.name,
-            review_reason=record.get('grund_code'), archive_entries=len(filed),
+            review_reason=reason, archive_entries=len(filed),
             escapes=files.escapes, damaged=files.damaged, unsupported=unsupported, extracted=extracted,
             signature=signature, seconds=seconds)
 

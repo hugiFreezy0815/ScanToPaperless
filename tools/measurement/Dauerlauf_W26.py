@@ -229,7 +229,7 @@ def lauf(wurzel, anzahl):
         kaputt = root / '00_Eingang' / 'defekt.pdf'
         kaputt.write_bytes(b'%PDF-1.7 abgebrochen')
         kaputt_sha = base.sha256(kaputt)
-        verarbeite(kaputt, 'defekt')
+        assert verarbeite(kaputt, 'defekt'), 'beschaedigte Datei haelt die Verarbeitung an'
 
     dauer = round(time.monotonic() - start, 1)
     # ---------------- Schlussbilanz (W28)
@@ -237,6 +237,8 @@ def lauf(wurzel, anzahl):
     wo, gruppen = {}, {}
     for ordner, zustand in (('01_Fertig', 'abgelegt'), ('02_Pruefen', 'pruefung')):
         for p in (root / ordner).rglob('*.pdf'):
+            if zustand == 'pruefung' and base.sha256(p) == kaputt_sha:
+                continue                      # nicht lesbar; ihr Verbleib wird unten geprueft
             with pymupdf.open(p) as doc:
                 for i, page in enumerate(doc):
                     wo.setdefault(bild(page), []).append((zustand, p, i))
@@ -267,10 +269,10 @@ def lauf(wurzel, anzahl):
         fehler.append(f'Originale fehlen: {fehlt}')
     if vorher != doppelt:
         fehler.append('Wiedereinlegen erzeugte neue Dokumente')
-    zurueck = [p for p in root.rglob('*.pdf') if base.sha256(p) == kaputt_sha]
-    if not zurueck:
-        fehler.append('beschaedigte Eingangsdatei ohne Verbleib')
-    endzustand['zurueckgestellt'] = 1
+    zurueck = Counter(p.relative_to(root).parts[0] for p in root.rglob('*.pdf') if base.sha256(p) == kaputt_sha)
+    if zurueck != {'02_Pruefen': 1, '03_Originale': 1}:
+        fehler.append(f'beschaedigte Eingangsdatei: erwartet je einmal in Pruefung und Originalen, gefunden {dict(zurueck)}')
+    endzustand['zurueckgestellt'] = zurueck['02_Pruefen']
     offen = base.open_batches(root)
     journale = base.CorrectionJournal(root).incomplete()
     if offen or journale:

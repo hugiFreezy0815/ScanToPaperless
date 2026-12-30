@@ -62,6 +62,10 @@ jobs:
       - name: Folder preview (K18-T)
         if: ${{ !cancelled() && steps.regression.conclusion != 'skipped' }}
         run: python -B Test_K18_T_Ordnervorschau.py
+      # The acceptance test runs it with 110 documents. The short version finds a broken balance much earlier.
+      - name: Long-run test, short version
+        if: ${{ !cancelled() && steps.regression.conclusion != 'skipped' }}
+        run: python -B Dauerlauf_W26.py --dokumente 40
       - name: Performance comparison script
         if: ${{ !cancelled() && steps.regression.conclusion != 'skipped' }}
         run: python -B Test_K23_Messvergleich.py
