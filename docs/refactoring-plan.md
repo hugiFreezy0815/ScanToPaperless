@@ -38,8 +38,9 @@ every push: start it by hand at the end of the step (see "Test levels" in the [R
         `folder_reason`, `note_folder_problem`, `review_record`, `REASON_CODES`, `FIELDS`, `precision_of`;
         `inspect_page` is now imported directly from `ki_scan_ocr_v46`), then delete `ki_scan_v473` and
         `ki_scan_scoring_v473`.
-     2. Drop the V4.7.3 comparison from `ki_scan_ursache_v480`, then delete `ki_scan_core_v473`. Since step 3a no
-        test runs the analysis in this module, so items 1 and 2 come first.
+     2. (done) Drop the V4.7.3 comparison from `ki_scan_ursache_v480`, then delete `ki_scan_core_v473`. The analysis
+        tool stays; its anonymous report has the new format `ursachenanalyse-2`. `tests/unit/test_cause_analysis.py`
+        runs its self-test, which nothing did before.
      3. `ki_scan_v46` and `ki_scan_v45`: move what V4.8 uses into the pipeline and archive modules.
      4. `ki_scan_final_v46`, `ki_scan_identity_v46_r26` and `ki_scan_quality_v46_r24` into the analysis core.
      5. `ki_scan_ocr_repair_v46`, `ki_scan_ocr_v46` and `ki_scan_text_v46` into the V4.8 OCR and text code.

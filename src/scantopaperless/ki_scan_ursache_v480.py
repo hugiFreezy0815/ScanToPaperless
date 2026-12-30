@@ -1,12 +1,12 @@
 """KI-Scan V4.8.0 - lokale Ursachenanalyse der realen Verarbeitung (Zusatzwerkzeug zu K9, aendert keine Verarbeitung).
 
-Fuehrt fuer die Testkopien in 06_Bewertung die unveraenderte K9-Verarbeitung (wie der Vergleichstest) und optional den
-V4.7.3-Analysekern aus und zeichnet dabei auf:
+Fuehrt fuer die Testkopien in 06_Bewertung die unveraenderte K9-Verarbeitung (wie der Vergleichstest) aus und zeichnet
+dabei auf:
   - die tatsaechlich verwendeten Texte je Seite (K9-Analysetext raeumlich, zweite Lesart, Scannertext,
-    Tesseract-Blockfolge, V4.7.3-Text),
+    Tesseract-Blockfolge),
   - Datums-, Fahrzeug- und Dokumentart-Kandidaten mit den deterministischen Zwischenergebnissen,
   - jede KI-Anfrage mit Eingabe, Antwort und Dauer,
-  - je Feld, an welcher Stufe die Referenzinformation verloren geht (V4.7.3 und K9 nebeneinander).
+  - je Feld, an welcher Stufe die Referenzinformation verloren geht.
 
 Datenschutz:
   * Alles mit Dokumentinhalt bleibt LOKAL in 04_Protokolle/Ursachenanalyse-<Zeit>/ (nicht im Diagnoseexport;
@@ -18,7 +18,7 @@ Datenschutz:
 
 Aufruf (im Programmordner, mit der Python-Umgebung von KI-Scan):
   python ki_scan_ursache_v480.py --ohne-ki [Ordner]        nur Texte und Regeln, ohne Ollama (wenige Minuten)
-  python ki_scan_ursache_v480.py [Ordner] [--mit-v473]     zusaetzlich KI (K9; mit --mit-v473 auch V4.7.3-Kern)
+  python ki_scan_ursache_v480.py [Ordner]                  zusaetzlich KI
   python ki_scan_ursache_v480.py --details <V480-...-Details.json | neueste> [Ordner]   K10: vorhandene Vergleichstest-Details
         gegen erwartet.csv und Namensregister auswerten (ohne KI, Sekunden)
   python ki_scan_ursache_v480.py --selbsttest
@@ -30,7 +30,6 @@ import re
 import sys
 import tempfile
 import time
-import traceback
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -38,18 +37,15 @@ sys.path.insert(0, str(HERE))
 import ki_scan_base_v480 as base           # noqa: E402
 import ki_scan_v480 as scan                # noqa: E402
 import ki_scan_core_v480 as core           # noqa: E402
-import ki_scan_core_v473 as core73         # noqa: E402
 import ki_scan_rules_v480 as rules         # noqa: E402
 import ki_scan_model_v480 as model         # noqa: E402
 import ki_scan_naming_v480 as naming       # noqa: E402
 import ki_scan_names_v472 as names         # noqa: E402
-import ki_scan_ocr_v480 as ocr             # noqa: E402
-from ki_scan_ocr_repair_v46 import recover_pages, recognise   # noqa: E402
 from ki_scan_date_v46 import normalize     # noqa: E402
 
 FIELDS = ('datum', 'absender', 'dokumentart', 'betreff', 'archivpfad')
 MONTHS = ('januar', 'februar', 'maerz', 'april', 'mai', 'juni', 'juli', 'august', 'september', 'oktober', 'november', 'dezember')
-VERSION_TOOL = 'ursachenanalyse-1'
+VERSION_TOOL = 'ursachenanalyse-2'   # 2: ohne Vergleich mit dem V4.7.3-Analysekern
 
 
 # ---------------------------------------------------------------- Aufzeichnung der KI-Aufrufe
@@ -246,52 +242,19 @@ def run_k9(root, paths, call, tracer, settings, tmp):
     return items, config
 
 
-def run_v473(root, paths, call73, tracer, config):
-    """V4.7.3-Analysekern: Scannertext, Tesseract nur fuer leere/auffaellige Seiten (recover_pages), Stufen wie V4.7.3."""
-    registry = names.Registry.load(root / 'Programm' / scan.NAMES_FILE).copy()
-    try:
-        exe = ocr.tesseract_exe()
-    except (OSError, FileNotFoundError):
-        exe = None
-    out = []
-    for n, p in enumerate(paths, 1):
-        item = {'n': n, 'name': p.name, 'sha256': base.sha256(p)}
-        try:
-            texts, report = recover_pages(p, ocr=(lambda page: recognise(page, exe=exe)) if exe else recognise)
-        except Exception as exc:   # Werkzeug: jeder Fehler wird festgehalten, nichts bricht die Analyse ab
-            item['fehler_text'] = type(exc).__name__
-            out.append(item)
-            continue
-        item.update(pages=texts, report=report, pages_vor_ki=list(texts))
-        if call73 is not None:
-            tracer.path, tracer.doc = 'v473', p.name
-            if isinstance(call73, model.Model):
-                call73.begin_document(teil=n, phase='V4.7.3')
-            try:
-                core73.stage_small(item, config, call73, registry, core73.quiet)
-                if item.get('todo'):
-                    core73.stage_large(item, p, config, call73, registry, core73.quiet)
-            except Exception as exc:
-                item['fehler_ki'] = type(exc).__name__
-                item['fehler_ki_detail'] = traceback.format_exc(limit=3)
-        out.append(item)
-    return out
-
-
 # ---------------------------------------------------------------- Auswertung je Dokument
-def analyse_doc(item, item73, exp, cfg, calls, xmp):
+def analyse_doc(item, exp, cfg, calls, xmp):
     """Feldweise Verlustspur. Rueckgabe (lokal, anonym)."""
     res = item.get('ocr_result')
     variants = {'k9_analyse': item.get('pages_vor_ki') or [], 'k9_zweite_lesart': item.get('alt_vor_ki') or [],
                 'scanner': [p.scanner_text for p in res.pages] if res else [],
-                'tesseract_block': [getattr(p, 'ocr_block_text', '') or '' for p in res.pages] if res else [],
-                'v473': (item73 or {}).get('pages_vor_ki') or []}
+                'tesseract_block': [getattr(p, 'ocr_block_text', '') or '' for p in res.pages] if res else []}
     loc, anon = {'texte': variants}, {}
     anon['seiten'] = [{'quelle': p.source, 'grund': p.reason, 'zeilen_scanner': len(p.scanner_text.splitlines()),
                        'zeilen_k9': len((p.ocr_text or '').splitlines()), 'zeilen_mit_spalten_k9': sum(
                            1 for x in (p.ocr_text or '').splitlines() if len(rules._cells(x)) >= 2)} for p in res.pages] if res else []
-    row, row73 = item.get('row') or {}, (item73 or {}).get('row') or {}
-    idx, idx73 = row.get('index') or {}, row73.get('index') or {}
+    row = item.get('row') or {}
+    idx = row.get('index') or {}
 
     # ---- Datum
     ref = (exp.get('datum') or '').strip()
@@ -316,11 +279,6 @@ def analyse_doc(item, item73, exp, cfg, calls, xmp):
                 r = None
             e['regel_k9'] = ('referenz' if r and r.get('datum') == ref else 'anderes' if r and r.get('datum') else 'keine') + \
                 (':' + r.get('date_rule', '') if r and r.get('date_rule') else '')
-            try:
-                r73 = core73.rule_date(pages, core73.calendar_options(pages))
-            except Exception:
-                r73 = None
-            e['regel_v473'] = 'referenz' if r73 and r73.get('datum') == ref else 'anderes' if r73 else 'keine'
             for p, z in hits[:4]:
                 lines = pages[p - 1].split('\n')
                 same, dist, blanks = label_near(lines, z - 1)
@@ -330,21 +288,18 @@ def analyse_doc(item, item73, exp, cfg, calls, xmp):
                                      'danach': lines[z:z + 2]})
             el['kandidaten'] = [{k: o.get(k) for k in ('page', 'zeile', 'value', 'precision', 'hinweis', 'hinweis_quelle')} for o in opts[:40]]
         dl[name], da[name] = el, e
-    for path, ix in (('k9', idx), ('v473', idx73)):
-        da['ergebnis_' + path] = {'referenz': ix.get('datum') == ref, 'status': ix.get('date_status', ''), 'quelle': ix.get('date_source', ''),
-                                  'grund': ix.get('date_grund', ''), 'vorhanden': bool(ix)}
-    da['xmp_v473_historisch'] = {'referenz': (xmp.get('documentdate') or '') == ref, 'quelle': xmp.get('documentDateSource', '')}
+    da['ergebnis_k9'] = {'referenz': idx.get('datum') == ref, 'status': idx.get('date_status', ''), 'quelle': idx.get('date_source', ''),
+                         'grund': idx.get('date_grund', ''), 'vorhanden': bool(idx)}
+    da['xmp_historisch'] = {'referenz': (xmp.get('documentdate') or '') == ref, 'quelle': xmp.get('documentDateSource', '')}
     loc['datum'], anon['datum'] = dl, da
 
     # ---- Fahrzeug
     folder, keys = expected_vehicle(cfg, exp.get('archivpfad'))
     if folder:
         fl, fa = {}, {'erwartet_fahrzeug': True, 'bekannte_bezeichnungen': len(keys)}
-        props = {('k9' if c['weg'] == 'k9' else 'v473'): [] for c in calls}
-        for c in calls:
-            if isinstance(c.get('antwort'), dict) and 'route' in c['antwort'] and c['antwort'].get('entity'):
-                props.setdefault(c['weg'], []).append(c['antwort']['entity'])
-        for name in ('k9_analyse', 'k9_zweite_lesart', 'scanner', 'v473'):
+        proposals = [c['antwort']['entity'] for c in calls
+                     if isinstance(c.get('antwort'), dict) and 'route' in c['antwort'] and c['antwort'].get('entity')]
+        for name in ('k9_analyse', 'k9_zweite_lesart', 'scanner'):
             pages = variants[name]
             if not pages:
                 continue
@@ -356,25 +311,21 @@ def analyse_doc(item, item73, exp, cfg, calls, xmp):
         full = '\n\n'.join(variants['k9_analyse'])
         alt = '\n\n'.join(variants['k9_zweite_lesart']) if variants['k9_zweite_lesart'] != variants['k9_analyse'] else None
         checks = []
-        for path, ents in props.items():
-            for ent in dict.fromkeys(ents):
-                r = rules.vehicle_check(ent, full if path == 'k9' else '\n\n'.join(variants['v473']), cfg,
-                                        alt_text=alt if path == 'k9' else None)
-                tl, th = tok_overlap(keys[0] if keys else '', ent)
-                checks.append({'weg': path, 'vorschlag_enthaelt_basis': th == tl and tl > 0, 'code': r['code'], 'belegart': r.get('art', ''),
-                               'basis': bool(r.get('basis')), 'variante': r.get('variante')})
-                fl.setdefault('vorschlaege', []).append({'weg': path, 'vorschlag': ent, 'ergebnis': {k: v for k, v in r.items() if k != 'teile'}})
+        for ent in dict.fromkeys(proposals):
+            r = rules.vehicle_check(ent, full, cfg, alt_text=alt)
+            tl, th = tok_overlap(keys[0] if keys else '', ent)
+            checks.append({'weg': 'k9', 'vorschlag_enthaelt_basis': th == tl and tl > 0, 'code': r['code'], 'belegart': r.get('art', ''),
+                           'basis': bool(r.get('basis')), 'variante': r.get('variante')})
+            fl.setdefault('vorschlaege', []).append({'weg': 'k9', 'vorschlag': ent, 'ergebnis': {k: v for k, v in r.items() if k != 'teile'}})
         fa['vorschlaege'] = checks
         fa['ergebnis_k9'] = {'pfad_referenz': (row.get('proposed_path') or (row.get('category_proposal') or {}).get('pfad') or '') ==
                              exp.get('archivpfad'), 'code': (row.get('fahrzeug_pruefung') or {}).get('code', '') or
                              (row.get('freigabe') or {}).get('code', '')}
-        fa['ergebnis_v473'] = {'pfad_referenz': (row73.get('proposed_path') or '') == exp.get('archivpfad'),
-                               'code': (row73.get('freigabe') or {}).get('code', ''), 'vorhanden': bool(row73)}
         loc['fahrzeug'], anon['fahrzeug'] = fl, fa
 
     # ---- Dokumentart und Betreff
     da2, dl2 = {}, {}
-    for name in ('k9_analyse', 'scanner', 'v473'):
+    for name in ('k9_analyse', 'scanner'):
         pages = variants[name]
         if not pages:
             continue
@@ -383,20 +334,20 @@ def analyse_doc(item, item73, exp, cfg, calls, xmp):
         tl, th = tok_overlap(exp.get('dokumentart', '') + ' ' + exp.get('betreff', ''), '\n'.join(pages))
         da2[name] = {'urteil_referenzart': ev['urteil'], 'ueberschriften': len(heads), 'referenzwoerter': tl, 'davon_im_text': th}
         dl2[name] = {'beleg': ev, 'ueberschriften': heads}
-    for path, r, ix in (('k9', row, idx), ('v473', row73, idx73)):
-        tl, th = tok_overlap(exp.get('betreff', ''), ix.get('betreff', ''))
-        da2['ergebnis_' + path] = {'art_gleich': scan_same(ix.get('dokumentart'), exp.get('dokumentart')),
-                                   'betreff_woerter': tl, 'betreff_woerter_erhalten': th,
-                                   'ueberschrift_urteil': (r.get('dokumentart_beleg') or {}).get('urteil', ''), 'vorhanden': bool(ix),
-                                   'art_vom_register_geaendert': bool(ix) and ix.get('dokumentart') != ix.get('dokumentart_original', ix.get('dokumentart'))}
-        if ix.get('dokumentart') and ix.get('betreff'):
-            try:
-                words, _info = naming.subject_part(ix['dokumentart'], ix['betreff'], ix.get('absender', ''))
-                kind = set(rules.tokens(ix['dokumentart']))
-                da2['ergebnis_' + path]['dateiname_wiederholung'] = any(
-                    any(k in rules.fold(w) and k != rules.fold(w) for k in kind if len(k) >= 5) for w in words[len(rules.tokens(ix['dokumentart'])):])
-            except ValueError:
-                da2['ergebnis_' + path]['dateiname_wiederholung'] = None
+    tl, th = tok_overlap(exp.get('betreff', ''), idx.get('betreff', ''))
+    result = {'art_gleich': scan_same(idx.get('dokumentart'), exp.get('dokumentart')),
+              'betreff_woerter': tl, 'betreff_woerter_erhalten': th,
+              'ueberschrift_urteil': (row.get('dokumentart_beleg') or {}).get('urteil', ''), 'vorhanden': bool(idx),
+              'art_vom_register_geaendert': bool(idx) and idx.get('dokumentart') != idx.get('dokumentart_original', idx.get('dokumentart'))}
+    if idx.get('dokumentart') and idx.get('betreff'):
+        try:
+            words, _info = naming.subject_part(idx['dokumentart'], idx['betreff'], idx.get('absender', ''))
+            kind = set(rules.tokens(idx['dokumentart']))
+            result['dateiname_wiederholung'] = any(
+                any(k in rules.fold(w) and k != rules.fold(w) for k in kind if len(k) >= 5) for w in words[len(rules.tokens(idx['dokumentart'])):])
+        except ValueError:
+            result['dateiname_wiederholung'] = None
+    da2['ergebnis_k9'] = result
     loc['dokumentart'], anon['dokumentart'] = dl2, da2
 
     # ---- Feldvergleich und KI-Verlauf
@@ -404,12 +355,10 @@ def analyse_doc(item, item73, exp, cfg, calls, xmp):
     for f in FIELDS:
         want = exp.get(f, '')
         k9 = (row.get('proposed_path') or (row.get('category_proposal') or {}).get('pfad', '')) if f == 'archivpfad' else idx.get(f, '')
-        v73 = row73.get('proposed_path', '') if f == 'archivpfad' else idx73.get(f, '')
         x = {'datum': 'documentdate', 'absender': 'provider', 'dokumentart': 'documentType', 'betreff': 'subjectFull'}.get(f)
         hist = (xmp.get(x) or (xmp.get('subject') if f == 'betreff' else '')) if x else xmp.get('archivePath', '')
-        cmp[f] = {'k9_exakt': scan_same(k9, want), 'v473_neu_exakt': scan_same(v73, want) if row73 else None,
-                  'v473_historisch_exakt': scan_same(hist, want) if hist else None}
-        loc.setdefault('feldvergleich', {})[f] = {'erwartet': want, 'k9': k9, 'v473_neu': v73, 'v473_historisch': hist}
+        cmp[f] = {'k9_exakt': scan_same(k9, want), 'historisch_exakt': scan_same(hist, want) if hist else None}
+        loc.setdefault('feldvergleich', {})[f] = {'erwartet': want, 'k9': k9, 'historisch': hist}
     anon['feldvergleich'] = cmp
     anon['ki'] = [{'weg': c['weg'], 'modell': prog_model(c['modell']), 'zweck': c['zweck'], 'sekunden': c['sekunden'],
                    'ergebnis': classify_answer(c, ref, exp)} for c in calls]
@@ -550,7 +499,7 @@ def structure_check(image, texts, exp, cfg):
 
 
 # ---------------------------------------------------------------- Ablauf
-def analyse(root, folder, call=None, with_v473=False, out=print, tracer=None):
+def analyse(root, folder, call=None, out=print, tracer=None):
     root, folder = Path(root), Path(folder)
     settings = scan.load_settings(root)
     paths = sorted(p for p in folder.glob('*.pdf') if p.is_file())
@@ -571,23 +520,14 @@ def analyse(root, folder, call=None, with_v473=False, out=print, tracer=None):
         with tempfile.TemporaryDirectory(prefix='v480-ursache-', dir=root / '05_Temp') as tmp:
             out('K9-Verarbeitung (wie Vergleichstest)' + (' mit KI' if call is not None else ' ohne KI') + ' ...')
             items, config = run_k9(root, paths, call, tracer, settings, tmp)
-            items73 = []
-            if with_v473 or call is None:
-                out('V4.7.3-Analysekern' + (' mit KI' if (with_v473 and call is not None) else ' (nur Texte und Regeln)') + ' ...')
-                call73 = None
-                if with_v473 and call is not None:
-                    call73 = model.Model(getattr(call, 'threads', None), 'v473') if isinstance(call, model.Model) else call
-                items73 = run_v473(root, paths, call73, tracer, config)
-            by73 = {it['name']: it for it in items73}
             report_anon = {'werkzeug': VERSION_TOOL, 'build': base.BUILD, 'erstellt': dt.date.today().isoformat(),
-                           'mit_ki': call is not None, 'mit_v473_ki': bool(with_v473 and call is not None),
-                           'sekunden': None, 'dokumente': []}
+                           'mit_ki': call is not None, 'sekunden': None, 'dokumente': []}
             all_texts, lines_md = [], ['# Ursachenanalyse lokal (enthaelt Dokumentinhalt - nicht weitergeben)', '']
             for n, item in enumerate(items, 1):
                 name = item['name']
                 exp = expected.get(name, {})
                 calls = [c for c in tracer.calls if c.get('dokument') == name]
-                loc, anon = analyse_doc(item, by73.get(name), exp, config, calls, xmps[item['path']])
+                loc, anon = analyse_doc(item, exp, config, calls, xmps[item['path']])
                 anon = {'nr': n, 'referenz_vorhanden': bool(exp), **anon}
                 report_anon['dokumente'].append(anon)
                 for pages in loc['texte'].values():
@@ -605,32 +545,31 @@ def analyse(root, folder, call=None, with_v473=False, out=print, tracer=None):
                 with (sub / 'ki-aufrufe.jsonl').open('w', encoding='utf-8') as f:
                     for c in loc['ki']:
                         f.write(json.dumps(c, ensure_ascii=False, default=str) + '\n')
-                lines_md += [f'## Dokument {n}: {name}', '', '| Feld | erwartet | K9 | V4.7.3 neu | V4.7.3 historisch |', '|---|---|---|---|---|']
+                lines_md += [f'## Dokument {n}: {name}', '', '| Feld | erwartet | K9 | bisherige Metadaten |', '|---|---|---|---|']
                 for f_, v in loc['feldvergleich'].items():
-                    lines_md.append(f"| {f_} | {v['erwartet']} | {v['k9']} | {v['v473_neu']} | {v['v473_historisch']} |")
+                    lines_md.append(f"| {f_} | {v['erwartet']} | {v['k9']} | {v['historisch']} |")
                 lines_md += ['', '```', json.dumps(anon, ensure_ascii=False, indent=1), '```', '']
             for item in items:
                 if base.sha256(item['path']) != before[item['path']]:
                     raise RuntimeError('Testkopie veraendert')
             report_anon['sekunden'] = round(time.monotonic() - started, 1)
-            report_anon['ki_gesamt'] = {f'{w}_{m}': {'aufrufe': sum(1 for c in tracer.calls if c['weg'] == w and prog_model(c['modell']) == m),
-                                                     'sekunden': round(sum(c['sekunden'] for c in tracer.calls
-                                                                           if c['weg'] == w and prog_model(c['modell']) == m), 1)}
-                                        for w in ('k9', 'v473') for m in ('9b', '27b')}
+            report_anon['ki_gesamt'] = {f'k9_{m}': {'aufrufe': sum(1 for c in tracer.calls if prog_model(c['modell']) == m),
+                                                    'sekunden': round(sum(c['sekunden'] for c in tracer.calls
+                                                                          if prog_model(c['modell']) == m), 1)}
+                                        for m in ('9b', '27b')}
             (local / 'Bericht-lokal.md').write_text('\n'.join(lines_md), encoding='utf-8')
             (local / 'LIESMICH.txt').write_text(
                 'Dieser Ordner enthaelt Dokumenttexte und KI-Eingaben/-Antworten. Nur lokal verwenden, nicht weitergeben,\n'
                 'nach der Auswertung loeschen. Zum Weitergeben ist nur ../Ursachenanalyse-anonym-' + stamp + '.json bestimmt.\n',
                 encoding='utf-8')
-            # Strukturabbild je Dokument (K9-Analysetext, Scannertext, V4.7.3-Text), separat geprueft
+            # Strukturabbild je Dokument (K9-Analysetext, Scannertext), separat geprueft
             images, img_bad = [], []
             for n, item in enumerate(items, 1):
                 exp = expected.get(item['name'], {})
                 texts = [t for v in ('k9_analyse', 'scanner') for t in ((item.get('pages_vor_ki') if v == 'k9_analyse' else
                                                                           [p.scanner_text for p in item['ocr_result'].pages]) or [])]
                 for var, pages in (('k9_analyse', item.get('pages_vor_ki') or []),
-                                   ('scanner', [p.scanner_text for p in item['ocr_result'].pages]),
-                                   ('v473', (by73.get(item['name']) or {}).get('pages_vor_ki') or [])):
+                                   ('scanner', [p.scanner_text for p in item['ocr_result'].pages])):
                     if not pages:
                         continue
                     img = structure_image(pages, exp, config)
@@ -823,14 +762,14 @@ def details_report(root, details_path, folder, out=print):
 
 
 # ---------------------------------------------------------------- Start
-def run_with_ollama(folder, with_v473):
+def run_with_ollama(folder):
     """Ollama-Start, Sperre und Modellpruefung wie der Vergleichstest (ki_scan_control_v480); statt der Bewertung laeuft
     die Ursachenanalyse. Die Verarbeitung selbst ist unveraendert."""
     import ki_scan_control_v480 as control
     holder = {}
 
     def replacement(root, eval_folder, call, stop=None, strategy=None, label=None, **_kw):
-        holder['result'] = analyse(root, eval_folder, call, with_v473)
+        holder['result'] = analyse(root, eval_folder, call)
         return holder['result']
     scan.evaluate = replacement
     sys.argv = [sys.argv[0], '--vergleichstest', str(folder)]
@@ -881,7 +820,7 @@ def selftest():
             if 'verdict' in p:
                 return {'verdict': 'confirmed'}
             return {k: '' for k in p}
-        local, anon_path, rep = analyse(root, folder, fake, with_v473=True, out=lambda *a: None)
+        local, anon_path, rep = analyse(root, folder, fake, out=lambda *a: None)
         assert base.sha256(folder / 'a.pdf') == sha
         assert anon_path and anon_path.exists() and (local / 'Dokument-1' / 'ki-aufrufe.jsonl').exists()
         txt = anon_path.read_text(encoding='utf-8')
@@ -890,7 +829,7 @@ def selftest():
         d1 = rep['dokumente'][0]
         assert d1['datum']['k9_analyse']['im_text'] and d1['datum']['k9_analyse']['regel_k9'].startswith('referenz')
         assert d1['fahrzeug']['erwartet_fahrzeug'] and d1['dokumentart']['ergebnis_k9']['dateiname_wiederholung'] is False   # K10: behoben
-        assert {c['weg'] for c in d1['ki']} == {'k9', 'v473'}
+        assert {c['weg'] for c in d1['ki']} == {'k9'}
         assert (local / 'Dokument-1' / 'text-k9_analyse-seite-1.txt').read_text(encoding='utf-8').startswith('Autohaus')
         st = next((local.parent).glob('Ursachenanalyse-struktur-*.txt')).read_text(encoding='utf-8')
         assert 'Rechnungsdatum   30.11.2026' in st and 'Marke: Korvi' in st and 'Neufahrzeugrechnung' in st, st
@@ -963,7 +902,7 @@ def write_cmds():
     me = Path(__file__).resolve()
     folder = base.ROOT / '06_Bewertung'
     for name, extra in (('KI-Scan-V480-Ursachenanalyse-ohne-KI.cmd', f'--ohne-ki "{folder}"'),
-                        ('KI-Scan-V480-Ursachenanalyse-mit-KI.cmd', f'"{folder}" --mit-v473'),
+                        ('KI-Scan-V480-Ursachenanalyse-mit-KI.cmd', f'"{folder}"'),
                         ('KI-Scan-V480-Details-Auswertung.cmd', f'--details neueste "{folder}"')):
         body = f'@echo off\r\nchcp 65001 >nul\r\nset PYTHONUTF8=1\r\ncd /d "{me.parent}"\r\n"{py}" -B "{me}" {extra}\r\npause\r\n'
         (me.parent / name).write_bytes(body.encode('utf-8'))
@@ -989,14 +928,15 @@ def main():
             print('Ausgewertet:', Path(src).name)
         details_report(base.ROOT, src, args[2] if len(args) == 3 else base.ROOT / '06_Bewertung')
         return 0
-    with_v473 = '--mit-v473' in args
+    if '--mit-v473' in args:   # Startdateien frueherer Staende uebergeben den Schalter noch
+        print('Hinweis: Der Vergleich mit dem V4.7.3-Analysekern ist entfallen; --mit-v473 hat keine Wirkung mehr.')
     no_ai = '--ohne-ki' in args
     rest = [a for a in args if not a.startswith('--')]
     folder = Path(rest[0]) if rest else base.ROOT / '06_Bewertung'
     if no_ai:
-        analyse(base.ROOT, folder, None, False)
+        analyse(base.ROOT, folder)
         return 0
-    return run_with_ollama(folder, with_v473)
+    return run_with_ollama(folder)
 
 
 if __name__ == '__main__':
