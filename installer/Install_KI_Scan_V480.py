@@ -40,7 +40,7 @@ import tempfile
 from pathlib import Path
 
 VERSION = 'KI-Scan V4.8.0'
-BUILD = 'V480-K23-20261223'
+BUILD = 'V480-K24-20261229'
 HERE = Path(__file__).resolve().parent
 # K5: Der Installer schreibt keine Bytecode-Dateien (__pycache__) in Programm; eine Rueckstellung hinterlaesst
 # damit exakt den gesicherten Dateibestand (gefunden im Test 'harter Abbruch waehrend der Migration').

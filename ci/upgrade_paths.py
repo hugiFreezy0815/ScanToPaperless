@@ -1,6 +1,6 @@
-"""Upgrade a fresh installation to K23 twice and roll it back, checking that nothing belonging to the user is lost.
+"""Upgrade a fresh installation to K24 twice and roll it back, checking that nothing belonging to the user is lost.
 
-Usage: python upgrade_paths.py <k14|k22> <full|quick|selftest-failure>
+Usage: python upgrade_paths.py <k14|k22|k23> <full|quick|selftest-failure>
   full              install including the regression tests the installer runs
   quick             install without the installer's regression tests
   selftest-failure  like quick, but first prove that a failing self-test leaves the installation untouched
@@ -19,13 +19,14 @@ CI = Path(__file__).resolve().parent
 TREE = CI.parent
 K14 = TREE / 'k14'
 K22 = TREE / 'k22'
+K23 = TREE / 'k23'
 V473 = TREE / 'v473'
 TARGET = Path(os.environ['KI_SCAN_PAKET'])
 WORK = Path(os.environ['KI_SCAN_ARBEIT'])
 ARCHIVE_FOLDERS = ('01_Fertig', '02_Pruefen', '03_Originale')
 USER_FILES = ('kategorien.json', 'kurznamen_v480.json', 'namen_v472.json', 'ergaenzungen_v480.json')
 PROGRAM_SUFFIXES = ('.py', '.cmd', '.json')
-TARGET_BUILD = 'V480-K23'
+TARGET_BUILD = 'V480-K24'
 
 
 def sha256(path: Path) -> str:
@@ -40,6 +41,10 @@ def archive_hashes(root: Path) -> dict:
 def program_hashes(program: Path) -> dict:
     return {path.name: sha256(path) for path in program.iterdir()
             if path.is_file() and path.suffix in PROGRAM_SUFFIXES}
+
+
+def module_hashes(program: Path) -> dict:
+    return {path.name: sha256(path) for path in program.glob('*.py')}
 
 
 def install_step(package: Path, action: str, root: Path, expect_failure: bool = False) -> str:
@@ -171,13 +176,16 @@ class Upgrade:
         self.previous_build = 'V480-' + version.upper()
         shutil.rmtree(self.root.parent, ignore_errors=True)
         create_k14_installation(self.root)
-        if version == 'k22':
+        if version in ('k22', 'k23'):
             upgrade_to_k22(self.root)
+        if version == 'k23':
+            install_step(K23, 'install', self.root)
         assert self.previous_build in (self.program / 'ki_scan_base_v480.py').read_text()
+        self.modules_before = module_hashes(self.program)
         self.archive_before = archive_hashes(self.root)
         self.user_files = {name: sha256(self.program / name) for name in USER_FILES if (self.program / name).exists()}
         self.settings_before = read_json(self.program / 'ki_scan_v480_einstellungen.json')
-        self.rules_before = learned_rules(self.root) if version == 'k22' else ''
+        self.rules_before = learned_rules(self.root) if version != 'k14' else ''
 
     def plan(self) -> dict:
         return json.loads(install_step(TARGET, 'plan', self.root).strip().splitlines()[-1])
@@ -191,7 +199,7 @@ class Upgrade:
             assert sha256(self.program / name) == digest, (label, name)
         now = read_json(self.program / 'ki_scan_v480_einstellungen.json')
         assert all(now.get(key) == value for key, value in self.settings_before.items()), (label, now)
-        if self.version == 'k22':
+        if self.version != 'k14':
             assert learned_rules(self.root) == self.rules_before, label
         start_files = [path for path in self.program.glob('KI-Scan-V480-*.cmd') if 'starten' in path.name]
         assert start_files, label
@@ -202,7 +210,7 @@ class Upgrade:
     def install_twice(self, mode: str) -> None:
         plan = self.plan()
         print(self.version, 'preview: files', len(plan['dateien']), 'migrations', plan['migrationen_offen'])
-        assert 'Selbsttest_K23_V480.py' in plan['dateien'] and 'archive_v4.py' not in plan['dateien'], plan
+        assert 'ki_scan_base_v480.py' in plan['dateien'] and 'archive_v4.py' not in plan['dateien'], plan
         if mode == 'selftest-failure':
             prove_failing_selftest_changes_nothing(self.root, self.archive_before)
         output = install_step(TARGET, 'install_full' if mode == 'full' else 'install', self.root)
@@ -230,13 +238,13 @@ class Upgrade:
                                    'Stadt-Ruebendorf', 'p9')])
         archive_with_new_document = archive_hashes(self.root)
         profile = self.program / 'namensprofile_v480.json'
-        profile.write_text('{"lohnabrechnung": true}')  # K23: switched on under K23
+        profile.write_text('{"lohnabrechnung": true}')  # switched on after the update
         install_step(TARGET, 'rollback_latest', self.root)
         assert self.previous_build in self.installed_build()
         assert archive_hashes(self.root) == archive_with_new_document
         for name, digest in self.user_files.items():
             assert sha256(self.program / name) == digest, ('rollback', name)
-        assert not (self.program / 'Selbsttest_K23_V480.py').exists()
+        assert module_hashes(self.program) == self.modules_before, 'rollback: program modules differ'
         assert not profile.exists()
         assert list(self.root.parent.rglob(profile.name)), 'naming profile was not preserved'
         code = f'print(json.dumps(base.load_settings(Path({str(self.root)!r})), default=str))'

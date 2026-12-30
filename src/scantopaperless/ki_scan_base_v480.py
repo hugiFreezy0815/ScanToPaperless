@@ -22,7 +22,7 @@ import uuid
 from pathlib import Path
 
 VERSION = 'KI-Scan V4.8.0'
-BUILD = 'V480-K23-20261223'  # eindeutige Build-Kennung (Auftrag K5 §8.4); VERSION bleibt fuer XMP/Kompatibilitaet
+BUILD = 'V480-K24-20261229'  # eindeutige Build-Kennung (Auftrag K5 §8.4); VERSION bleibt fuer XMP/Kompatibilitaet
 SETTINGS_FILE = 'ki_scan_v480_einstellungen.json'
 OLD_SETTINGS = ('ki_scan_v473_einstellungen.json', 'ki_scan_v472_einstellungen.json', 'ki_scan_v471_einstellungen.json',
                 'ki_scan_v47_einstellungen.json')
