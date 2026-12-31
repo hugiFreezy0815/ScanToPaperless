@@ -17,16 +17,24 @@ SAME_WORDS = 0.9
 SAME_NUMBERS = 0.95
 
 
-def find(pdf, stem, files):
+def find(pdf, stem, files, date='', date_of=None):
     """The first of `files` with the same date and sender in its name and nearly the same text as `pdf`, or None.
 
     A signed scan, for example, has no text to compare. Then a file that would get the same name counts as a match.
+    A name can start with the period instead of the document date. So `date`, the document date of `pdf`, counts too,
+    and `date_of(file)` returns the one of a file whose name starts with a month.
     """
     sender = stem.split('_', 2)[1]
     text = None
+    dates = {naming.name_date(stem), naming.name_date(f'{date}_')} - {''}
     for other in files:
         name = Path(other).stem
-        if naming.name_date(name) != naming.name_date(stem) or name.split('_', 2)[1] != sender:
+        if name.split('_', 2)[1] != sender:
+            continue
+        named = naming.name_date(name)
+        if named not in dates and date_of and named.endswith('-00'):
+            named = naming.name_date(f'{date_of(other)}_')
+        if named not in dates:
             continue
         text = text or _text(pdf)
         try:

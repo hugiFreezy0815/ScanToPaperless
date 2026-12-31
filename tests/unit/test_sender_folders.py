@@ -221,6 +221,18 @@ class PipelineTest(Base):
         self.assertEqual((pdf.exists(), changed.exists()), (True, False))
         self.assertEqual(self.recorded(), {SENDER: SENDER})
 
+    def test_other_year_moves_the_file_only_with_year_folders(self) -> None:
+        self.configure(year_folder=True)
+        pdf = self.process(STATEMENT)
+        self.assertEqual(self.archive.rel_of(self.root, pdf.parent), SENDER + '/2026')
+        moved, _ = self.correct(pdf, datum='2025-12-31')
+        self.assertEqual(moved.parent, self.documents / SENDER / '2025')
+        renamed, _ = self.correct(moved, datum='2025-11-30')
+        self.assertEqual(renamed.parent, moved.parent)
+        self.configure(folders={SENDER: SENDER})
+        kept, _ = self.correct(renamed, betreff='Anderer Betreff')
+        self.assertEqual(kept.parent, moved.parent)
+
     def test_sender_with_the_folder_of_another_is_refused(self) -> None:
         pdf = self.process(STATEMENT)
         [item] = self.archive.plan(self.root, [self.archive.rel_of(self.root, pdf)], {'absender': SENDER + ' GmbH'},

@@ -444,11 +444,14 @@ def expected_name_date(x):
     return full_date(x.get('fileNameDate') or x.get('documentdate'))
 
 
-def name_fields(stem, x):
-    """XMP fields for a new file name. A name that no longer starts with the period follows the document date again."""
+def name_fields(stem, x, period=None):
+    """XMP fields for a new file name. `period` is the one this name was built with, if it is not the recorded one.
+    A name that no longer starts with the period follows the document date again."""
     date, provider, subject = stem.split('_', 2)
-    dropped = x.get('fileNameDate') and full_date(date) != full_date(x['fileNameDate'])
-    return {'fileNameProvider': provider, 'fileNameSubject': subject, **({'fileNameDate': None} if dropped else {})}
+    recorded = x.get('fileNameDate') or None
+    period = recorded if period is None else period
+    kept = period if period and full_date(date) == full_date(period) else None
+    return {'fileNameProvider': provider, 'fileNameSubject': subject, **({'fileNameDate': kept} if kept != recorded else {})}
 
 
 def current_values(root, pdf, x):
@@ -488,7 +491,8 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
     changes: Felder fuer alle Dokumente; per_type: {Dokumentart: Felder} (getrennte Zielzuordnung je Art; Arten ohne
     Eintrag bleiben unveraendert, wenn per_type angegeben ist).
     K18 move_to: gewaehlter Zielordner (Zusammenfuehren). Er gilt auch dann, wenn das XMP eines Dokuments das Ziel
-    bereits nennt, aber die Datei noch woanders liegt."""
+    bereits nennt, aber die Datei noch woanders liegt.
+    changes may hold `name_date`: the period that a new name starts with, or '' for the document date."""
     items = []
     for rel in rels:
         pdf = fertig(root) / rel
@@ -571,10 +575,12 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
             route = rid
             new['route'], new['entity'] = rid, entity if by_sender else (Path(target_rel).parts[cfg['routes'][rid]['path'].index('{entity}')]
                                                 if mode else '')
-        name_date = x.get('fileNameDate') if new['dokumentart'] == cur['dokumentart'] else ''
-        if by_sender and (new['absender'] != cur['absender'] or new['datum'][:4] != cur['datum'][:4]):
+        old_date = x.get('fileNameDate') or ''
+        name_date = ch['name_date'] if 'name_date' in ch else old_date if new['dokumentart'] == cur['dokumentart'] else ''
+        front = name_date or new['datum']
+        if by_sender and (new['absender'] != cur['absender'] or front[:4] != (old_date or cur['datum'])[:4]):
             try:
-                target_rel = sender_folders.target(root, new['absender'], name_date or new['datum'])
+                target_rel = sender_folders.target(root, new['absender'], front)
             except sender_folders.SenderFolderError as exc:
                 it['ausgeschlossen'], it['grund'] = 'ziel_ungueltig', str(exc)
                 continue
@@ -625,7 +631,7 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
         if new['tags'] != cur['tags']:
             xu['tags'] = new['tags']
         if stem != cur['dateiname']:
-            xu.update(name_fields(stem, x))
+            xu.update(name_fields(stem, x, ch.get('name_date')))
         if any(k in xu for k in ('provider', 'documentType', 'subject', 'documentdate')):
             a = {'datum': new['datum'], 'precision': prec, 'absender': new['absender'], 'dokumentart': new['dokumentart'],
                  'betreff': new['betreff']}

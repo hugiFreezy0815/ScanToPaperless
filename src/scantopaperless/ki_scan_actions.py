@@ -178,6 +178,9 @@ def preview_review(root, item, values, config, settings):
         if entry.get('period_in_front'):
             with pymupdf.open(item['pdf']) as doc:
                 a['name_date'] = types.date_in_front(entry['name'], [page.get_text() for page in doc.pages(0, min(2, len(doc)))])
+    subject = a['betreff']
+    if a.get('name_date'):
+        a['betreff'] = document_types.without_month(subject, a['name_date']) or a['dokumentart']
     entity = values.get('entity') or (a['absender'] if config['routes'].get(values.get('route'), {}).get('entity') == 'provider' else '')
     if sender_folders.active(root):
         folder, fields = sender_folder(root, values.get('route'), values.get('entity'), config, a)
@@ -195,7 +198,7 @@ def preview_review(root, item, values, config, settings):
     if not naming.STEM_RE.fullmatch(stem):
         raise ActionError('Dateiname: nur Buchstaben, Ziffern und Bindestriche, Teile durch _ getrennt')
     if naming.name_date(stem) != arc.full_date(a.get('name_date')):     # the user chose another date for the name
-        a['name_date'] = ''
+        a.update(name_date='', betreff=subject)
     if len(str(folder)) + len(stem) + 5 > naming.WINDOWS_MAX:
         raise ActionError('Pfad zu lang')
     collision = (folder / (stem + '.pdf')).exists()

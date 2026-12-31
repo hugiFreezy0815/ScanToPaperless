@@ -551,6 +551,9 @@ def _changes(rec, fields, values):
                 ch['entity'] = entity
         else:
             ch[f] = v
+    new = rec['neu']
+    if 'name_date' in new and {'dokumentart', 'betreff'} & set(ch) and ch.get('dokumentart', new['dokumentart']) == new['dokumentart']:
+        ch['name_date'] = new['name_date']      # the proposed subject leaves out the month that stands in front of the name
     return ch
 
 

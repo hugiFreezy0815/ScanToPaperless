@@ -150,16 +150,17 @@ class DocumentTypes:
         if len(periods) != 1:
             status = 'ohne_periode' if not periods else 'widerspruch' if replaces or in_front else 'mehrdeutig'
             return {'status': status, 'perioden': found, 'regel': entry['name']}
-        year, month = periods[0]
+        periode = '{:04d}-{:02d}'.format(*periods[0])
+        month = periods[0][1]
         if in_front:
-            subject = entry['name'] if replaces else _without_month(subject, year, month) or entry['name']
+            subject = entry['name'] if replaces else without_month(subject, periode) or entry['name']
         elif replaces:
             subject = f"{entry['name']} {found[0]}"
         elif not re.search(r'(?<!\d)(?:19|20)\d\d(?!\d)', subject):
             known = {naming.fold(w) for w in naming.words(subject)}
             if not known & {naming.fold(m) for m in naming.MONTH_NAMES if m != naming.MONTH_NAMES[month - 1]}:
                 subject = ' '.join([subject, *(w for w in found[0].split() if naming.fold(w) not in known)])
-        return {'status': 'angewendet', 'periode': f'{year:04d}-{month:02d}', 'betreff': subject,
+        return {'status': 'angewendet', 'periode': periode, 'betreff': subject,
                 'regel': entry['name'], 'in_front': in_front}
 
     def date_in_front(self, name, pages):
@@ -168,10 +169,15 @@ class DocumentTypes:
         return profile['periode'] if profile.get('in_front') else ''
 
 
-def _without_month(subject, year, month):
-    """The subject without the month that already stands at the start of the file name."""
+def without_month(subject, period):
+    """The subject without the month (YYYY-MM) that already stands at the start of the file name.
+
+    The month stays if it belongs to a full date ("25.03.2026", "25. März 2026") or to a number ("Nr. 3/2026").
+    """
+    year, month = (int(part) for part in period.split('-'))
     names_of_month = '|'.join(word for word, number in naming.MONTH_NUMBERS.items() if number == month)
     pattern = (r'(?:\b(?:für|fuer|per|vom)\s+)?'
+               r'(?<!\d[./-])(?<!\d\.\s)(?<!nr\.)(?<!nr\s)(?<!nr\.\s)(?<!no\.\s)(?<!nummer\s)'
                rf'(?:\b(?:{names_of_month})\s+|(?<!\d)0?{month}\s*[./]\s*){year}\b')
     text = re.sub(pattern, ' ', subject, flags=re.IGNORECASE)
     return ' '.join(text.split()).strip(' -–,:')
