@@ -26,6 +26,8 @@ import ki_scan_names as names
 import ki_scan_naming as naming
 import ki_scan_ocr as ocr
 import ki_scan_rules as rules
+import ki_scan as scan
+import pdf_check
 
 ROOT = base.ROOT
 PROGRAM = ROOT / 'Programm'
@@ -85,7 +87,11 @@ class PagePreview(ttk.Frame):
             self.label.configure(text='')
             return
         try:
+            if scan.unsafe_to_open(path):
+                raise ValueError('Not safe to open')
             with pymupdf.open(path) as doc:
+                if pdf_check.has_oversized_image(doc):
+                    raise ValueError('Image too large')
                 self.count = len(doc)
                 self.page = max(0, min(page, self.count - 1))
                 pg = doc[self.page]
@@ -94,9 +100,9 @@ class PagePreview(ttk.Frame):
                 height = height - 8 if height > 60 else 520
                 zoom = max(0.2, min(width / max(pg.rect.width, 1), height / max(pg.rect.height, 1), 1.6))
                 pix = pg.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
-        except Exception:   # encrypted, damaged or no PDF: never keep showing the previous document
+        except Exception:   # encrypted, damaged, no PDF or a huge image: never keep showing the previous document
             self.image = None
-            self.canvas.configure(image='', text='Keine Vorschau: Datei nicht lesbar oder passwortgeschuetzt')
+            self.canvas.configure(image='', text='Keine Vorschau: Datei nicht lesbar, passwortgeschuetzt oder Bild zu gross')
             self.label.configure(text='')
             return
         self.image = tk.PhotoImage(data=pix.tobytes('png'))

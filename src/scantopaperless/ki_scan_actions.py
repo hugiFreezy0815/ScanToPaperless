@@ -40,6 +40,7 @@ REASON_TEXT = {
     'FAHRZEUG_MEHRDEUTIG': 'Mehrere Fahrzeuge bzw. Modelle im Dokument - bitte Fahrzeug bestaetigen',
     'DOKUMENTART_NICHT_BELEGT': 'Dokumentart nicht belegt oder widerspruechlich - bitte bestaetigen', 'MEHRDEUTIGER_ARCHIVORDNER': 'Mehrdeutiger Archivordner',
     'NAMENSKONFLIKT_ORDNER': 'Aehnlicher Archivordner vorhanden - Alias klaeren', 'PFAD_ZU_LANG': 'Archivpfad zu lang', 'DATEINAME_FEHLER': 'Dateiname nicht bildbar',
+    'ANALYSE_ZEITLIMIT': scan.model.TIME_LIMIT_REASON,
     'PDF_SIGNATUR_SPERRT': 'Signatur erlaubt keine Aenderung - Dokument bleibt unveraendert',
     **{scan.REASON_CODES[status]: text for status, text in scan.UNREADABLE.items()}}
 DATE_RE = re.compile(r'^(\d{4})-(\d{2})-(\d{2})$')
@@ -47,6 +48,11 @@ DATE_RE = re.compile(r'^(\d{4})-(\d{2})-(\d{2})$')
 
 class ActionError(ValueError):
     pass
+
+
+def _check_safe(pdf):
+    if scan.unsafe_to_open(pdf):
+        raise ActionError('Dieses PDF laesst sich nicht sicher oeffnen: ' + scan.UNREADABLE['REVIEW_PDF_CRASH'])
 
 
 def _check(root):
@@ -209,6 +215,7 @@ def finalize_review(root, item, values, config, settings, kind='pruefung_abgesch
     ablegen, Quelle entfernen, Pruefstatus schliessen, Lernen. Jeder Schritt ist im Journal, bevor er ausgefuehrt wird;
     bei Fehler oder Abbruch wird der Ausgangszustand wiederhergestellt. Keine KI-Analyse."""
     _check(root)
+    _check_safe(item['pdf'])
     root = Path(root)
     pv = preview_review(root, item, values, config, settings)
     data = item['daten']
@@ -791,6 +798,7 @@ def manual_split(root, pdf, starts):
     das Original in 03_Originale bleibt unveraendert. Transaktion mit Seitenpruefung."""
     _check(root)
     pdf = Path(pdf)
+    _check_safe(pdf)
     with pymupdf.open(pdf) as doc:
         n = len(doc)
     starts = sorted(set(int(s) for s in starts))
@@ -858,6 +866,9 @@ def request_reanalysis(root, pdf):
     _check(root)
     with base.write_lock(root, base.LOCK_TIMEOUT_UI):  # R13.1: Auftragsstatus nur unter der Schreibsperre aendern
         root, pdf = Path(root), Path(pdf)
+        _check_safe(pdf)
+        if (status := scan.review_status(pdf)) in scan.TOO_LARGE:
+            raise ActionError(scan.UNREADABLE[status])
         inside = pdf.resolve()
         if not (inside.is_relative_to((root / '02_Pruefen').resolve()) or inside.is_relative_to((root / '01_Fertig').resolve())):
             raise ActionError('Erneute Analyse nur fuer Dokumente in 02_Pruefen oder 01_Fertig')

@@ -41,6 +41,7 @@ import ki_scan_progress as prog
 import ki_scan_rules as rules
 import ki_scan_scoring as scoring
 import ki_scan_names as names
+import pdf_check
 import pdf_update
 from analysis_basics import SMALL, LARGE
 
@@ -59,13 +60,28 @@ REASON_CODES = {'REVIEW': 'IDENTITAET_UNGEKLAERT', 'REVIEW_SENDER': 'ABSENDER_BE
                 'REVIEW_VISUAL_OCR': 'OCR_ALTERNATIVE_SICHTPRUEFUNG', 'REVIEW_TECHNICAL': 'TECHNISCHER_FEHLER',
                 'REVIEW_OCR_CONFLICT': 'OCR_WIDERSPRUCH', 'REVIEW_ROLLE': 'ABSENDER_BESTAETIGEN',
                 'REVIEW_ENCRYPTED': 'PDF_VERSCHLUESSELT', 'REVIEW_NOT_A_PDF': 'KEIN_PDF', 'REVIEW_DAMAGED': 'PDF_BESCHAEDIGT',
-                'REVIEW_NO_PAGES': 'PDF_OHNE_SEITEN', 'REVIEW_SIGNATURE': 'PDF_SIGNATUR_SPERRT'}
-# Why a file could not be split into documents; shown as the reason in the review tab.
+                'REVIEW_NO_PAGES': 'PDF_OHNE_SEITEN', 'REVIEW_SIGNATURE': 'PDF_SIGNATUR_SPERRT',
+                'REVIEW_FILE_LIMIT': 'PDF_DATEI_ZU_GROSS', 'REVIEW_PAGE_LIMIT': 'PDF_ZU_VIELE_SEITEN',
+                'REVIEW_IMAGE_LIMIT': 'PDF_BILD_ZU_GROSS', 'REVIEW_PDF_TIME': 'PDF_ZEITLIMIT', 'REVIEW_PDF_CRASH': 'PDF_ABSTURZ',
+                'REVIEW_TIME_LIMIT': 'ANALYSE_ZEITLIMIT'}
+UNSAFE = ('REVIEW_PDF_TIME', 'REVIEW_PDF_CRASH')     # never open these files again, only move them
+TOO_LARGE = ('REVIEW_FILE_LIMIT', 'REVIEW_PAGE_LIMIT', 'REVIEW_IMAGE_LIMIT')     # can be filed by hand, but not analysed
+# Why a file was not split into documents; shown as the reason in the review tab.
 UNREADABLE = {
     'REVIEW_ENCRYPTED': 'PDF ist verschluesselt oder mit einem Passwort geschuetzt - ohne Schutz speichern und neu in den Eingang legen',
     'REVIEW_NOT_A_PDF': 'Datei ist kein PDF',
     'REVIEW_DAMAGED': 'PDF ist beschaedigt oder unvollstaendig - neu herunterladen oder neu scannen',
-    'REVIEW_NO_PAGES': 'PDF enthaelt nur Trennblaetter oder leere Seiten'}
+    'REVIEW_NO_PAGES': 'PDF enthaelt nur Trennblaetter oder leere Seiten',
+    'REVIEW_FILE_LIMIT': f'Datei ist groesser als {pdf_check.MAX_FILE_BYTES >> 20} MB - in kleineren Teilen einlegen oder von Hand ablegen',
+    'REVIEW_PAGE_LIMIT': f'PDF hat mehr als {pdf_check.MAX_PAGES} Seiten - in kleineren Teilen einlegen oder von Hand ablegen',
+    'REVIEW_IMAGE_LIMIT': f'Ein Bild oder eine Seite ist groesser als {pdf_check.MAX_PIXELS // 1_000_000} Megapixel - mit geringerer '
+                          'Aufloesung scannen oder von Hand ablegen',
+    'REVIEW_PDF_TIME': 'PDF laesst sich nicht in vertretbarer Zeit lesen - neu herunterladen oder neu scannen',
+    'REVIEW_PDF_CRASH': 'PDF bringt das Lesen zum Absturz - neu herunterladen oder neu scannen'}
+
+
+class PdfLimitError(Exception):
+    """The check of the PDF does not allow an analysis; the review status is the argument."""
 
 
 class DailyLog(logging.Handler):
@@ -179,7 +195,7 @@ def is_marker(page):
         return any(x.text == MARK for x in zxingcpp.read_barcodes(im, formats=zxingcpp.BarcodeFormat.QRCode))
     # Ausschliesslich der exakte QR-Inhalt zaehlt (F05). Andere QR-Codes oder
     # Text wie "Trennblatt" loesen nie eine Trennung aus.
-    if found(page.get_pixmap(dpi=200, colorspace=pymupdf.csRGB, alpha=False)):
+    if found(page.get_pixmap(dpi=pdf_check.MARKER_DPI, colorspace=pymupdf.csRGB, alpha=False)):
         return True
     # Zweiter Leseversuch nur fuer textarme Seiten (Trennblaetter haben kaum Text).
     if sum(c.isalnum() for c in page.get_text()) < 60:
@@ -729,6 +745,10 @@ def analyse_steps(items, config, call, registry, settings, progress_for, reporte
                 reporter.count('fehler')
         finally:
             item['analyse_s'] = round(item.get('analyse_s', 0.0) + time.monotonic() - t, 2)
+        # The analysis turns some errors into an open field, so a document over the time limit could still be filed.
+        if getattr(call, 'time_is_up', False):
+            item['row'].update(status='REVIEW_TIME_LIMIT', reason=model.TIME_LIMIT_REASON)
+            item.update(todo=set(), learn=[])
 
     def learn(item):
         row = item.get('row') or {}
@@ -739,7 +759,7 @@ def analyse_steps(items, config, call, registry, settings, progress_for, reporte
 
     def begin(pos, item, phase):
         if isinstance(call, model.Model):
-            call.begin_document(teil=item['n'], phase=phase, grund=','.join(item.get('eskalation', [])) if phase == 'B' else '')
+            call.begin_document(item.get('analyse_s', 0.0), teil=item['n'], phase=phase, grund=','.join(item.get('eskalation', [])) if phase == 'B' else '')
         if rep:
             rep.start_doc(pos, item.get('name', f"Teil {item['n']}"))
 
@@ -846,6 +866,17 @@ def tag_part(src, dest, token, part_id):
     return dest
 
 
+def review_status(pdf):
+    """Status in the review file of a PDF, '' if there is none."""
+    record = base.read_json(Path(pdf).with_suffix(REVIEW_SUFFIX), {})
+    return record.get('status', '') if isinstance(record, dict) else ''
+
+
+def unsafe_to_open(pdf):
+    """True for a file in review that made the check of the PDF hang or crash."""
+    return review_status(pdf) in UNSAFE
+
+
 def whole_file_id(pdf):
     """Part ID of a file that is in review unchanged because its signature allows no metadata."""
     with pymupdf.open(pdf) as doc:
@@ -858,6 +889,8 @@ def published_index(root):
     for name in ('01_Fertig', '02_Pruefen'):
         folder = Path(root) / name
         for pdf in folder.rglob('*.pdf') if folder.is_dir() else []:
+            if name == '02_Pruefen' and unsafe_to_open(pdf):
+                continue
             try:
                 pid = read_xmp(pdf).get('sourcePartId') or (whole_file_id(pdf) if name == '02_Pruefen' else None)
             except Exception:
@@ -972,7 +1005,7 @@ def unreadable_status(path):
 
 
 def review_unreadable(root, journal, original, token, sha256, status, error=''):
-    """Send a file without readable documents to review as an unchanged copy, so that it never blocks the other scans.
+    """Send a file that cannot or must not be split to review as an unchanged copy, so that it never blocks the other scans.
 
     The file cannot carry a part ID in its metadata. An existing copy (the same file scanned again, or a run that was
     interrupted after publishing) is therefore recognised by its content. Returns False if there was one already.
@@ -1169,9 +1202,11 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
         with tempfile.TemporaryDirectory(prefix=token + '-', dir=root / '05_Temp') as tmp:
             work = Path(tmp)
             try:
-                with timer.step('split'):
-                    split_parts = split(original, work, token, before, settings['leere_seiten_entfernen'])
-                unreadable, fehler = ('' if split_parts else 'REVIEW_NO_PAGES'), ''
+                unreadable, fehler, split_parts = pdf_check.CHECKER.check(original), '', []
+                if not unreadable:
+                    with timer.step('split'):
+                        split_parts = split(original, work, token, before, settings['leere_seiten_entfernen'])
+                    unreadable = '' if split_parts else 'REVIEW_NO_PAGES'
             except (OSError, MemoryError, pymupdf.mupdf.FzErrorSystem) as exc:   # the computer, not the file: stop
                 event(token, 'Split failed', reason=error_reason(exc))
                 journal.finish('abgebrochen')
@@ -1420,6 +1455,8 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
             with tempfile.TemporaryDirectory(prefix='wiederholung-', dir=root / '05_Temp') as tmp:
                 copy = Path(tmp) / 'dokument.pdf'
                 copy.write_bytes(pdf.read_bytes())
+                if status := pdf_check.CHECKER.check(copy):
+                    raise PdfLimitError(status)
                 items = prepare_batch([copy], Path(tmp), settings, root, token, reporter, timer, registry, config, [rec['id']])
                 if rec.get('felder') == ['datum']:
                     analyse_date_only(items, rec, config, call, settings, reporter)

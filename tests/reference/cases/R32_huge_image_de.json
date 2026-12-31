@@ -1,6 +1,6 @@
 {
  "id": "R32_huge_image_de",
- "purpose": "PDF with a 16000 x 16000 pixel image (256 megapixels, small when compressed): review because of the pixel limit (#14; limit not decided yet); no crash, no hang",
+ "purpose": "PDF with a 16000 x 16000 pixel image (256 megapixels, small when compressed): review because of the pixel limit (#14: 100 megapixels); no crash, no hang",
  "language": "de",
  "sender_status": "known",
  "setup": {

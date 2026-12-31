@@ -1,6 +1,6 @@
 {
  "id": "R31_many_pages_de",
- "purpose": "PDF with 1000 pages: review because of the page limit (#14; assumes the limit, not decided yet, is below 1000); no hang",
+ "purpose": "PDF with 1000 pages: review because of the page limit (#14: 500 pages); no hang",
  "language": "de",
  "sender_status": "known",
  "setup": {
