@@ -22,6 +22,7 @@ from collections import Counter
 from pathlib import Path
 
 import history
+import sender_folders
 import ki_scan_actions as actions
 import ki_scan_archive as arc
 import ki_scan_base as base
@@ -46,6 +47,8 @@ CODES = {
     'ROUTE_FEHLT': ('fehler', 'Kategorie im XMP fehlt oder ist unbekannt', True),
     'ROUTE_INAKTIV': ('hinweis', 'Kategorie deaktiviert oder zusammengefuehrt', False),
     'ORDNER_KATEGORIE_ABWEICHEND': ('fehler', 'Ordner gehoert zu einer anderen Kategorie als das XMP', True),
+    'KATEGORIE_UNBESTAETIGT': ('hinweis', 'Kategorie noch nicht bestaetigt', False),
+    'ORDNER_AUSSTELLER_ABWEICHEND': ('fehler', 'Ordner gehoert nicht zum Aussteller', True),
     'ORDNER_UNBEKANNT': ('fehler', 'Ordner entspricht keiner Kategorie', True),
     'AUSSTELLER_FEHLT': ('fehler', 'Aussteller fehlt', True),
     'DOKUMENTART_FEHLT': ('fehler', 'Dokumentart fehlt', True),
@@ -105,7 +108,7 @@ def consistency(root, cfg, settings, rels=None):
     short = naming.load_short_names(root)
     register = actions._supplement(root)
     former = actions.former_names(root)
-    rows, ids = [], {}
+    rows, ids, by_sender, fits = [], {}, sender_folders.active(root), {}
     for rel, e in entries.items():
         x = e.get('xmp') or {}
         folder = Path(rel).parent.as_posix()
@@ -141,12 +144,20 @@ def consistency(root, cfg, settings, rels=None):
         if x.get('archivePath') and x['archivePath'] != folder:
             add('PFAD_ABWEICHEND', x['archivePath'])
         route = x.get('archiveRoute') or ''
-        if not route or route not in cfg['routes']:
+        if x.get('categoryStatus') == 'unconfirmed':
+            add('KATEGORIE_UNBESTAETIGT', route)
+        elif not route or route not in cfg['routes']:
             add('ROUTE_FEHLT', route)
         elif cats.resolve(cfg, route) != route:
             add('ROUTE_INAKTIV', route)
         frid, _ent = cats.route_for_folder(cfg, folder)
-        if not frid:
+        if by_sender:
+            who = (x.get('provider', ''), folder)
+            if who not in fits:
+                fits[who] = sender_folders.fits(root, *who)
+            if not fits[who]:
+                add('ORDNER_AUSSTELLER_ABWEICHEND')
+        elif not frid:
             add('ORDNER_UNBEKANNT')
         elif route in cfg['routes'] and frid not in (route, cats.resolve(cfg, route)):
             add('ORDNER_KATEGORIE_ABWEICHEND', f'{frid} / {route}')
@@ -286,7 +297,7 @@ def select(root, cfg, art, wert='', von='', bis='', rels=None, registry=None, in
         chosen = list(entries)
     elif art == 'kategorie':
         if wert.startswith('haupt:'):
-            chosen = [r for r in entries if Path(r).parts[0] == wert[6:]]
+            chosen = [r for r, e in entries.items() if arc.main_category(r, e['xmp']) == wert[6:]]
         else:
             chosen = [r for r, e in entries.items()
                       if cats.resolve(cfg, e['xmp'].get('archiveRoute')) == wert or e['xmp'].get('archiveRoute') == wert

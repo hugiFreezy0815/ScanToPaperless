@@ -40,6 +40,18 @@ umlauts transliterated, `&` → `und`, spaces → hyphens, max 65 characters. Ex
 **Decision (product owner, 28 Dec 2026): B.** All Windows checks from #8 still apply (invalid characters, reserved names, trailing dots and
 spaces, length, case-insensitive collisions).
 
+**Implemented (#8)** for a separate archive folder (D-06): the folder is the short name, or the sender without its legal
+form. `Programm\sender_folders.json` holds the folder of each sender and the option `year_folder`:
+
+```json
+{"version": 1, "year_folder": false, "folders": {"Müller & Söhne AG": "Müller & Söhne"}}
+```
+
+A sender keeps its folder when its short name changes. If the folder also stands for another sender, the document goes to
+review; the user then merges the two spellings or sets another short name. A document moves only when its sender is
+corrected or, with year folders, its year. Not available yet: an explicit move after a new short name, merging two
+folders, and buttons for the options.
+
 ## D-02 · Document without a date
 
 **Finding.** K23 files a document without a detected date automatically: the file name starts with the
@@ -69,6 +81,11 @@ review (`KATEGORIE_OFFEN`). The alternative `absender_ordner` files into `01_Fer
 **Decision (product owner, 28 Dec 2026):** the category never blocks filing. The document is filed in its sender
 folder with the category marked unconfirmed and listed for later confirmation (#9, #13). Both K23 options and the
 `Unsortiert` folder become obsolete.
+
+**Implemented (#8)** for a separate archive folder (D-06): the metadata field `categoryStatus` says `confirmed` or
+`unconfirmed`; the consistency check lists the unconfirmed ones. A correction of the category changes the metadata only
+and never moves the file. A document type without proof still sends the document to review. A vehicle is metadata, but
+no folder; without vehicle folders the program knows only the vehicle names from `kategorien.json`.
 
 ## D-04 · Single-part PDFs are rebuilt on intake
 
@@ -148,8 +165,8 @@ Without the file, everything stays at `<root>\01_Fertig`. There is no button for
 file. It must only be created while the archive is empty, because existing documents are not moved. The program does not
 start if the file is damaged, belongs to another installation (a copied test installation never writes into the real
 archive), or names a folder that is missing, inside the installation or on another drive. In logs, the history and full
-backups the documents still appear under `01_Fertig`. The folders below it are still those of the categories; the
-sender folders are the next step.
+backups the documents still appear under `01_Fertig`. In a separate archive the documents are filed
+by sender (D-01, D-03); `01_Fertig` keeps its category folders.
 
 ## D-07 · Vehicle in the file name
 

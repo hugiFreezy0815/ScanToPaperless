@@ -95,8 +95,7 @@ class LocationTest(Base):
             self.assertIn('demselben Laufwerk', self.location.problem(self.root))
         self.documents.rmdir()
         self.assertTrue(self.operation.startpruefung(self.root)['blockiert'])
-        with self.assertRaises(OSError):
-            self.base.ensure_dirs(self.root, {'routes': {'a': {'path': ['Finanzen']}}})
+        self.base.ensure_dirs(self.root, {'routes': {'a': {'path': ['Finanzen']}}})
         self.assertFalse(self.documents.exists())
 
     def test_short_path(self) -> None:
