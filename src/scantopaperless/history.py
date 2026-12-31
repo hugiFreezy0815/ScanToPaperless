@@ -41,7 +41,9 @@ MIGRATIONS = [
         scope TEXT CHECK(scope IN ('document', 'rule')),
         PRIMARY KEY(run_id, field),
         CHECK((status = 'confirmed') = (value IS NOT NULL)))""",
-    ]
+    ],
+    # Version of the list of document types that an analysis used; empty if the list was off.
+    ["ALTER TABLE history_run ADD COLUMN document_types TEXT NOT NULL DEFAULT ''"],
 ]
 RUN_COLUMNS = (
     'id',
@@ -54,6 +56,7 @@ RUN_COLUMNS = (
     'status',
     'reason',
     'path',
+    'document_types',
 )
 VALUE_COLUMNS = (
     'field',
@@ -84,6 +87,7 @@ VALUES_HOLD = (
     'REVIEW_DUPLICATE',
     'REVIEW_SIGNATURE',
     'REVIEW_TECHNICAL',
+    'REVIEW_DOCUMENT_TYPE',
 )
 CONFLICTING_DATE = ('DATUM_OCR_KONFLIKT', 'DATUM_ROLLE_MEHRDEUTIG')
 # Fields in the XMP metadata of a filed document, and their names in `manualFields`.
@@ -134,6 +138,7 @@ def analysis(run_id, document, row, short_name='', **details):
     return {
         **_run(run_id, document, 'analysis'),
         'status': row.get('status', ''),
+        'document_types': row.get('document_types', ''),
         **details,
         'values': [*_identity(row), name, _date(row), _period(row), _category(row)],
     }
@@ -169,7 +174,9 @@ def _identity(row):
         if not value:
             yield _value(field, 'missing', check_result='failed' if row.get('model') else None)
             continue
-        status = 'conflicting' if candidates or field in _in_conflict(row) else 'confirmed' if holds else 'uncertain'
+        unknown = field == 'document_type' and row.get('document_type_unknown')
+        valid = holds and not unknown
+        status = 'conflicting' if candidates or field in _in_conflict(row) else 'confirmed' if valid else 'uncertain'
         yield _value(
             field,
             status,
@@ -229,7 +236,7 @@ def _date(row):
 
 
 def _period(row):
-    """Only payslips have a period so far; the other document types follow with #6."""
+    """The period that a recurring document names, such as the month of a payslip."""
     profile = row.get('namensprofil')
     if not profile:
         return _value('period', 'not_applicable')
@@ -240,7 +247,7 @@ def _period(row):
             value=profile['periode'],
             precision=_precision(profile['periode']),
             method='rule',
-            rule='payslip',
+            rule=profile.get('regel', 'payslip'),
             check_result='passed',
         )
     periods = profile.get('perioden') or []
@@ -249,7 +256,7 @@ def _period(row):
         'conflicting' if periods else 'missing',
         candidates=periods,
         method='rule',
-        rule='payslip',
+        rule=profile.get('regel', 'payslip'),
         check_result='failed',
     )
 
@@ -369,7 +376,7 @@ def record(root, runs):
             new = con.execute(
                 f"INSERT OR IGNORE INTO history_run({', '.join(RUN_COLUMNS)})"
                 f" VALUES({', '.join('?' * len(RUN_COLUMNS))})",
-                [run[c] for c in RUN_COLUMNS],
+                [run.get(c, '') for c in RUN_COLUMNS],
             ).rowcount
             for value in run['values'] if new else []:
                 cells = [

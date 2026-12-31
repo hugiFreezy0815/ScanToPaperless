@@ -14,6 +14,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 import pymupdf
+from document_types_gui import DocumentTypesTab
 import ki_scan_actions as actions
 import ki_scan_archive as arc
 import ki_scan_base as base
@@ -220,7 +221,7 @@ def scroll_x(widget):
             widget.column(c, stretch=False)
 
 
-class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
+class App(DocumentTypesTab, k16.K16Mixin, k15.K15Mixin, tk.Tk):
     ROOT, PROGRAM = ROOT, PROGRAM
     PagePreviewClass = PagePreview
     split_panes = staticmethod(split)
@@ -244,7 +245,7 @@ class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
         self.tabs = {}
         for key, label in (('status', 'Status'), ('pruefen', 'Pflichtpruefung'), ('ergaenzen', 'Ergaenzungen'),
                            ('archiv', 'Archiv'), ('bestand', 'Archiv neu analysieren'), ('kategorien', 'Kategorien'),
-                           ('namen', 'Dateinamen'), ('aussteller', 'Aussteller und Ordner'), ('wiederholung', 'Erneute Analyse'),
+                           ('namen', 'Dateinamen'), ('dokumentarten', 'Dokumentarten'), ('aussteller', 'Aussteller und Ordner'), ('wiederholung', 'Erneute Analyse'),
                            ('journal', 'Korrekturen (Historie und Ruecknahme)'),
                            ('fehler', 'Fehler und offene Punkte'),
                            ('einstellungen', 'Einstellungen')):
@@ -255,6 +256,7 @@ class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
         self.build_review()
         self.build_supplement()
         self.build_names()
+        self.build_document_types()
         self.build_register()
         self.build_reanalysis()
         self.build_journal()
@@ -342,7 +344,8 @@ class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
          'Korrekturen (Historie und Ruecknahme)': self.load_journal, 'Archiv': self.arc_load, 'Kategorien': self.load_categories,
          'Archiv neu analysieren': self.load_bestand,
          'Aussteller und Ordner': self.load_register, 'Erneute Analyse': self.load_reanalysis,
-         'Dateinamen': self.load_short_names, 'Fehler und offene Punkte': self.err_load}.get(label, lambda: None)()
+         'Dateinamen': self.load_short_names, 'Dokumentarten': self.load_document_types,
+         'Fehler und offene Punkte': self.err_load}.get(label, lambda: None)()
 
     # ------------------------------------------------------------ Status (AP6.01, AP6.02, AP6.11)
     def build_status(self):
@@ -506,7 +509,11 @@ class App(k16.K16Mixin, k15.K15Mixin, tk.Tk):
                                              ('datum', 'Datum (JJJJ-MM-TT, unbekannt = 00)'))):
             ttk.Label(form, text=label).grid(row=row, column=0, sticky='w')
             var = tk.StringVar()
-            ttk.Entry(form, textvariable=var, width=36).grid(row=row, column=1, sticky='we', pady=2)
+            if key == 'dokumentart':        # offers the list of document types if it is in use
+                self.review_type_box = box = ttk.Combobox(form, textvariable=var, width=34)
+            else:
+                box = ttk.Entry(form, textvariable=var, width=36)
+            box.grid(row=row, column=1, sticky='we', pady=2)
             self.fields[key] = var
         self.unknown_date = tk.BooleanVar()
         ttk.Checkbutton(form, text='Datum bewusst unbekannt lassen', variable=self.unknown_date).grid(row=4, column=1, sticky='w')

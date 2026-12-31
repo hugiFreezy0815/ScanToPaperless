@@ -145,16 +145,21 @@ def load_profiles(root):
         return {'lohnabrechnung': False}
 
 
-def payroll_periods(pages):
+def document_periods(pages, types=()):
     """Alle ausdruecklich genannten Abrechnungsmonate (Jahr, Monat) der ersten beiden Seiten. Ein Ausstellungs- oder
-    Zahlungsdatum zaehlt nie; Zeilen zu Korrekturen und Vormonaten werden uebergangen."""
+    Zahlungsdatum zaehlt nie; Zeilen zu Korrekturen und Vormonaten werden uebergangen. `types`: Dokumentarten, nach denen
+    der Monat unmittelbar folgen darf ('Kontoauszug Maerz 2026'); ohne Angabe die Lohnabrechnung."""
+    heads = [re.escape(' '.join(t.lower().split())) for t in types]
+    if not types or any(fold(t) in PAYROLL_TYPES for t in types):
+        heads.append(_HEAD)
+    head = r'\b(?:' + '|'.join(heads) + ')'
     found = set()
     for page in pages[:2]:
         for line in page.splitlines():
             low = ' '.join(line.lower().split())
             if not low or any(w in low for w in _NOT_PERIOD):
                 continue
-            for m in re.finditer(_HEAD + r'\b\s*(?:für |fuer |per |vom |- |– |: )?' + _M + r'\s+' + _Y + r'\b', low):
+            for m in re.finditer(head + r'\b\s*(?:für |fuer |per |vom |- |– |: )?' + _M + r'\s+' + _Y + r'\b', low):
                 found.add((int(m.group(2)), _MONTH_NO[m.group(1)]))
             for m in re.finditer(r'\b' + _LABEL + r'\b\s*:?\s*' + _M + r'\s+' + _Y + r'\b', low):
                 found.add((int(m.group(2)), _MONTH_NO[m.group(1)]))
@@ -171,7 +176,7 @@ def payroll_profile(doctype, pages):
     """None = Profil nicht zustaendig; sonst {'status': 'angewendet'|'ohne_periode'|'widerspruch', ...}."""
     if fold(doctype) not in PAYROLL_TYPES:
         return None
-    periods = payroll_periods(pages)
+    periods = document_periods(pages)
     if not periods:
         return {'status': 'ohne_periode'}           # nichts erfinden: Betreff bleibt wie erkannt
     if len(periods) > 1:

@@ -169,7 +169,7 @@ class CorrectionTest(HistoryCase):
         self.assertEqual((date['previous'], date['value'], date['method'], date['scope']),
                          ('2026-03-25', '2026-03-26', 'user', 'document'))
         self.assertEqual((subject['value'], runs[0]['fields']['subject']['value']),
-                         ('Bonus 2025', PAYSLIP['model']['subject']))
+                         ('Bonus 2025', 'Lohnabrechnung März 2026'))
         self.assertEqual(runs[2]['fields']['sender']['previous'], runs[2]['fields']['sender']['value'])
         self.base.CorrectionJournal(self.root).undo(correction_id)
         self.assertEqual([r['kind'] for r in self.trace(pdf)], ['analysis', 'analysis', 'correction', 'undo'])

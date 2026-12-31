@@ -641,7 +641,7 @@ def backup_name(folder, step, path):
 
 
 REGISTER_DATEIEN = ('kategorien.json', 'ergaenzungen_v480.json', 'kurznamen_v480.json', 'namensregister_v480.json',
-                    'einstellungen_v480.json')
+                    'einstellungen_v480.json', 'document_types.json')
 
 
 def template_subcategory(template, parts):

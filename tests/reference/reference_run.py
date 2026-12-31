@@ -25,6 +25,7 @@ The report folder stays after the run; nothing is written to an installation.
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import os
 import signal
@@ -92,6 +93,10 @@ def simulated_model(mods: dict[str, Any], model: dict[str, Any]) -> Any:
 
 def _prepare(mods: dict[str, Any], root: Path, case: dict[str, Any]) -> None:
     mods['kdb'].startup(root)
+    document_types = importlib.import_module('document_types')
+    types = document_types.read(root)
+    types.data['enabled'] = True
+    document_types.save(root, types, 'on')
     names = mods['names']
     confirmed = case.get('setup', {}).get('confirmed', {})
     if confirmed:
@@ -249,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
     summary = scoring.summarise(scored)
     out = args.out or REPO / 'build' / 'reference-report' / datetime.now().strftime('%Y%m%d-%H%M%S')
     out.mkdir(parents=True, exist_ok=True)
-    pipeline = 'K23 (V4.8.0, unchanged) against V5 expected values'
+    pipeline = 'Current pipeline with the list of document types, against V5 expected values'
     (out / 'report.json').write_text(json.dumps({'pipeline': pipeline, 'summary': summary, 'cases': scored},
                                                 ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
     (out / 'report.md').write_text(scoring.render_markdown(pipeline, summary, scored), encoding='utf-8')

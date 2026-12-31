@@ -44,6 +44,7 @@ import ki_scan_names as names
 import pdf_check
 import pdf_update
 import possible_duplicates
+import document_types
 import history
 from analysis_basics import SMALL, LARGE
 
@@ -65,7 +66,8 @@ REASON_CODES = {'REVIEW': 'IDENTITAET_UNGEKLAERT', 'REVIEW_SENDER': 'ABSENDER_BE
                 'REVIEW_NO_PAGES': 'PDF_OHNE_SEITEN', 'REVIEW_SIGNATURE': 'PDF_SIGNATUR_SPERRT',
                 'REVIEW_FILE_LIMIT': 'PDF_DATEI_ZU_GROSS', 'REVIEW_PAGE_LIMIT': 'PDF_ZU_VIELE_SEITEN',
                 'REVIEW_IMAGE_LIMIT': 'PDF_BILD_ZU_GROSS', 'REVIEW_PDF_TIME': 'PDF_ZEITLIMIT', 'REVIEW_PDF_CRASH': 'PDF_ABSTURZ',
-                'REVIEW_TIME_LIMIT': 'ANALYSE_ZEITLIMIT', 'REVIEW_DUPLICATE': 'MOEGLICHES_DUPLIKAT'}
+                'REVIEW_TIME_LIMIT': 'ANALYSE_ZEITLIMIT', 'REVIEW_DUPLICATE': 'MOEGLICHES_DUPLIKAT',
+                'REVIEW_DOCUMENT_TYPE': 'DOKUMENTART_UNBEKANNT'}
 UNSAFE = ('REVIEW_PDF_TIME', 'REVIEW_PDF_CRASH')     # never open these files again, only move them
 # Why a file was not split into documents; shown as the reason in the review tab.
 UNREADABLE = {
@@ -181,6 +183,7 @@ def runtime_config(root, settings):
     # K15 (A01): kategorien.json + Benutzer-Unterkategorien (stabile IDs, aktiv/inaktiv, Zusammenfuehrungen)
     config = cats.load_config(root, settings)
     config['_root'] = Path(root)
+    config['_document_types'] = document_types.load(root)
     config['_fahrzeugvarianten'] = settings.get('fahrzeugvarianten', 'pruefen')
     return config
 
@@ -384,6 +387,7 @@ def prepare_batch(parts, work, settings, root, token, reporter, timer, registry=
             reporter.line(f'Teil {n}: Textebene nicht uebernommen fuer Seite(n) '
                           + ', '.join(f"{x['seite']} ({x.get('code', '')})" for x in rueckfaelle if x.get('seite'))
                           + '; das PDF behaelt dort die Scanner-Textebene. Analyse nutzt trotzdem den gewaehlten Text.')
+        item['document_types'] = config['_document_types']
         items.append(item)
     total = {k: sum(r.stats()[k] for r in results) for k in ('seiten', 'leer', 'digital', 'neu_erkannt', 'verbessert',
                                                                'unveraendert', 'abweichungen', 'fehler')}
@@ -585,12 +589,14 @@ def destination(root, row, config, settings):
     return folder, stem, fields
 
 
-def apply_payroll_profile(item):
+def apply_payroll_profile(item, types=None):
     """K23 (F18/F20): einheitlicher Betreff 'Lohnabrechnung <Monat> <Jahr>' ohne Empfaengernamen. Der Monat stammt nur
     aus ausdruecklichen Angaben im Dokument (nie aus dem Ausstellungsdatum). Fehlt er, bleibt der Betreff wie erkannt;
-    nennt das Dokument zwei verschiedene Abrechnungsmonate, geht es zur Pruefung."""
+    nennt das Dokument zwei verschiedene Abrechnungsmonate, geht es zur Pruefung. Mit `types` gilt die Liste der
+    Dokumentarten (#6) fuer alle wiederkehrenden Dokumente."""
     row = item['row']
-    result = naming.payroll_profile((row.get('index') or {}).get('dokumentart') or '', item['pages'])
+    kind, subject = row['index']['dokumentart'], row['index']['betreff']
+    result = types.period_profile(kind, subject, item['pages']) if types else naming.payroll_profile(kind, item['pages'])
     if not result:
         return
     row['namensprofil'] = result
@@ -601,6 +607,19 @@ def apply_payroll_profile(item):
         row['status'] = 'REVIEW'
         row['reason'] = ('Das Dokument nennt verschiedene Abrechnungsmonate (' + ', '.join(result['perioden'])
                          + ') - bitte Betreff bestaetigen')
+
+
+def check_document_type(item, types, payroll=False):
+    """Apply what the list of document types says to a document that could be filed: an unknown type goes to review, and
+    a recurring document gets its period."""
+    row = item['row']
+    if row['status'] not in core.VALID:
+        return
+    if types and row.get('document_type_unknown'):
+        row.update(status='REVIEW_DOCUMENT_TYPE', reason=f"Dokumentart '{row['document_type_unknown']}' steht nicht in der Liste - "
+                   "bitte eine Dokumentart waehlen oder im Tab Dokumentarten als Synonym ergaenzen")
+    elif types or payroll:
+        apply_payroll_profile(item, types)
 
 
 # ---------------------------------------------------------------- Pruefdatei
@@ -1261,8 +1280,7 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                 with base.write_lock(root, PIPE_LOCK_S):  # R13.1: Ablage, Journal, Register je Teil unter der Schreibsperre
                     n, row, best = item['n'], item['row'], item['best']
                     try:
-                        if profiles['lohnabrechnung'] and row['status'] in core.VALID:
-                            apply_payroll_profile(item)         # K23 (F18/F20)
+                        check_document_type(item, config['_document_types'], profiles['lohnabrechnung'])
                         if row['status'] not in core.VALID:
                             raise core.Review('Identity or OCR requires review')
                         with timer.step('dateiname'):
@@ -1458,6 +1476,7 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
                     analyse_date_only(items, rec, config, call, settings, reporter)
                 else:
                     analyse_items(items, config, call, registry, settings, lambda it: reporter.event, reporter, None, token)
+                    check_document_type(items[0], config['_document_types'])
             row = items[0]['row']
             a = row.get('index') or {}
             auto, rel, stem = proposed(root, row, config, settings)

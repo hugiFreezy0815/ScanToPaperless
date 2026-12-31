@@ -15,6 +15,7 @@ REGISTER = {
     'kategorien_benutzer_v480.json': {'routen': dict, 'anpassungen': dict},
     'kategorie_lernen_v480.json': {'eintraege': dict},
     'kurznamen_v480.json': {'eintraege': dict},
+    'document_types.json': {'types': list},
     'ergaenzungen_v480.json': {'eintraege': dict, 'bewusst_unbekannt': dict},
     'abkuerzungen_v480.json': {'eintraege': dict, 'freigegeben': dict},
     'ablageregeln_v480.json': {'regeln': dict, 'beobachtungen': dict, 'altbestand': dict},

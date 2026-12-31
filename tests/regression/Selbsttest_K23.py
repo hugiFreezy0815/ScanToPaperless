@@ -679,7 +679,7 @@ def f18_namensprofil(base, fx):
                         ('Periode 01.04.2026 - 30.04.2026', [(2026, 4)]), ('Salärabrechnung für April 2026', [(2026, 4)]),
                         ('Zug, 25. April 2026', []), ('Korrektur Lohn März 2026', []), ('Zahlbar bis 30.04.2026', []),
                         ('Periode 01.01.2026 - 31.12.2026', [])):
-        assert naming.payroll_periods([zeile]) == soll, (zeile, naming.payroll_periods([zeile]), soll)
+        assert naming.document_periods([zeile]) == soll, (zeile, naming.document_periods([zeile]), soll)
     assert naming.payroll_profile('Rechnung', ['Lohnabrechnung April 2026']) is None
     april = _blatt('Lohnabrechnung April 2026', '17. April 2026', 'Monatslohn CHF 7000.00')
     stand = _lohnstapel(base, [('a', april)])

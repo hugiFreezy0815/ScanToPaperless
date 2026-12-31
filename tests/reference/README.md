@@ -18,6 +18,9 @@ written as `report.md` and `report.json`. The language model is simulated and ea
 a full run takes about one minute on Linux and
 1.5 minutes on Windows, half of it for the 1000-page case R31.
 
+The list of document types (#6) is turned on for these cases, because V5 will use it. The characterisation tests run
+without it.
+
 ## Data protection
 
 Only synthetic content with invented senders goes into this folder, never the name of a real company or authority.

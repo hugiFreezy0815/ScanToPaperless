@@ -1240,7 +1240,9 @@ def doctype_doubt(item):
     t, b = idx.get('dokumentart') or '', idx.get('betreff') or ''
     if not t or rules._ctokens(t) != rules._ctokens(b):
         return False
-    return rules.section_like(t) or not rules.heading_has_type(item['pages'][:2], t)
+    # The heading has the words of the AI, not the name in the list of document types.
+    return rules.section_like(t) or not any(rules.heading_has_type(item['pages'][:2], x)
+                                            for x in {t, idx.get('dokumentart_original') or t})
 
 
 def check_issuer_role(item, idx, used, scope, call, progress):
@@ -1264,6 +1266,22 @@ def check_issuer_role(item, idx, used, scope, call, progress):
     _note(item.setdefault('trace', []), {'modell': used}, schritt='rollenpruefung', code=konflikt['grund'], aussteller=konflikt['aussteller'],
           belege=konflikt['belege'])
     return idx, konflikt
+
+
+def apply_document_types(item, idx):
+    """Replace the document type in the words of the AI by the entry of the list (#6). A type that is not in the list
+    sends the document to review. The registers of a sender keep the words of the AI, which the next document repeats."""
+    types, row = item.get('document_types'), item['row']
+    if types is None:
+        return
+    row['document_types'] = types.reference
+    entry, found = types.match(idx['dokumentart']), idx['dokumentart']
+    if entry is None:
+        row['document_type_unknown'] = found
+    elif entry['name'] != found:
+        idx.setdefault('dokumentart_original', found)
+        idx.update(dokumentart=entry['name'], betreff=names.adjust_subject(idx['betreff'], found, entry['name']))
+        row['herkunft']['dokumentart'].update(geaendert=True, endgueltig=entry['name'], aenderungsgrund='liste')
 
 
 def finish_identity(item, idx, used, scope, visual, registry, call, progress):
@@ -1292,6 +1310,7 @@ def finish_identity(item, idx, used, scope, visual, registry, call, progress):
         item['row']['rollen_konflikt'] = konflikt
         item['row']['reason'] = rollen.erklaerung(konflikt)
         item['learn'] = []
+    apply_document_types(item, idx)
     if idx.get('absender_zweifel'):
         item['row']['sender_question'] = idx['absender_zweifel']
         item['row']['reason'] = ('Absender aehnlich wie bekannter Absender (' + ', '.join(idx['absender_zweifel']) +
