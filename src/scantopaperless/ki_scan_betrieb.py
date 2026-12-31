@@ -13,6 +13,7 @@ import re
 import shutil
 from pathlib import Path
 import archive_location
+import sender_folders
 import ki_scan_base as base
 import ki_scan_db as kdb
 import ki_scan_naming as naming
@@ -102,6 +103,8 @@ def startpruefung(root, abweichungen=True, processing=None):
     if text := archive_location.problem(root):      # without the archive, nothing below can be checked
         add('ARCHIV_ORT', 'blockiert', text)
         return {'blockiert': True, 'befunde': out}
+    if text := sender_folders.problem(root):
+        add('AUSSTELLER_ORDNER', 'blockiert', text + ' - aus einer Sicherung wiederherstellen.')
     db_ok = True
     if kdb.path(root).is_file():
         try:

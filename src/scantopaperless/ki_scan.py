@@ -1586,7 +1586,10 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
                             'betreff': '' if rec.get('felder') == ['datum'] else a.get('betreff', ''),
                             'datum': a.get('datum', '0000-00-00'), 'route': c.get('route') or prop.get('route', ''), 'entity': canonical,
                             'fahrzeug_dokument': literal, 'archivpfad': rel, 'dateiname': stem, 'status': row.get('status', ''),
-                            'name_date': row['index'].get('name_date', ''), 'automatisch_moeglich': bool(auto),
+                            'name_date': row['index'].get('name_date', ''),
+                            'category_status': sender_category(row, core.config_for(c or None, config))['categoryStatus']
+                            if sender_folders.active(root) else '',
+                            'automatisch_moeglich': bool(auto),
                             'grund_code': REASON_CODES.get(row.get('status'), '') or (row.get('freigabe') or {}).get('code', ''),
                             'grund': str(row.get('reason') or (row.get('freigabe') or {}).get('text', ''))[:400],
                             'konflikte': [{'feld': h.get('feld', ''), 'seite': h.get('seite') or h.get('page')}
