@@ -92,7 +92,7 @@ R24 to R32 cover the risky and damaged files of #3, #4 and #14. `risky_pdf.py` b
 | Case | File | Expected (V5) |
 |---|---|---|
 | R24 | Encrypted, password needed to open | Review (`encrypted`); no processing beyond detection |
-| R25 | Encrypted, opens without a password, printing and copying restricted | Filed or review |
+| R25 | Encrypted, opens without a password, printing and copying restricted | Review (`encrypted`), unchanged |
 | R26 | Real PAdES signature by a throw-away certificate generated for the run | Filed; the output still carries the intact signature |
 | R27 | JavaScript on opening, launch action, submit-form action | Filed; whether an action was executed is **not** checked |
 | R28 | Attached file named `Rechnung.pdf.bat` | Filed; the attachment is never extracted |

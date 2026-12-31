@@ -875,6 +875,8 @@ def request_reanalysis(root, pdf):
     with base.write_lock(root, base.LOCK_TIMEOUT_UI):  # R13.1: Auftragsstatus nur unter der Schreibsperre aendern
         root, pdf = Path(root), Path(pdf)
         _check_safe(pdf)
+        if (status := scan.review_status(pdf)) in scan.TOO_LARGE:
+            raise ActionError(scan.UNREADABLE[status])
         inside = pdf.resolve()
         if not (inside.is_relative_to((root / '02_Pruefen').resolve()) or inside.is_relative_to((root / '01_Fertig').resolve())):
             raise ActionError('Erneute Analyse nur fuer Dokumente in 02_Pruefen oder 01_Fertig')

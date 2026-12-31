@@ -16,7 +16,10 @@ SAME_NUMBERS = 0.95
 
 
 def find(pdf, stem, files):
-    """The first of `files` with the same date and sender in its name and nearly the same text as `pdf`, or None."""
+    """The first of `files` with the same date and sender in its name and nearly the same text as `pdf`, or None.
+
+    A signed scan, for example, has no text to compare. Then a file that would get the same name counts as a match.
+    """
     date_and_sender = '_'.join(stem.split('_', 2)[:2]) + '_'
     text = None
     for other in files:
@@ -27,9 +30,14 @@ def find(pdf, stem, files):
             other_text = _text(other)
         except (OSError, RuntimeError):     # deleted or damaged since: nothing to compare with
             continue
-        if is_same(text, other_text):
+        if is_same(text, other_text) or (_same_name(stem, other) and not (_words(text) and _words(other_text))):
             return other
     return None
+
+
+def _same_name(stem, other):
+    """True if `other` has this name, also with the number of a further copy (_002)."""
+    return re.fullmatch(re.escape(stem) + r'(_\d{3})?', Path(other).stem) is not None
 
 
 def is_same(text, other):

@@ -1,6 +1,6 @@
 {
  "id": "R25_encrypted_owner_only_de",
- "purpose": "Encrypted PDF that opens without a password (printing and copying restricted): filed or reviewed, but never crashes and the original stays unchanged (#4)",
+ "purpose": "Encrypted PDF that opens without a password (printing and copying restricted): goes to review unchanged, like every encrypted PDF (#4, ADR-0003)",
  "language": "de",
  "sender_status": "known",
  "setup": {
@@ -34,17 +34,8 @@
   "date": "2026-03-01"
  },
  "expected": {
-  "outcome": "filed_or_review",
-  "sender": "Mustertel AG",
-  "date": "2026-03-01",
-  "doctype": "Monatsrechnung",
-  "subject": "Februar 2026",
-  "category": [
-   "Wohnen",
-   "Telekommunikation"
-  ],
-  "folder": "Mustertel",
-  "name": "2026-03-01_Mustertel_Monatsrechnung-Februar-2026.pdf"
+  "outcome": "review",
+  "review_reason": "encrypted"
  },
  "set": "evaluation",
  "tags": [
