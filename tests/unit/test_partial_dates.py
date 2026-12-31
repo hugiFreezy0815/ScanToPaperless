@@ -232,9 +232,46 @@ class PartialDatesTest(unittest.TestCase):
     def test_month_is_removed_from_the_subject(self) -> None:
         for subject, rest in (('Girokonto für März 2026', 'Girokonto'), ('Maerz 2026 - Girokonto', 'Girokonto'),
                               ('Girokonto 03/2026', 'Girokonto'), ('Girokonto April 2026', 'Girokonto April 2026'),
-                              ('Girokonto 13.2026', 'Girokonto 13.2026'), ('März 2026', '')):
+                              ('Girokonto 13.2026', 'Girokonto 13.2026'), ('März 2026', ''),
+                              *((s, s) for s in ('Auszug vom 25.03.2026', 'Auszug vom 25. März 2026',
+                                                 'Girokonto 01.03.2026 - 31.03.2026', 'Kontoauszug Nr. 3/2026'))):
             with self.subTest(subject):
-                self.assertEqual(self.types._without_month(subject, 2026, 3), rest)
+                self.assertEqual(self.types.without_month(subject, '2026-03'), rest)
+
+    def turn_on(self, in_front: bool) -> None:
+        types = self.types.read(self.root)
+        types.entry('Lohnabrechnung')['period_in_front'] = in_front
+        self.types.save(self.root, types, 'period in front')
+
+    def test_reanalysis_takes_over_the_period(self) -> None:
+        pdf = self.process(PAYSLIP)
+        names = ('2026-03_Alpenblick-Treuhand_Lohnabrechnung',
+                 '2026-03-25_Alpenblick-Treuhand_Lohnabrechnung-Maerz-2026')
+        for in_front, name in zip((True, False), names, strict=True):
+            self.turn_on(in_front)
+            settings = self.scan.load_settings(self.root)
+            config = self.scan.runtime_config(self.root, settings)
+            self.reanalysis.request(self.root, [self.archive.rel_of(self.root, pdf)], schutz=False)
+            self.scan.reanalyse_pending(self.root, reference_run.simulated_model(self.mods, PAYSLIP['model']))
+            [request] = [r for r in self.reanalysis.records(self.root) if r['status'] == 'ergebnis_bereit']
+            self.assertEqual(request['neu']['dateiname'], name)
+            self.reanalysis.accept(self.root, config, settings, {request['id']: {'felder': None}})
+            [pdf] = (self.root / '01_Fertig').rglob('*.pdf')
+            self.assertEqual(pdf.stem, name)
+            self.assertEqual(self.scan.read_xmp(pdf).get('fileNameDate'), '2026-03' if in_front else None)
+            self.assert_consistent(pdf)
+
+    def test_duplicate_is_found_after_the_option_changed(self) -> None:
+        for in_front in (True, False):
+            with self.subTest(in_front=in_front):
+                self.setUp()
+                self.process(PAYSLIP, in_front=not in_front)
+                self.turn_on(in_front)
+                path = self.root / '00_Eingang' / 'b.pdf'
+                reference_run.write_pdf(path, [[*PAYSLIP['pages'][0], 'Kopie']])
+                self.scan.process(path, self.root, reference_run.simulated_model(self.mods, PAYSLIP['model']))
+                self.assertEqual([d['grund_code'] for d in self.actions.review_documents(self.root)],
+                                 ['MOEGLICHES_DUPLIKAT'])
 
     def test_period_without_a_date_is_enough(self) -> None:
         pages = [[line for line in PAYSLIP['pages'][0] if '25.' not in line]]
@@ -260,11 +297,12 @@ class PartialDatesTest(unittest.TestCase):
         pdf = self.process(PAYSLIP, in_front=True, doctype='Etwas anderes')
         self.assertEqual(pdf.parent.name, '02_Pruefen')
         [item] = self.actions.review_documents(self.root)
-        item['werte'].update(dokumentart='Lohnabrechnung', betreff='Lohnabrechnung')
+        item['werte'].update(dokumentart='Lohnabrechnung', betreff='Lohnabrechnung März 2026')
         with unittest.mock.patch.object(self.actions, 'review_documents', return_value=[item]):
             done = self.finish('2026-03-25')
         self.assertEqual(done.name, '2026-03_Alpenblick-Treuhand_Lohnabrechnung.pdf')
-        self.assertEqual(self.scan.read_xmp(done)['fileNameDate'], '2026-03')
+        xmp = self.scan.read_xmp(done)
+        self.assertEqual((xmp['fileNameDate'], xmp['subject']), ('2026-03', 'Lohnabrechnung'))
         self.assert_consistent(done)
 
     def test_later_changes_keep_the_period_in_front(self) -> None:
