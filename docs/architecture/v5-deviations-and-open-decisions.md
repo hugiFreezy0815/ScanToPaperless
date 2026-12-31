@@ -52,8 +52,10 @@ A sender keeps its folder when its short name changes. If the folder also stands
 review; the user then merges the two spellings or sets another short name. This is checked again when the folder is
 created. The program does not start if the file is damaged. A document moves only when its sender is corrected or, with
 year folders, its year. After a new short name, or a change of the year option, the user can move the existing documents
-on the tab for file names: preview of every file, one correction, can be undone. Signed documents cannot be changed and
-stay where they are. Not available: merging the folders of two senders; correct the sender of the documents instead.
+on the tab for file names: preview of every file, one correction, can be undone. The file names stay. Signed documents
+cannot be changed and stay where they are; the consistency check lists them as a hint. A folder that still holds
+documents of a sender is not given to another one, and a move cannot be undone once another sender has the
+old folder. Not available: merging the folders of two senders; correct the sender of the documents instead.
 
 ## D-02 · Document without a date
 
@@ -88,8 +90,9 @@ folder with the category marked unconfirmed and listed for later confirmation (#
 **Implemented (#8)** for a separate archive folder (D-06): the metadata field `categoryStatus` says `confirmed` or
 `unconfirmed`; the consistency check lists the unconfirmed ones. A correction of the category changes the metadata only
 and never moves the file. Accepting all results of a re-analysis holds back a document whose new category is only a
-proposal; the user can choose it for the single document. A document type without proof still sends the document to review. A vehicle is metadata, but
-no folder; without vehicle folders the program knows only the vehicle names from `kategorien.json`.
+proposal; the user can choose it for the single document. A document type without proof still sends the document to
+review. A vehicle is metadata, but no folder; without vehicle folders the program knows only the vehicle names from
+`kategorien.json`.
 
 In a separate archive the standard PDF fields show the same values in every PDF reader: title = subject, author = sender,
 subject = document type, keywords = main category, detail category, document type, sender and year. Every correction

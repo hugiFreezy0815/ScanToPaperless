@@ -31,7 +31,14 @@ def plan_years(root, config, settings):
 
 def run(root, items, description, sender='', folder=''):
     """Carry out a confirmed plan. `sender` keeps `folder` from now on, also if it has no documents yet."""
-    results, correction = arc.apply(root, items, KIND, description)
+    def unchanged():
+        for item in items:
+            if item['ausgeschlossen'] or item['unveraendert']:
+                continue
+            if item['ziel_rel'] != sender_folders.target(root, item['neu']['absender'], item['ziel_stem'], folder):
+                raise arc.PlanOutdated('Die Einstellung fuer Jahresordner hat sich geaendert - bitte neue Vorschau')
+
+    results, correction = arc.apply(root, items, KIND, description, precheck=unchanged)
     if correction is None and sender and sender_folders.recorded(root, sender) != folder:
         base.assert_writable(root)
         if sender_folders.present_name(root, sender) != folder:

@@ -102,9 +102,9 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `history` | 522 | Decision history in the program database: per run and field the value, status, source, candidates, check and correction; restored from the journals if the database is lost | **Reuse** | #5 |
 | `document_types` | 260 | Controlled list of document types with synonyms and the period rule; maps the AI's words to one entry or to review. Off until turned on, because rules of a V4.8 archive use free texts; the migration (#15) turns it on | **Reuse** | #6 |
 | `archive_location` | 87 | Where the filed documents are: `01_Fertig` or a separate folder (D-06), with the checks that protect it | **Reuse** | #8 |
-| `sender_folders` | 210 | One readable folder per sender, optionally per year, and the register that keeps it stable (ADR-0004); category as metadata | **Reuse** | #8 |
-| `sender_folder_move` | 54 | Moves filed documents on request after a new short name or a change of the year option | **Reuse** | #8 |
-| `sender_folders_gui` | 86 | Buttons for the sender folders | **Reuse** | #8 |
+| `sender_folders` | 247 | One readable folder per sender, optionally per year, and the register that keeps it stable (ADR-0004); category as metadata | **Reuse** | #8 |
+| `sender_folder_move` | 61 | Moves filed documents on request after a new short name or a change of the year option | **Reuse** | #8 |
+| `sender_folders_gui` | 87 | Buttons for the sender folders | **Reuse** | #8 |
 | `pdf_fields` | 37 | Cleaned metadata values and the standard PDF fields (title, author, subject, keywords) | **Reuse** | #8, #14 |
 | `name_template` | 72 | Template for the last part of a file name: document type, subject, fixed words | **Reuse** | #8 |
 | `name_template_gui` | 36 | Row to change the template, with a preview while typing | **Reuse** | #8 |

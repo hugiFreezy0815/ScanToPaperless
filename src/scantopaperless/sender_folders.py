@@ -6,6 +6,9 @@ The category is metadata only; it neither names a folder nor keeps a document fr
 
 import re
 import unicodedata
+from pathlib import Path
+
+import pymupdf
 
 import archive_location
 import archive_routing
@@ -103,6 +106,20 @@ def claim(root, claimed, sender, folder):
     return claimed.setdefault(_key(folder.split('/')[0]), identity) == identity
 
 
+def undo_conflicts(root, steps):
+    """Why undoing these steps of a correction would give a sender a folder that another one has by now."""
+    path = root / 'Programm' / FILE
+    changes = [step for step in steps if step['art'] == 'json' and Path(step['datei']).name == FILE]
+    back = {step['schluessel'][1]: step['vorher'] for step in changes
+            if step['schluessel'][0] == 'folders' and isinstance(step['vorher'], str)}
+    if not back or not path.exists():
+        return []
+    registry, folders = _registry(root), {**_load(root)['folders'], **back}
+    return [f'Der Ordner "{folder}" gehoert inzwischen "{other}"' for sender, folder in back.items()
+            for other, taken in folders.items()
+            if _key(taken) == _key(folder) and _identity(other, registry) != _identity(sender, registry)]
+
+
 def problem(root):
     """Why the folder of a sender cannot be found, or ''."""
     try:
@@ -165,7 +182,27 @@ def _folder(root, folders, sender):
         if _identity(other, registry) != wanted and _key(_own(folders, other, registry) or name) == _key(name):
             raise SenderFolderError(f'Der Ordner "{name}" steht auch fuer "{other}". Ist es derselbe Aussteller, die '
                                     'Schreibweisen zusammenfuehren; sonst einen anderen Kurznamen vergeben')
+    if other := _occupant(root, name, wanted, registry):
+        raise SenderFolderError(f'Im Ordner "{name}" liegen noch Dokumente von "{other}" - '
+                                'bitte einen anderen Kurznamen vergeben')
     return name
+
+
+def _occupant(root, folder, wanted, registry):
+    """Another sender whose documents are still in this folder, for example signed ones that a move left behind, or ''.
+    Only read when a sender gets a folder, so the files themselves decide and not an index that may be out of date."""
+    import ki_scan_archive as arc  # noqa: PLC0415 - it imports this module
+    checked = {''}
+    for pdf in (archive_location.folder(root) / folder).rglob('*.pdf'):
+        try:
+            with pymupdf.open(pdf) as document:
+                other = arc.xmp_fields(document.get_xml_metadata()).get('provider', '')
+        except (OSError, RuntimeError, ValueError):     # it does not say whose it is
+            continue
+        if other not in checked and _identity(other, registry) != wanted:
+            return other
+        checked.add(other)
+    return ''
 
 
 def _name(sender, settings, short_names):
