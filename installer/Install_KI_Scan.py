@@ -7,6 +7,11 @@ Aufruf aus dem entpackten Paketordner mit der bestehenden KI-Scan-Python-Umgebun
   python Install_KI_Scan.py --zuruecksetzen  unterbrochene Installation wiederherstellen bzw. auf den Stand vor V4.8.0
                                                    zuruecksetzen (unter V4.8.0 entstandene Daten werden bewahrt, R13)
 Optionen: --ziel PFAD (Standard H:\\KI-Scan; fuer die Testinstallation z.B. H:\\KI-Scan-Test)
+          --archiv PFAD, --ollama PFAD (nur fuer eine neue Installation, mit --pruefen, --vorschau oder --installieren)
+
+Neue Installation, zum Beispiel:
+  python Install_KI_Scan.py --installieren --ziel H:\ScanToPaperless --archiv H:\DigitalDocuments --ollama H:\KI-Scan\Ollama
+Der Archivordner steht danach in Programm\archive_location.json.
 
 Ablauf --installieren:
   1. Vorpruefung: Watcher/Verarbeitung, offene Vorgaenge, Sperrdateien, Python, Abhaengigkeiten, Speicher, Konfiguration, Modelle.
@@ -256,13 +261,15 @@ def archive_pdfs(root):
     return out
 
 
-def preflight(root, require_models=True):
+def preflight(root, require_models=True, archive=None, ollama=None):
     """Gibt (fehler, hinweise, info) zurueck. Fehler verhindern die Installation."""
     prog = root / 'Programm'
     errors, notes, info = [], [], {'ausgangsversion': detect(root)}
     v = info['ausgangsversion']
     if v in ('V4.7.3-veraendert', 'aelter'):
         errors.append(f'Ausgangsversion {v}: nur ein unveraendertes V4.7.3 wird migriert (zuerst V4.7.3 installieren oder Abweichung klaeren)')
+    if v != 'neu' and (archive or ollama):
+        errors.append('--archiv und --ollama gelten nur fuer eine neue Installation. Diese Installation hat ihre eigenen Einstellungen.')
     if watcher_running(prog):
         errors.append('KI-Scan laeuft (watcher.lock belegt). Zuerst beenden.')
     state = read_state(prog)
@@ -344,14 +351,14 @@ def preflight(root, require_models=True):
             except ValueError:
                 errors.append(f'{name} unlesbar')
     if require_models:
-        lib = ollama_dir(root) / 'Modelle' / 'manifests' / 'registry.ollama.ai' / 'library'
+        lib = (ollama or ollama_dir(root)) / 'Modelle' / 'manifests' / 'registry.ollama.ai' / 'library'
         absent = [m for m in MODELS if not (lib / m).exists()]
         if absent:
             errors.append('KI-Modelle fehlen: ' + ', '.join(absent))
     need = sum((prog / f).stat().st_size for f in BASE_FILES + NEW_FILES + OLD_FILES + DATA_FILES if (prog / f).exists())
     need += sum((HERE / f).stat().st_size for f in NEW_FILES + BASE_FILES if (HERE / f).exists()) * 2
     need = int(need * 1.5) + 50 * 1024 * 1024
-    free = shutil.disk_usage(root if root.exists() else root.anchor).free
+    free = shutil.disk_usage(root if root.exists() else root.anchor or '.').free
     info['speicher_benoetigt_mb'] = round(need / 1e6, 1)
     info['speicher_frei_mb'] = round(free / 1e6, 1)
     if free < need:
@@ -361,7 +368,12 @@ def preflight(root, require_models=True):
             src, dst = HERE / f, prog / name
             if dst.exists() and src.exists() and text_hash(src) != text_hash(dst):
                 errors.append(f'{name} weicht vom Auslieferungsstand ab (lokal veraendert?)')
-    if text := location().problem(root):
+    if v == 'neu':
+        text = location().problem_for_new(root, archive) if archive else \
+            'Eine neue Installation braucht den Ordner fuer die abgelegten Dokumente, zum Beispiel --archiv H:\\DigitalDocuments'
+    else:
+        text = location().problem(root)
+    if text:
         errors.append(text)
     else:
         info['archiv_pdfs'] = len(archive_pdfs(root))
@@ -388,7 +400,7 @@ def plan(root):
         pass
     for r in cfg.get('routes', {}).values():
         first = (r.get('path') or [''])[0]
-        if first and first != '{entity}' and not (location().folder(root) / first).exists():
+        if first and first != '{entity}' and not location().is_separate(root) and not (location().folder(root) / first).exists():
             d = '01_Fertig/' + first
             if d not in dirs:
                 dirs.append(d)
@@ -1080,14 +1092,14 @@ def run_tests(stage, root, log):
             log(f'{script}: ' + (out.strip().splitlines() or ['ok'])[-1])
 
 
-def install(root, log=print, require_models=True, fail_after_switch=False, run_selftests=True):
+def install(root, log=print, require_models=True, fail_after_switch=False, run_selftests=True, archive=None, ollama=None):
     with protokolliert(root, 'Installation', log) as p:
-        return _install(Path(root), p, require_models, fail_after_switch, run_selftests)
+        return _install(Path(root), p, require_models, fail_after_switch, run_selftests, archive, ollama)
 
 
-def _install(root, log, require_models, fail_after_switch, run_selftests):
+def _install(root, log, require_models, fail_after_switch, run_selftests, archive, ollama):
     prog = root / 'Programm'
-    errors, notes, info = preflight(root, require_models)
+    errors, notes, info = preflight(root, require_models, archive, ollama)
     for n in notes:
         log('Hinweis: ' + n)
     if errors:
@@ -1097,7 +1109,10 @@ def _install(root, log, require_models, fail_after_switch, run_selftests):
             (root / d).mkdir(parents=True, exist_ok=True)
         if not (prog / 'kategorien.json').exists():
             shutil.copy2(HERE / 'kategorien.json', prog / 'kategorien.json')
-        log('Neuinstallation: Ordnerstruktur und Kategorien angelegt.')
+        location().write(root, archive)
+        if ollama:
+            (prog / SETTINGS_FILE).write_text(json.dumps({'ollama_ordner': str(ollama)}, ensure_ascii=False), encoding='utf-8')
+        log(f'Neuinstallation: Ordnerstruktur und Kategorien angelegt. Abgelegte Dokumente kommen nach {archive}.')
     bestand_pruefen(root, log)              # K20: vor jeder Aenderung
     sys.path.insert(0, str(HERE))
     import ki_scan_bestandspruefung as bp
@@ -1254,6 +1269,8 @@ def main(argv=None):
     g.add_argument('--sicherung-pruefen', type=Path, metavar='SICHERUNG', help='Rueckstellprobe in einen temporaeren Ordner (nur lesen)')
     p.add_argument('--letzte', action='store_true', help='mit --zuruecksetzen: juengste Installation zuruecknehmen (z.B. K15 -> K14)')
     p.add_argument('--ziel', type=Path, default=Path(r'H:\KI-Scan'))
+    p.add_argument('--archiv', type=Path, metavar='ORDNER', help='neue Installation: Ordner fuer die abgelegten Dokumente')
+    p.add_argument('--ollama', type=Path, metavar='ORDNER', help='neue Installation: vorhandener Ollama-Ordner mit den KI-Modellen')
     p.add_argument('--sicherung', help='Name einer bestimmten Sicherung fuer --zuruecksetzen')
     a = p.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):     # K20: nicht darstellbare Zeichen brechen die Ausgabe nie ab
@@ -1269,11 +1286,13 @@ def main(argv=None):
         return 0
     root = a.ziel
     test_root = root.name.lower() != 'ki-scan'
-    if test_root:
+    if detect(root) == 'neu':
+        print(f'Neue Installation in {root}.')
+    elif test_root:
         print(f'Testinstallation in {root} (R05): eigene Ordner, eigene Startdateien.')
     try:
         if a.pruefen:
-            errors, notes, info = preflight(root)
+            errors, notes, info = preflight(root, archive=a.archiv, ollama=a.ollama)
             print(json.dumps(info, ensure_ascii=False, indent=1))
             try:                                 # K20: Bestand und Migrationsfaehigkeit, ohne etwas zu aendern
                 bestand_pruefen(root, print)
@@ -1285,12 +1304,12 @@ def main(argv=None):
             print('Vorpruefung bestanden.' if not errors else 'Vorpruefung NICHT bestanden:\n  - ' + '\n  - '.join(errors))
             return 1 if errors else 0
         if a.vorschau:
-            errors, notes, info = preflight(root)
+            errors, notes, info = preflight(root, archive=a.archiv, ollama=a.ollama)
             print(json.dumps({'vorpruefung': {'fehler': errors, 'hinweise': notes, **info}, 'plan': plan(root)},
                              ensure_ascii=False, indent=1, default=str))
             return 0
         if a.installieren:
-            install(root)
+            install(root, archive=a.archiv, ollama=a.ollama)
             return 0
         if a.startdateien:
             if detect(root) != 'V4.8.0':

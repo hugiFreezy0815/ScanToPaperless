@@ -43,10 +43,14 @@ def _read(root, _changed, _size):
     if _real(data['installation']) != _real(root):
         raise ArchiveLocationError(f'Der Archivordner gehoert zu einer anderen Installation ({data["installation"]}). '
                                    'Es wird nichts veraendert.')
-    archive, installation = _real(data['archive']), _real(root)
+    _check(root, data['archive'])
+    return Path(data['archive'])
+
+
+def _check(root, archive):
+    archive, installation = _real(archive), _real(root)
     if archive.parent == archive or archive.is_relative_to(installation) or installation.is_relative_to(archive):
         raise ArchiveLocationError('Der Archivordner muss ein eigener Ordner ausserhalb der Installation sein')
-    return Path(data['archive'])
 
 
 def is_separate(root):
@@ -59,16 +63,50 @@ def problem(root):
         archive = folder(root)
         if not is_separate(root):
             return ''
-        if not archive.is_dir():
-            return f'Der Archivordner {archive} ist nicht erreichbar. Laufwerk pruefen oder den Ordner anlegen.'
-        if archive.stat().st_dev != Path(root).stat().st_dev:
-            return f'Der Archivordner {archive} muss auf demselben Laufwerk liegen wie die Installation.'
+        if text := _unusable(root, archive):
+            return text
         if any((Path(root) / DEFAULT).rglob('*.[pP][dD][fF]')):      # no search, check or backup would see them
             return (f'Im Ordner {DEFAULT} der Installation liegen noch Dokumente, das Archiv ist aber {archive}. '
                     'Diese Dokumente zuerst in denselben Unterordner des Archivs verschieben.')
     except (ArchiveLocationError, OSError) as exc:
         return str(exc)
     return ''
+
+
+def _unusable(root, archive):
+    if not archive.is_dir():
+        return f'Der Archivordner {archive} ist nicht erreichbar. Laufwerk pruefen oder den Ordner anlegen.'
+    if archive.stat().st_dev != Path(root).stat().st_dev:
+        return f'Der Archivordner {archive} muss auf demselben Laufwerk liegen wie die Installation.'
+    return ''
+
+
+def problem_for_new(root, archive):
+    """Why a new installation in `root` cannot use the folder `archive`, or ''. Changes nothing."""
+    root, archive = Path(root), Path(archive)
+    if not root.is_absolute() or not archive.is_absolute():
+        return 'Installation und Archivordner brauchen vollstaendige Pfade'
+    try:
+        _check(root, archive)
+        existing = next(p for p in (root, *root.parents) if p.exists())
+        if text := _unusable(existing, archive):
+            return text
+        if any(archive.rglob('*.[pP][dD][fF]')):
+            return f'Im Archivordner {archive} liegen schon Dokumente; eine neue Installation braucht einen leeren.'
+    except StopIteration:
+        return f'Das Laufwerk von {root} ist nicht erreichbar.'
+    except (ArchiveLocationError, OSError) as exc:
+        return str(exc)
+    return ''
+
+
+def write(root, archive):
+    """Name the archive folder of a new installation. `problem_for_new` has checked it."""
+    data = {'version': 1, 'installation': str(root), 'archive': str(archive)}
+    path = Path(root) / 'Programm' / FILE
+    temporary = path.with_name(FILE + '.new')
+    temporary.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
+    os.replace(temporary, path)
 
 
 def short_path(root, path):
