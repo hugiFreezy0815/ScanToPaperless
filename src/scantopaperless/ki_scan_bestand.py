@@ -49,6 +49,7 @@ CODES = {
     'ORDNER_KATEGORIE_ABWEICHEND': ('fehler', 'Ordner gehoert zu einer anderen Kategorie als das XMP', True),
     'KATEGORIE_UNBESTAETIGT': ('hinweis', 'Kategorie noch nicht bestaetigt', False),
     'ORDNER_AUSSTELLER_ABWEICHEND': ('fehler', 'Ordner gehoert nicht zum Aussteller', True),
+    'ORDNER_SIGNIERT': ('hinweis', 'Signiertes Dokument liegt noch im frueheren Ordner des Ausstellers', False),
     'ORDNER_UNBEKANNT': ('fehler', 'Ordner entspricht keiner Kategorie', True),
     'AUSSTELLER_FEHLT': ('fehler', 'Aussteller fehlt', True),
     'DOKUMENTART_FEHLT': ('fehler', 'Dokumentart fehlt', True),
@@ -156,7 +157,8 @@ def consistency(root, cfg, settings, rels=None):
             if who not in fits:
                 fits[who] = sender_folders.fits(root, *who)
             if not fits[who]:
-                add('ORDNER_AUSSTELLER_ABWEICHEND')
+                signed = arc.write_check(arc.fertig(root) / rel) == 'signiert'      # cannot be moved, so it is no error
+                add('ORDNER_SIGNIERT' if signed else 'ORDNER_AUSSTELLER_ABWEICHEND')
         elif not frid:
             add('ORDNER_UNBEKANNT')
         elif route in cfg['routes'] and frid not in (route, cats.resolve(cfg, route)):
