@@ -16,6 +16,7 @@ import uuid
 from pathlib import Path
 import pymupdf
 import archive_routing as archive
+import document_types
 import ki_scan_base as base
 import ki_scan_archive as arc
 import ki_scan_categories as cats
@@ -38,6 +39,7 @@ REASON_TEXT = {
     'FAHRZEUG_UNBEKANNT': 'Neue Variante eines bekannten Fahrzeugs - einmal bestaetigen',
     'FAHRZEUG_OCR_WIDERSPRUCH': 'Fahrzeug nur in einer OCR-Lesart belegt - bitte am Bild pruefen',
     'FAHRZEUG_MEHRDEUTIG': 'Mehrere Fahrzeuge bzw. Modelle im Dokument - bitte Fahrzeug bestaetigen',
+    'DOKUMENTART_UNBEKANNT': 'Dokumentart steht nicht in der Liste der Dokumentarten',
     'DOKUMENTART_NICHT_BELEGT': 'Dokumentart nicht belegt oder widerspruechlich - bitte bestaetigen', 'MEHRDEUTIGER_ARCHIVORDNER': 'Mehrdeutiger Archivordner',
     'NAMENSKONFLIKT_ORDNER': 'Aehnlicher Archivordner vorhanden - Alias klaeren', 'PFAD_ZU_LANG': 'Archivpfad zu lang', 'DATEINAME_FEHLER': 'Dateiname nicht bildbar',
     'ANALYSE_ZEITLIMIT': scan.model.TIME_LIMIT_REASON,
@@ -154,6 +156,12 @@ def preview_review(root, item, values, config, settings):
          'dokumentart': values['dokumentart'].strip(), 'betreff': values['betreff'].strip()}
     if not all(a[k] for k in ('absender', 'dokumentart', 'betreff')):
         raise ActionError('Aussteller, Dokumentart und Betreff sind Pflicht')
+    types = document_types.load(root)
+    if types:
+        entry = types.match(a['dokumentart'])
+        if entry is None:
+            raise ActionError(f"Dokumentart \"{a['dokumentart']}\" steht nicht in der Liste (Tab Dokumentarten)")
+        a['dokumentart'] = entry['name']
     entity = values.get('entity') or (a['absender'] if config['routes'].get(values.get('route'), {}).get('entity') == 'provider' else '')
     folder, fields = target_folder(root, values.get('route'), entity, config)
     # K11/K12: Fahrzeug im Namen - volle Bezeichnung (aus dem Dokument) und Basis (Fahrzeugordner)

@@ -59,7 +59,7 @@ NEW_FILES = ['ki_scan_base.py', 'ki_scan_ocr.py', 'ki_scan_model.py', 'ki_scan_r
              'Test_K18_T_Ordnervorschau.py', 'Selbsttest_K23.py',
              # K24: shared basics of the AI analysis; the other two are V4.7 files whose imports changed
              'analysis_basics.py', 'ki_scan_names.py', 'ki_scan_progress.py', 'pdf_check.py', 'pdf_update.py',
-             'possible_duplicates.py', 'history.py']
+             'possible_duplicates.py', 'history.py', 'document_types.py', 'document_types_gui.py']
 BASE_FILES = ['archive_routing.py', 'ki_scan_date.py']
 # Names of the program files up to K23. The update backs these files up, installs the new names and then removes the old
 # ones, so that an installation never holds both sets; a rollback brings them back from the backup.
@@ -82,7 +82,7 @@ OLD_FILES = [*RENAMED, *REMOVED]
 V473_CORE_HASH = '8e6cf5f7f44ce1a2aa2fed40bc2dd7fc96090f106ac14824ca6b5fba5e38d733'
 DATA_FILES = ['ki_scan_v473_einstellungen.json', 'ki_scan_v480_einstellungen.json', 'namen_v472.json', 'kategorien.json',
               'kategorie_lernen_v480.json', 'ergaenzungen_v480.json', 'abkuerzungen_v480.json', 'migrationen.json', 'korrekturen_v480.jsonl',
-              'kurznamen_v480.json', 'namensprofile_v480.json',
+              'kurznamen_v480.json', 'namensprofile_v480.json', 'document_types.json',
               # K15 (Sicherung/Rueckstellung; der Archivindex ist ein Zwischenspeicher und wird neu aufgebaut)
               'kategorien_benutzer_v480.json', 'ablageregeln_v480.json', 'archivbestand_v480.json', 'abgleich_offen_v480.json']
 OLD_CMDS = ['KI-Scan-V473-starten.cmd', 'KI-Scan-V473-beenden.cmd', 'KI-Scan-V473-Diagnose.cmd', 'KI-Scan-V473-nur-27b.cmd',
@@ -610,7 +610,8 @@ def write_cmds(root):
 # ---------------------------------------------------------------- Sicherung, Staging, Umschaltung, Rollback
 V48_DATA = ['ki_scan_v480_einstellungen.json', 'kategorie_lernen_v480.json', 'ergaenzungen_v480.json', 'abkuerzungen_v480.json',
             'migrationen.json', 'kurznamen_v480.json', 'kategorien_benutzer_v480.json', 'ablageregeln_v480.json',
-            'archivbestand_v480.json', 'abgleich_offen_v480.json', 'archivindex_v480.json', 'namensprofile_v480.json']
+            'archivbestand_v480.json', 'abgleich_offen_v480.json', 'archivindex_v480.json', 'namensprofile_v480.json',
+            'document_types.json']
 V48_DIRS = ['Korrekturen', 'Korrektur-Sicherungen', 'Wiederholungen', 'Stapel', 'Pruefabschluss']
 STATE = 'installation.state.json'
 MARKER = 'processing.pending.json'
