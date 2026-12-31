@@ -599,10 +599,12 @@ def decide_filing(row, config):
     return decision
 
 
-def note_filing_facts(row, registry, pdf):
+def note_filing_facts(item, registry):
     """Add to a finished analysis what the decision for a separate archive needs to know."""
+    row = item['row']
     index = row.get('index') or {}
-    row['text_visible'] = not hidden_text.page_with_hidden_text(pdf)
+    used = [str(index.get(k) or '') for k in ('absender_original', 'absender', 'dokumentart', 'betreff', 'date_quote')]
+    row['text_visible'] = not hidden_text.misleads(item['best'], item['ocr_result'].pages, used)
     known = registry.senders.get(registry.entry_of(index.get('absender', '')) or '') or {}
     row['sender_confirmed'] = known.get('status') == names.CONFIRMED
     proof = row.get('dokumentart_beleg') or {}
@@ -936,7 +938,7 @@ def analyse_steps(items, config, call, registry, settings, progress_for, reporte
                    eskalation=item.get('eskalation', []), eskalation_art=item.get('eskalation_art', ''))
         ocr_gate(item)
         if sender_folders.active(config['_root']):
-            note_filing_facts(row, registry, item['best'])
+            note_filing_facts(item, registry)
         if row.get('status') not in core.VALID or row.get('category_status') == 'PENDING':
             row.setdefault('pruefprotokoll', item.get('trace', []))
         # K5-05: Zustandsfolge je Dokument (Erkennung 9b -> Belegpruefung -> ggf. 27b -> Freigabe oder Pruefung)

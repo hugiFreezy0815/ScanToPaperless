@@ -272,8 +272,9 @@ reasons and the number of the rules.
 - A document type that the user confirmed for a sender no longer hides another heading in the document (#3 R3). K23
   files such a document.
 - A PDF with text that nobody can see goes to review, even if the text is harmless, such as control codes of a
-  printing service. Hidden text on a picture or on other text is not found; that needs the comparison with the text
-  recognition (#7).
+  printing service. On a picture, for example in the text layer of a scan, it goes to review only if the hidden text
+  gives a value that is used for the filing and that nobody can see in the document (#7). With the setting
+  `nur_bei_schlechter_qualitaet` such pages are not compared, because their picture is not read.
 - The reason codes are German like all other codes of the review file: `ABSENDER_NEU` (`SENDER_NEW`),
   `ABSENDER_BESTAETIGEN` (`SENDER_AMBIGUOUS`), `DATUM_OFFEN` (`DATE_MISSING`), `DOKUMENTART_NICHT_BELEGT`
   (`DOCTYPE_UNCERTAIN`), `TEXT_VERBORGEN` (`TEXT_LAYER_MISMATCH`), `KATEGORIE_UNBESTAETIGT` (`CATEGORY_UNCONFIRMED`).
