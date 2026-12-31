@@ -21,7 +21,7 @@ decision already taken, so that the implementation follows it.
 | D-09 | Order of V5 and the K24 refactoring | decided | K24 steps 1–3, then V5, then one combined migration |
 | D-10 | K24 plan keeps German category folders | decided | Update the K24 plan: no new category folders |
 | D-11 | Collision suffix | decided | Keep K23 `_002`, `_003` … |
-| D-12 | Freedom of the file name template | proposed | Order and fixed words after date and sender; date and sender stay in front |
+| D-12 | Freedom of the file name template | decided | Order and fixed words after date and sender; date and sender stay in front |
 
 ---
 
@@ -242,12 +242,12 @@ read-only K14 archive. Category names stay German as user content in the metadat
 **Decision.** Keep the K23 behaviour (`naming.free_name`): `_002`, `_003` … appended to the stem, never overwrite.
 Same content (same SHA-256) is a duplicate and gets no second file.
 
-## D-12 · Freedom of the file name template (proposed)
+## D-12 · Freedom of the file name template (decided)
 
 **Finding.** #8 asks for a configurable template. The program reads date and sender from the first two parts of a name:
 to find duplicates, to check names against the metadata, and for manual renames. K23 does the same after a rollback.
 
-**Proposal, implemented (#8).** `YYYY-MM-DD_<sender>_` stays fixed. The rest is free: the order of `{Art}` and
+**Decision, implemented (#8).** `YYYY-MM-DD_<sender>_` stays fixed. The rest is free: the order of `{Art}` and
 `{Betreff}`, and up to 20 characters of fixed words, for example `{Betreff}-{Art}` or `Privat-{Art}-{Betreff}`. Both
 placeholders are required, because a name must never lose the document type and names without a subject would collide.
 The template is stored as `name_template` in `namensprofile_v480.json`; K23 ignores it. It applies to future names only.
@@ -267,8 +267,10 @@ the sender once, the heading does not contradict the document type, the name has
 and a folder and name are possible. The category never blocks. Every decision is stored in the history with its facts,
 reasons and the number of the rules.
 
-- Finishing a review confirms the sender. Undoing it takes the confirmation back. A sender that is similar to a known
-  one is not confirmed this way; the user first decides whether both are the same.
+- Finishing a review confirms the sender. Undoing it takes the confirmation back, unless another finished review
+  confirmed the sender, too, or the sender was renamed or merged since. A sender that is similar to a known one is not
+  confirmed this way; the user first decides whether both are the same.
+- If the search for hidden text fails, only that document goes to review, as a technical error.
 - A document type that the user confirmed for a sender no longer hides another heading in the document (#3 R3). K23
   files such a document.
 - A PDF with text that nobody can see goes to review, even if the text is harmless, such as control codes of a
