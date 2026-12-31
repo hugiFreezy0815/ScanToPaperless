@@ -63,6 +63,34 @@ class PdfTest(folders.Pipeline):
         self.assertEqual((title, author), ('Neuer Betreff', 'Andere AG'))
         self.assertTrue(keywords.endswith('; Kontoauszug; Andere AG; 2025'), keywords)
 
+    def test_correction_with_unusable_values(self) -> None:
+        pdf = self.process(folders.STATEMENT)
+        for value in ('C:\\', '..\\..\\', '\x07'):
+            with self.subTest(value):
+                pdf, _ = self.correct(pdf, betreff=value)
+                self.assertEqual((self.scan.read_xmp(pdf)['subject'], self.shown(pdf)[0]), ('Kontoauszug',) * 2)
+                pdf, _ = self.correct(pdf, betreff='Girokonto')
+        for field in ('absender', 'tags'):
+            with self.subTest(field):
+                rel = self.archive.rel_of(self.root, pdf)
+                [item] = self.archive.plan(self.root, [rel], {field: '\\'}, *self.options)
+                self.assertEqual(item['ausgeschlossen'], 'angabe_unbrauchbar')
+                self.assertIn(self.archive.FIELD_LABELS[field], item['grund'])
+
+    def test_long_list_of_tags_is_kept(self) -> None:
+        tags = [f'Schlagwort {number}' for number in range(40)]
+        pdf, _ = self.correct(self.process(folders.STATEMENT), tags=', '.join([*tags, 'C:\\Pfad\x07', '..\\']))
+        self.assertEqual(self.scan.read_xmp(pdf)['tags'].split(','), [*tags, 'Pfad'])
+
+    def test_vehicle_proposed_by_the_model_is_cleaned(self) -> None:
+        route = next(k for k, r in self.options[0]['routes'].items() if r.get('entity') == 'text')
+        proposal = {'route': route, 'entity': '..\\..\\Wagen\x07'}
+        review = self.core.CategoryReview('KEINE_PASSENDE_KATEGORIE', [], proposal)
+        with patch.object(self.core, 'category', side_effect=review):
+            pdf = self.process(folders.STATEMENT)
+        xmp = self.scan.read_xmp(pdf)
+        self.assertEqual((xmp['categoryStatus'], xmp['entity']), ('unconfirmed', 'Wagen'))
+
     def test_control_characters_do_not_keep_a_document_from_being_filed(self) -> None:
         settled = self.core.refresh_status
 

@@ -533,8 +533,7 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
         new = dict(cur)
         for k, v in ch.items():
             if k in FIELD_LABELS and v is not None and str(v).strip() != '':
-                v = pdf_fields.clean(str(v)) or str(v).strip()
-                new[k] = v if k != 'tags' else ','.join(s.strip() for s in v.split(',') if s.strip())
+                new[k] = pdf_fields.clean(str(v)) if k != 'tags' else pdf_fields.clean_tags(str(v))
         if 'tags' in ch and ch['tags'] == '':
             new['tags'] = ''
         if new['dokumentart'] != cur['dokumentart'] and (types := document_types.load(root)):
@@ -543,6 +542,13 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
                 it['ausgeschlossen'] = 'dokumentart_unbekannt'
                 continue
             new['dokumentart'] = entry['name']
+        if cur['betreff'] and not new['betreff']:      # as in a review: the new subject was only a path
+            new['betreff'] = new['dokumentart']
+        given = [k for k, v in ch.items() if k in FIELD_LABELS and str(v or '').strip()]
+        if unusable := next((k for k in given if not new[k]), None):
+            it['ausgeschlossen'] = 'angabe_unbrauchbar'
+            it['grund'] = f'{FIELD_LABELS[unusable]}: enthaelt keinen verwertbaren Text'
+            continue
         try:
             prec = _precision(new['datum'])
         except (ArchiveOpError, ValueError):
