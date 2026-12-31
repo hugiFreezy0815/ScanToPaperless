@@ -89,11 +89,12 @@ folder with the category marked unconfirmed and listed for later confirmation (#
 `Unsortiert` folder become obsolete.
 
 **Implemented (#8)** for a separate archive folder (D-06): the metadata field `categoryStatus` says `confirmed` or
-`unconfirmed`; the consistency check lists the unconfirmed ones. A correction of the category changes the metadata only
-and never moves the file. Accepting all results of a re-analysis holds back a document whose new category is only a
-proposal; the user can choose it for the single document. A document type without proof still sends the document to
-review. A vehicle is metadata, but no folder; without vehicle folders the program knows only the vehicle names from
-`kategorien.json`.
+`unconfirmed`; the consistency check lists the unconfirmed ones. The window "Kategorien bestaetigen" (#9)
+confirms the proposal or sets another category, also for several documents at once. A correction of the category changes
+the metadata only and never moves the file. Accepting all results of a re-analysis holds back a document whose new
+category is only a proposal; the user can choose it for the single document. A document type without proof still sends
+the document to review. A vehicle is metadata, but no folder; without vehicle folders the program knows only the vehicle
+names from `kategorien.json`.
 
 In a separate archive the standard PDF fields show the same values in every PDF reader: title = subject, author = sender,
 subject = document type, keywords = main category, detail category, document type, sender and year. Every correction

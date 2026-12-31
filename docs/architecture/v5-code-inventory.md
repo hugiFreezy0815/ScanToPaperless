@@ -113,6 +113,8 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `hidden_text` | 43 | Finds text that the program reads but a person cannot see on the page | **Reuse** | #13, #7 |
 | `set_aside` | 46 | Takes a document out of review without filing it, with a reason; can be undone | **Reuse** | #9, #4 |
 | `set_aside_gui` | 49 | Its buttons on the review tab, and the one that opens the document to compare with | **Reuse** | #9 |
+| `category_review` | 64 | Confirms or changes the category of filed documents in a separate archive; changes the metadata only | **Reuse** | #9 |
+| `category_review_gui` | 100 | Its window, opened from the tab for additions | **Reuse** | #9 |
 | `document_types_gui` | 113 | Tab to edit the list | **Reuse** | #6 |
 | `ki_scan_text_v46` | 81 | Text windows; moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_date` | 91 | Date evidence recognition | **Reuse** | #6 |
