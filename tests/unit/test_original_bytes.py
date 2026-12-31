@@ -7,6 +7,7 @@ Usage (from the repository root): python -B -m unittest discover -s tests/unit
 from __future__ import annotations
 
 import importlib
+import io
 import json
 import sys
 import tempfile
@@ -16,6 +17,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pymupdf
+from pyhanko.pdf_utils import generic
+from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
+from pyhanko.sign.fields import SigFieldSpec, append_signature_field
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPOSITORY / 'tests' / 'reference'))
@@ -114,6 +118,29 @@ class PipelineTest(PdfTest):
         self.assertEqual(item['pdf'].read_bytes(), content)
         self.assertEqual(self.pdfs('01_Fertig'), [])
 
+    def test_signed_file_with_a_faulty_object_table_goes_to_review_unchanged(self) -> None:
+        """The signature is valid, but the PDF library has to repair the file and can only write it anew."""
+        path = self.written(self.root / '00_Eingang' / 'a.pdf')
+        content = path.read_bytes()
+        table = content.index(b'xref\n0 ')
+        lines = content[table:].split(b'\n')
+        lines[5] = b'%010d' % (int(lines[5][:10]) + 7) + lines[5][10:]       # object 3
+        path.write_bytes(content[:table] + b'\n'.join(lines))
+        risky_pdf.apply(path, {'signed': True})
+        content = path.read_bytes()
+        status = risky_pdf.signature_status(path)
+        self.assertEqual((status['intact'], status['valid']), (True, True))
+        with pymupdf.open(path) as doc:
+            self.assertTrue(doc.can_save_incrementally(), 'the fault must not show before the objects are read')
+            self.assertFalse(self.pdf_update.can_append(doc))
+
+        self.assertTrue(self.scan.process(path, self.root, self.model))
+        self.assertEqual(self.pdfs('01_Fertig'), [])
+        [copy] = self.pdfs('02_Pruefen')
+        self.assertEqual(copy.read_bytes(), content)
+        record = json.loads(copy.with_suffix(self.mods['base'].REVIEW_SUFFIX).read_text(encoding='utf-8'))
+        self.assertEqual(record['grund_code'], 'PDF_SIGNATUR_SPERRT')
+
     def test_unchanged_review_copy_is_recognised_after_an_interruption(self) -> None:
         path = self.written(self.root / '00_Eingang' / 'a.pdf', signed='no_changes')
         with patch.object(self.scan, 'FAULT', 'nach_ablage'), self.assertRaisesRegex(RuntimeError, 'Fehlertest'):
@@ -173,6 +200,34 @@ class SplitTest(PdfTest):
             self.assertEqual(changed, [] if signed else [1], notes)
             self.assertEqual([n['code'] for n in notes], ['TEXTEBENE_SIGNIERT'] if signed else [])
             self.assertTrue(best.read_bytes().startswith(src.read_bytes()))
+
+
+class SignatureTest(PdfTest):
+
+    def signed(self, path: Path) -> bool:
+        with pymupdf.open(path) as doc:
+            return self.pdf_update.is_signed(doc)
+
+    def test_signature_is_found_without_the_optional_flag(self) -> None:
+        def without_flag(form: generic.DictionaryObject, key: str, value: object) -> None:
+            if key != '/SigFlags':
+                set_item(form, key, value)
+
+        set_item = generic.DictionaryObject.__setitem__
+        with patch.object(generic.DictionaryObject, '__setitem__', without_flag):
+            src = self.written(self.folder / 'a.pdf', signed=True)
+        self.assertNotIn(b'SigFlags', src.read_bytes())
+        self.assertTrue(self.signed(src))
+
+    def test_empty_signature_field_is_no_signature(self) -> None:
+        src = self.written(self.folder / 'a.pdf')
+        writer = IncrementalPdfFileWriter(io.BytesIO(src.read_bytes()))
+        append_signature_field(writer, SigFieldSpec('Signature1'))
+        with src.open('wb') as out:
+            writer.write(out)
+        with pymupdf.open(src) as doc:
+            self.assertGreater(doc.get_sigflags(), 0)
+        self.assertFalse(self.signed(src))
 
 
 class ChangedCopyTest(PdfTest):

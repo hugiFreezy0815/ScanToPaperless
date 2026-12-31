@@ -7,12 +7,13 @@ leave the pages of a signed file alone.
 
 import re
 import shutil
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import pymupdf
 
 CHUNK = 1 << 20
+UNUSED_NUMBER = (RuntimeError, pymupdf.mupdf.FzErrorBase)    # reading an object number the file does not use
 
 
 class SignatureLockedError(RuntimeError):
@@ -23,7 +24,20 @@ class SignatureLockedError(RuntimeError):
 
 
 def is_signed(doc):
-    return doc.get_sigflags() > 0
+    """True if a signature field is filled in. The flag for it (SigFlags) is optional and also set for empty fields."""
+    for xref in range(1, doc.xref_length()):
+        with suppress(*UNUSED_NUMBER):
+            if doc.xref_get_key(xref, 'V/ByteRange')[0] != 'null':
+                return True
+    return False
+
+
+def can_append(doc):
+    """False if the file had to be repaired. Some faults only show when an object is read, so read all of them first."""
+    for xref in range(1, doc.xref_length()):
+        with suppress(*UNUSED_NUMBER):
+            doc.xref_object(xref)
+    return bool(doc.can_save_incrementally())
 
 
 def allows_updates(doc):
@@ -45,7 +59,7 @@ def changed_copy(src, dest):
     shutil.copyfile(src, dest)
     try:
         with pymupdf.open(dest) as doc:
-            append = doc.can_save_incrementally()
+            append = can_append(doc)
             if is_signed(doc) and not (append and allows_updates(doc)):
                 raise SignatureLockedError
             if append:

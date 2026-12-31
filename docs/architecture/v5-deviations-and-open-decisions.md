@@ -87,8 +87,9 @@ signature wins: the archive copy stays unchanged and its metadata is kept in the
 after the metadata update and after a later correction. Still open: the check of a real signed document in the usual
 viewer on the Windows PC. A signed file gets no text layer and keeps its blank pages. If the author certified it as
 "no changes allowed", it goes to review unchanged (`PDF_SIGNATUR_SPERRT`); filing it with metadata only in the database
-comes with the V5 database. A copied file also keeps its scripts and attachments, which the rebuild used to drop; they
-are never executed or extracted.
+comes with the V5 database. The same applies to a signed file with internal faults, because nothing can be appended to
+it. A copied file also keeps its scripts and attachments, which the rebuild used to drop; they are never executed or
+extracted.
 
 ## D-05 · Search and text layer (decided)
 

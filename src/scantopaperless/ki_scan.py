@@ -206,14 +206,17 @@ def split(src, work, token, original_hash, drop_blank=False):
             with pymupdf.open() as out:
                 for n in current:
                     out.insert_pdf(doc, from_page=n, to_page=n)     # also raises if content of a page is missing
-                if len(current) == len(doc) and doc.can_save_incrementally():
-                    shutil.copyfile(src, dest)      # nothing to split: keep the bytes and with them a signature
+                # Nothing to split: keep the bytes and with them a signature. A signed file that had to be repaired stays
+                # as it is, too; nothing can be appended to it, so it goes to review.
+                if len(current) == len(doc) and (signed or pdf_update.can_append(doc)):
+                    shutil.copyfile(src, dest)
                 else:
                     out.save(dest, garbage=3, deflate=True)
             pid = part_id_of(original_hash, current[0] + 1, current[-1] + 1, len(current))
             parts.append((dest, pid, (current[0] + 1, current[-1] + 1)))
             current.clear()
-        drop_blank = drop_blank and not pdf_update.is_signed(doc)
+        signed = pdf_update.is_signed(doc)
+        drop_blank = drop_blank and not signed
         for n, page in enumerate(doc):
             if is_marker(page):
                 markers.append(n + 1)
