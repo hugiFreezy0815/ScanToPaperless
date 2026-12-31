@@ -80,12 +80,16 @@ def add_documents(root: Path, documents: list) -> None:
                f'for fields in {documents!r}:\n    make_pdf(Path({str(root)!r}), Document(*fields))\n')
 
 
+def v473_modules() -> list[str]:
+    base_files = json.loads(run_python(K14, 'import Install_KI_Scan_V480 as i\nprint(json.dumps(i.BASE_FILES))'))
+    return [*base_files, 'ki_scan_control_v473.py', 'ki_scan_diagnose_v4732.py']
+
+
 def create_k14_installation(root: Path) -> None:
     """A K14 installation with user data: archive, own category route and aliases, settings, learned entries."""
     program = root / 'Programm'
     program.mkdir(parents=True)
-    base_files = json.loads(run_python(K14, 'import Install_KI_Scan_V480 as i\nprint(json.dumps(i.BASE_FILES))'))
-    for name in base_files + ['ki_scan_control_v473.py', 'ki_scan_diagnose_v4732.py']:
+    for name in v473_modules():
         shutil.copy2(V473 / name, program / name)
     shutil.copy2(K14 / 'kategorien.json', program / 'kategorien.json')
     (program / 'ki_scan_v473_einstellungen.json').write_text(
@@ -282,6 +286,13 @@ class Upgrade:
         assert TARGET_BUILD in self.installed_build()
         assert archive_hashes(self.root) == archive_with_new_document
 
+    def roll_back_to_v473(self) -> None:
+        """The first backup is from the K14 installer, which did not back up every file of V4.7.3."""
+        archive_before = archive_hashes(self.root)
+        install_step(TARGET, 'rollback_before_v48', self.root)
+        assert module_hashes(self.program) == {name: sha256(V473 / name) for name in v473_modules()}
+        assert archive_hashes(self.root) == archive_before
+
 
 def run_installer(*arguments: str) -> str:
     result = subprocess.run([sys.executable, '-B', str(TARGET / 'Install_KI_Scan.py'), *arguments],
@@ -295,8 +306,9 @@ def main(version: str, mode: str) -> None:
     upgrade.install_twice(mode)
     upgrade.verify_backup()
     upgrade.roll_back_and_update_again()
+    upgrade.roll_back_to_v473()
     print(f'{version} OK: installed twice, user data and archive unchanged, backup verified, '
-          f'rollback to {upgrade.previous_build} keeps new documents, updated again')
+          f'rollback to {upgrade.previous_build} keeps new documents, updated again, rollback to V4.7.3 complete')
 
 
 if __name__ == '__main__':

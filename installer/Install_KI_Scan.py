@@ -156,10 +156,13 @@ def ollama_dir(root):
 
 def detect(root):
     prog = root / 'Programm'
-    if any((prog / f).exists() for f in ('ki_scan.py', 'ki_scan_v480.py')):
+    if (prog / 'ki_scan_v480.py').exists():
         return 'V4.8.0'
+    # The update removes this file. Next to ki_scan.py it means that an older package went back to V4.7.3.
     if (prog / 'ki_scan_v473.py').exists():
         return 'V4.7.3' if text_hash(prog / 'ki_scan_v473.py') == V473_CORE_HASH else 'V4.7.3-veraendert'
+    if (prog / 'ki_scan.py').exists():
+        return 'V4.8.0'
     if prog.exists() and any(prog.glob('ki_scan_v4*.py')):
         return 'aelter'
     return 'neu'
@@ -169,7 +172,11 @@ def installed_build(root):
     """K15: installierter Build (z.B. V480-K14-20261220), nur gelesen."""
     prog = Path(root) / 'Programm'
     # Both names exist only if an older package was installed over a newer one; then the old name is the running program.
-    p = next((prog / f for f in ('ki_scan_base_v480.py', 'ki_scan_base.py') if (prog / f).exists()), prog / 'ki_scan_base.py')
+    p = prog / 'ki_scan_base_v480.py'
+    if not p.exists():
+        if (prog / 'ki_scan_v473.py').exists():     # V4.7.3 is the running program, see detect
+            return ''
+        p = prog / 'ki_scan_base.py'
     try:
         m = re.search(r"^BUILD = '([^']+)'", p.read_text(encoding='utf-8'), re.M)
         return m.group(1) if m else ''
@@ -898,6 +905,30 @@ def restore(root, backup_dir, added, log, keep_changed=False):
     return {'behalten': kept, 'verschoben': moved, 'ordner': str(keep_dir) if (kept or moved) else ''}
 
 
+def restore_unlisted(root, backup_dir, log):
+    """Bring back V4.7.3 files that the installer of an older backup did not know and left in the program folder.
+
+    A later update removed them, so only its backup contains them. V4.7.3 does not start without them.
+    """
+    prog = root / 'Programm'
+    restored = []
+    for later in sorted((root / 'Sicherungen').glob('V480-Installation-*')):
+        if later.name <= backup_dir.name or not (later / 'manifest.json').is_file():
+            continue
+        hashes = json.loads((later / 'manifest.json').read_text(encoding='utf-8'))['dateien']
+        for f in REMOVED:
+            if f not in hashes or (prog / f).exists():
+                continue
+            tmp = prog / ('.' + f + '.restore')
+            shutil.copy2(later / f, tmp)
+            if sha(tmp) != hashes[f]:
+                raise InstallError('Sicherung beschaedigt: ' + f)
+            os.replace(tmp, prog / f)
+            restored.append(f)
+    if restored:
+        log(f'Aus spaeteren Sicherungen ergaenzt: {restored}')
+
+
 class Protokoll:
     """K20: Vollstaendiges Protokoll (UTF-8 mit BOM, damit Windows-Editoren und PowerShell Umlaute richtig anzeigen)."""
 
@@ -1185,6 +1216,7 @@ def _rollback(root, log, name, latest):
     added = [f for f in NEW_FILES + BASE_FILES if f not in manifest['dateien']]
     with Guard(prog, 'Rollback V4.8.0') as guard:
         result = restore(root, bdir, added, log, keep_changed=True)
+        restore_unlisted(root, bdir, log)
         guard.release_files()
     log(f'Zurueckgesetzt auf {manifest["version_vorher"]} {manifest.get("build_vorher", "")} (Sicherung {bdir.name}). '
         'Dokumente wurden nicht veraendert.')
