@@ -23,6 +23,7 @@ from pathlib import Path
 import pymupdf
 
 import archive_routing as archive
+import document_types
 import ki_scan_base as base
 import ki_scan_temp as tempjobs
 import ki_scan_categories as cats
@@ -506,6 +507,12 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
                 new[k] = str(v).strip() if k != 'tags' else ','.join(s.strip() for s in str(v).split(',') if s.strip())
         if 'tags' in ch and ch['tags'] == '':
             new['tags'] = ''
+        if new['dokumentart'] != cur['dokumentart'] and (types := document_types.load(root)):
+            entry = types.match(new['dokumentart'])      # #6: only a type from the list gets into a file name
+            if entry is None:
+                it['ausgeschlossen'] = 'dokumentart_unbekannt'
+                continue
+            new['dokumentart'] = entry['name']
         try:
             prec = _precision(new['datum'])
         except (ArchiveOpError, ValueError):

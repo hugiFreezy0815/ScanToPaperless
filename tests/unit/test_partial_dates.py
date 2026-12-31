@@ -110,6 +110,21 @@ class PartialDatesTest(unittest.TestCase):
         [item] = self.actions.review_documents(self.root)
         return item
 
+    def test_reanalysis_without_a_date_keeps_the_date(self) -> None:
+        reanalysis = importlib.import_module('ki_scan_bestand')
+        pdf = self.process(MONTH_ONLY)
+        settings = self.scan.load_settings(self.root)
+        config = self.scan.runtime_config(self.root, settings)
+        reanalysis.request(self.root, [self.archive.rel_of(self.root, pdf)], schutz=False)
+        model = {**MONTH_ONLY['model'], 'date': 'none of the dates', 'subject': 'Monatsrechnung Abo'}
+        self.assertEqual(self.scan.reanalyse_pending(self.root, reference_run.simulated_model(self.mods, model)), 1)
+        [request] = reanalysis.records(self.root)
+        self.assertEqual(request['neu']['grund_code'], 'DATUM_OFFEN')
+        reanalysis.accept(self.root, config, settings, {request['id']: {'felder': None}})
+        [document] = (self.root / '01_Fertig').rglob('*.pdf')
+        self.assertTrue(document.name.startswith('2026-03_Mustertel_'), document.name)
+        self.assertEqual(self.scan.read_xmp(document)['documentdate'], '2026-03')
+
     def test_date_in_the_future_is_not_used(self) -> None:
         date = f'{dt.date.today().year + 1}-03-31'
         item = self.statement('Datum: ' + date, 'Kontoauszug Girokonto', date=date)

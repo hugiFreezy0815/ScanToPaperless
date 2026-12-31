@@ -52,6 +52,9 @@ STARTER = {
         'Grundsteuerbescheid': [], 'Bescheid': [], 'Verfügung': [], 'Arztbericht': [],
         'Schreiben': ['Brief', 'Lettre', 'Lettera', 'Letter']}}
 
+REPAIR = (f'Bitte die Datei Programm\\{FILE} aus einer Sicherung zurueckholen. Ohne diese Datei gilt wieder die '
+          'mitgelieferte Liste, ausgeschaltet und ohne eigene Eintraege.')
+
 
 class DocumentTypesError(ValueError):
     """The list, or a change to it, is not valid. The text is for the user."""
@@ -144,12 +147,13 @@ class DocumentTypes:
         if len(periods) != 1:
             status = 'ohne_periode' if not periods else 'widerspruch' if replaces else 'mehrdeutig'
             return {'status': status, 'perioden': found, 'regel': entry['name']}
+        year, month = periods[0]
         if replaces:
             subject = f"{entry['name']} {found[0]}"
         elif not re.search(r'(?<!\d)(?:19|20)\d\d(?!\d)', subject):
             known = {naming.fold(w) for w in naming.words(subject)}
-            subject = ' '.join([subject, *(w for w in found[0].split() if naming.fold(w) not in known)])
-        year, month = periods[0]
+            if not known & {naming.fold(m) for m in naming.MONTH_NAMES if m != naming.MONTH_NAMES[month - 1]}:
+                subject = ' '.join([subject, *(w for w in found[0].split() if naming.fold(w) not in known)])
         return {'status': 'angewendet', 'periode': f'{year:04d}-{month:02d}', 'betreff': subject,
                 'regel': entry['name']}
 
@@ -190,8 +194,11 @@ def read(root):
     try:
         data = json.loads(path.read_text(encoding='utf-8-sig'))
     except (OSError, ValueError) as exc:
-        raise DocumentTypesError(f'Liste der Dokumentarten ist nicht lesbar ({FILE}: {type(exc).__name__})') from exc
-    return DocumentTypes(data)
+        raise DocumentTypesError(f'Liste der Dokumentarten ist nicht lesbar ({type(exc).__name__}). {REPAIR}') from exc
+    try:
+        return DocumentTypes(data)
+    except DocumentTypesError as exc:
+        raise DocumentTypesError(f'{exc}. {REPAIR}') from exc
 
 
 def load(root):
