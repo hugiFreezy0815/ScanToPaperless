@@ -67,9 +67,10 @@ REASON_CODES = {'REVIEW': 'IDENTITAET_UNGEKLAERT', 'REVIEW_SENDER': 'ABSENDER_BE
                 'REVIEW_IMAGE_LIMIT': 'PDF_BILD_ZU_GROSS', 'REVIEW_PDF_TIME': 'PDF_ZEITLIMIT', 'REVIEW_PDF_CRASH': 'PDF_ABSTURZ',
                 'REVIEW_TIME_LIMIT': 'ANALYSE_ZEITLIMIT', 'REVIEW_DUPLICATE': 'MOEGLICHES_DUPLIKAT'}
 UNSAFE = ('REVIEW_PDF_TIME', 'REVIEW_PDF_CRASH')     # never open these files again, only move them
+TOO_LARGE = ('REVIEW_FILE_LIMIT', 'REVIEW_PAGE_LIMIT', 'REVIEW_IMAGE_LIMIT')     # can be filed by hand, but not analysed
 # Why a file was not split into documents; shown as the reason in the review tab.
 UNREADABLE = {
-    'REVIEW_ENCRYPTED': 'PDF ist mit einem Passwort geschuetzt - ohne Passwort speichern und neu in den Eingang legen',
+    'REVIEW_ENCRYPTED': 'PDF ist verschluesselt oder mit einem Passwort geschuetzt - ohne Schutz speichern und neu in den Eingang legen',
     'REVIEW_NOT_A_PDF': 'Datei ist kein PDF',
     'REVIEW_DAMAGED': 'PDF ist beschaedigt oder unvollstaendig - neu herunterladen oder neu scannen',
     'REVIEW_NO_PAGES': 'PDF enthaelt nur Trennblaetter oder leere Seiten',
@@ -79,6 +80,10 @@ UNREADABLE = {
                           'Aufloesung scannen oder von Hand ablegen',
     'REVIEW_PDF_TIME': 'PDF laesst sich nicht in vertretbarer Zeit lesen - neu herunterladen oder neu scannen',
     'REVIEW_PDF_CRASH': 'PDF bringt das Lesen zum Absturz - neu herunterladen oder neu scannen'}
+
+
+class PdfLimitError(Exception):
+    """The check of the PDF does not allow an analysis; the review status is the argument."""
 
 
 class DailyLog(logging.Handler):
@@ -209,6 +214,8 @@ def split(src, work, token, original_hash, drop_blank=False):
     (Pruefsumme des Originals + Seitenbereich) fuer Wiederaufnahme und Duplikaterkennung (F36, AP5.10)."""
     parts, current, markers, blanks = [], [], [], []
     with pymupdf.open(src) as doc:
+        if pdf_update.is_encrypted(doc):
+            raise pdf_update.EncryptedError
         if not len(doc):
             raise ValueError('Empty PDF')
 
@@ -219,14 +226,17 @@ def split(src, work, token, original_hash, drop_blank=False):
             with pymupdf.open() as out:
                 for n in current:
                     out.insert_pdf(doc, from_page=n, to_page=n)     # also raises if content of a page is missing
-                if len(current) == len(doc) and doc.can_save_incrementally():
-                    shutil.copyfile(src, dest)      # nothing to split: keep the bytes and with them a signature
+                # Nothing to split: keep the bytes and with them a signature. A signed file that had to be repaired stays
+                # as it is, too; nothing can be appended to it, so it goes to review.
+                if len(current) == len(doc) and (signed or pdf_update.can_append(doc)):
+                    shutil.copyfile(src, dest)
                 else:
                     out.save(dest, garbage=3, deflate=True)
             pid = part_id_of(original_hash, current[0] + 1, current[-1] + 1, len(current))
             parts.append((dest, pid, (current[0] + 1, current[-1] + 1)))
             current.clear()
-        drop_blank = drop_blank and not pdf_update.is_signed(doc)
+        signed = pdf_update.is_signed(doc)
+        drop_blank = drop_blank and not signed
         for n, page in enumerate(doc):
             if is_marker(page):
                 markers.append(n + 1)
@@ -331,7 +341,7 @@ class Reporter(prog.Reporter):
             if getattr(self, feld, None):
                 data[feld] = getattr(self, feld)
         try:
-            base.atomic_json(self.status_file, data)
+            base.atomic_json(self.status_file, data, wait_s=0)     # the next update follows soon
         except OSError:
             pass  # Statusanzeige ist nie Grund fuer einen Verarbeitungsfehler
 
@@ -413,6 +423,8 @@ def embed(src, dest, a, fields, token, original_hash, part_hash, row, item_ocr, 
               'escalation': ','.join(row.get('eskalation', [])),
               'originalSHA256': original_hash, 'originalHashScope': 'batch', 'sourcePartSHA256': part_hash,
               'reviewSourceSHA256': '', 'processingId': token, **(extra or {}), **fields}
+    if signature := pdf_update.signature_status(src):
+        record['signatureStatus'] = signature
     x = 'adobe:ns:meta/'
     rdf = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#'
     for p, u in [('x', x), ('rdf', rdf), ('ks', base.NS)]:
@@ -651,6 +663,7 @@ def review_record(dest, row, token, batch_hash, part_hash):
         'ocr_hinweis': row.get('ocr_hinweis', ''),
         'pruefprotokoll': row.get('pruefprotokoll', []),
         'part_id': row.get('part_id', ''),
+        'signatur': pdf_update.signature_status(dest),
         'herkunft': row.get('herkunft') or {},
         'eskalation': row.get('eskalation', []),
         'eskalation_art': row.get('eskalation_art', ''),
@@ -855,10 +868,15 @@ def tag_part(src, dest, token, part_id):
     return dest
 
 
+def review_status(pdf):
+    """Status in the review file of a PDF, '' if there is none."""
+    record = base.read_json(Path(pdf).with_suffix(REVIEW_SUFFIX), {})
+    return record.get('status', '') if isinstance(record, dict) else ''
+
+
 def unsafe_to_open(pdf):
     """True for a file in review that made the check of the PDF hang or crash."""
-    record = base.read_json(Path(pdf).with_suffix(REVIEW_SUFFIX), {})
-    return isinstance(record, dict) and record.get('status') in UNSAFE
+    return review_status(pdf) in UNSAFE
 
 
 def whole_file_id(pdf):
@@ -983,7 +1001,7 @@ def unreadable_status(path):
             return 'REVIEW_NOT_A_PDF'
     try:
         with pymupdf.open(path) as doc:
-            return 'REVIEW_ENCRYPTED' if doc.needs_pass else 'REVIEW_DAMAGED'
+            return 'REVIEW_ENCRYPTED' if pdf_update.is_encrypted(doc) else 'REVIEW_DAMAGED'
     except Exception:
         return 'REVIEW_DAMAGED'
 
@@ -1453,6 +1471,8 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
             with tempfile.TemporaryDirectory(prefix='wiederholung-', dir=root / '05_Temp') as tmp:
                 copy = Path(tmp) / 'dokument.pdf'
                 copy.write_bytes(pdf.read_bytes())
+                if status := pdf_check.CHECKER.check(copy):
+                    raise PdfLimitError(status)
                 items = prepare_batch([copy], Path(tmp), settings, root, token, reporter, timer, registry, config, [rec['id']])
                 if rec.get('felder') == ['datum']:
                     analyse_date_only(items, rec, config, call, settings, reporter)

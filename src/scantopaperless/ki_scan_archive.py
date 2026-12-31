@@ -151,7 +151,7 @@ def write_check(pdf):
         return 'nicht_lesbar'
     try:
         with pymupdf.open(pdf) as doc:
-            if doc.needs_pass or doc.is_encrypted:
+            if pdf_update.is_encrypted(doc):
                 return 'geschuetzt'
             if getattr(doc, 'is_repaired', False):
                 return 'beschaedigt'
