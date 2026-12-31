@@ -960,7 +960,7 @@ class App(DocumentTypesTab, SenderFoldersBox, k16.K16Mixin, k15.K15Mixin, tk.Tk)
         ttk.Button(bar, text='Ausgewaehlte umbenennen', command=self.apply_renames).pack(side='left', padx=6)
         ttk.Label(bar, text='Nur Vorschau, bis Sie bestaetigen. Keine KI.').pack(side='left')
         self.rename_tree = ttk.Treeview(f, columns=('alt', 'neu', 'hinweis'), show='headings', selectmode='extended',
-                                        height=7)   # K23: Platz fuer das Namensprofil auch bei 1280x640
+                                        height=3)   # grows with the window; everything below must fit in 1280x640
         for c, w in (('alt', 440), ('neu', 470), ('hinweis', 330)):
             self.rename_tree.heading(c, text={'alt': 'Bisher', 'neu': 'Neu (Zeichen inkl. .pdf)', 'hinweis': 'Ausnahmen / Kollision'}[c])
             self.rename_tree.column(c, width=w)
@@ -978,7 +978,7 @@ class App(DocumentTypesTab, SenderFoldersBox, k16.K16Mixin, k15.K15Mixin, tk.Tk)
         # K11: Kurznamensregister (nur Dateiname; Ordner, Register und XMP behalten den vollen Namen)
         box = ttk.LabelFrame(f, text='Kurznamen fuer Absender (nur kuenftige Dateinamen; bestehende Dateien bleiben)', padding=6)
         box.pack(fill='x', pady=6)
-        self.short_tree = ttk.Treeview(box, columns=('absender', 'kurzname'), show='headings', height=6, selectmode='browse')
+        self.short_tree = ttk.Treeview(box, columns=('absender', 'kurzname'), show='headings', height=3, selectmode='browse')
         for c, w in (('absender', 520), ('kurzname', 260)):
             self.short_tree.heading(c, text=c)
             self.short_tree.column(c, width=w)
