@@ -75,8 +75,12 @@ every push: start it by hand at the end of the step (see "Test levels" in the [R
    - The update backs up the files with old names (`RENAMED` in the installer) and the V4.6 to V4.7.3 files without a
      successor (`REMOVED`), installs the new names and then removes the old ones. A rollback brings them back.
      `ci/upgrade_paths.py` proves this for K14, K22 and K23, also for an update that is interrupted.
+   - A rollback to V4.7.3 uses the backup of the first V4.8 installer, which did not list every V4.7.3 file. The missing
+     ones, for example `ki_scan_control_v473`, come from the backup of the update that removed them.
    - Use the K24 package for a rollback. The K23 package restores K23 as well, but does not know the new names and leaves
-     those files unused in the program folder. The next K24 update recognises this and cleans up.
+     those files unused in the program folder. The next K24 update recognises this and cleans up. Never use the K23
+     package to go back to V4.7.3: it cannot bring back the files mentioned above. A rollback with the K24 package
+     repairs that.
    - Start files (`KI-Scan-V480-*.cmd`, used by shortcuts) and data files in an installation (`ki_scan_v480.sqlite`,
      settings, learned rules) keep their names until step 5.
 5. Versioned data migration to English names: backup first, dry run, verification, rollback.

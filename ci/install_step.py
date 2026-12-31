@@ -33,6 +33,8 @@ def main(package: Path, action: str, installation: Path) -> None:
                         'migrationen_offen': plan['migrationen_offen']}))
     elif action == 'rollback_latest':
         installer.rollback(installation, log, latest=True)
+    elif action == 'rollback_before_v48':
+        installer.rollback(installation, log)
     else:
         raise SystemExit(f'Unknown action: {action}')
 

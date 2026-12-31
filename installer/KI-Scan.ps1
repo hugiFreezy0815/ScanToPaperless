@@ -136,9 +136,10 @@ function Liegt-In([string]$Unterordner, [string]$Ordner) {
 
 function Build-Von([string]$Basis) {
     # Bis K23 heisst die Datei ki_scan_base_v480.py. Der alte Name geht vor: beide gibt es nur nach einer aelteren Installation.
-    $datei = @('ki_scan_base_v480.py', 'ki_scan_base.py') | ForEach-Object { [IO.Path]::Combine($Basis, 'Programm', $_) } |
+    # Neben ki_scan_v473.py ist ki_scan_base.py nur ein Rest: dann laeuft V4.7.3 (ohne Build).
+    $datei = @('ki_scan_base_v480.py', 'ki_scan_v473.py', 'ki_scan_base.py') | ForEach-Object { [IO.Path]::Combine($Basis, 'Programm', $_) } |
         Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
-    if (-not $datei) { return '' }
+    if (-not $datei -or $datei.EndsWith('ki_scan_v473.py')) { return '' }
     $treffer = Select-String -LiteralPath $datei -Pattern "^BUILD = '([^']+)'" | Select-Object -First 1
     if ($null -eq $treffer) { return '' }
     return $treffer.Matches[0].Groups[1].Value

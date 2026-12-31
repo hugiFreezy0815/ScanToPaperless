@@ -66,6 +66,34 @@ class InstallationTest(unittest.TestCase):
         self.write('ki_scan_base_v480.py', "BUILD = 'old'\n")     # an older package was installed over the newer one
         self.assertEqual((installer.detect(self.root), installer.installed_build(self.root)), ('V4.8.0', 'old'))
 
+    def test_files_left_by_an_older_package_do_not_hide_v473(self) -> None:
+        """The K23 package goes back to V4.7.3 without removing the new names, which it does not know."""
+        self.write('ki_scan.py', '')
+        self.write('ki_scan_base.py', "BUILD = 'new'\n")
+        self.write('ki_scan_v473.py', '')
+        self.assertEqual((installer.detect(self.root), installer.installed_build(self.root)), ('V4.7.3-veraendert', ''))
+        self.write('ki_scan_v480.py', '')                         # K14 to K23 keep the V4.7.3 modules
+        self.write('ki_scan_base_v480.py', "BUILD = 'old'\n")
+        self.assertEqual((installer.detect(self.root), installer.installed_build(self.root)), ('V4.8.0', 'old'))
+
+    def test_rollback_takes_files_the_older_backup_lacks_from_a_later_one(self) -> None:
+        self.write('ki_scan_v473.py', 'pipeline')
+        first = installer.backup(self.root, ['ki_scan_v473.py'], str)     # as K14: does not list the control module
+        self.write('ki_scan_control_v473.py', 'control')
+        self.write('ki_scan_v480.py', '')
+        later = installer.backup(self.root, ['ki_scan_control_v473.py', 'ki_scan_v480.py'], str)
+        for name in ('ki_scan_control_v473.py', 'ki_scan_v480.py'):
+            (self.program / name).unlink()
+        installer.restore_unlisted(self.root, first, str)
+        self.assertEqual((self.program / 'ki_scan_control_v473.py').read_text(encoding='utf-8'), 'control')
+        self.assertFalse((self.program / 'ki_scan_v480.py').exists(), 'a V4.8 module does not belong to V4.7.3')
+
+        (self.program / 'ki_scan_control_v473.py').unlink()
+        (later / 'ki_scan_control_v473.py').write_text('damaged', encoding='utf-8')
+        with self.assertRaises(installer.InstallError):
+            installer.restore_unlisted(self.root, first, str)
+        self.assertFalse((self.program / 'ki_scan_control_v473.py').exists())
+
     def test_preview_names_old_files_and_the_backup_contains_them(self) -> None:
         for name in ('ki_scan_v480.py', 'ki_scan_v45.py', 'archive_v4.py', 'my_own_script.py'):
             self.write(name, name)
@@ -96,7 +124,7 @@ class MeasurementTest(unittest.TestCase):
                     'import ki_scan_base, ki_scan; print(ki_scan_base.BUILD, ki_scan.base is ki_scan_base)')
             for first, expected in ((old, 'old package True'), (package, installer.BUILD + ' True')):
                 run = subprocess.run([sys.executable, '-B', '-c', code, str(first), str(package)], capture_output=True,
-                                     text=True, check=False, env=None)
+                                     text=True, check=False)
                 self.assertEqual(run.stdout.strip(), expected, run.stderr)
 
 
