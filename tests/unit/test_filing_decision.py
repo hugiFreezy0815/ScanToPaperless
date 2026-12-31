@@ -140,6 +140,45 @@ class HiddenTextTest(unittest.TestCase):
         doc[1].insert_text((60, 90), 'Muster AG', render_mode=3)
         self.assertFalse(self.misleads(doc, source='tesseract'))      # written by the program itself
 
+    def test_text_in_the_colour_of_the_page_over_other_text_or_a_line(self) -> None:
+        for name, place in (('text', (60, 102)), ('line', (60, 303))):
+            for rotation in (0, 90):
+                with self.subTest(name, rotation=rotation):
+                    doc = self.letter()
+                    doc[1].draw_line((50, 300), (300, 300))
+                    doc[1].insert_text(place, 'Andere AG', color=(1, 1, 1))
+                    doc[1].set_rotation(rotation)
+                    self.assertTrue(self.misleads(doc))
+
+    def test_hidden_text_in_small_pieces(self) -> None:
+        for text, gap, found in (('Andere AG', 0, True), ('abcdef', 60, False)):      # the second: marks far apart
+            for options in ({'render_mode': 3}, {'color': (1, 1, 1)}):
+                with self.subTest(text, **options):
+                    doc, x = self.letter(), 60.0
+                    doc[1].draw_line((50, 300), (500, 300))
+                    for letter in text:
+                        doc[1].insert_text((x, 303), letter, **options)
+                        x += pymupdf.get_text_length(letter) + gap
+                    self.assertEqual(self.misleads(doc), found)
+
+    def test_light_text_that_can_be_seen(self) -> None:
+        doc = self.letter()
+        for x, color in ((59, (1, 1, 1)), (61, (1, 1, 1)), (60, (0, 0, 0))):      # a light edge around the text
+            doc[1].insert_text((x, 300), 'Muster AG', color=color)
+        doc[1].insert_text((60, 400), 'Muster AG', fontsize=30, render_mode=2, color=(0, 0, 0), fill=(1, 1, 1))
+        doc[1].draw_rect((50, 485, 300, 505), fill=(0, 0.5, 0))
+        doc[1].insert_text((60, 500), 'Achtung', color=(1, 0, 0))
+        self.assertFalse(self.misleads(doc))
+
+    def test_white_text_on_a_scan(self) -> None:
+        with self.letter() as letter:
+            image = letter[1].get_pixmap(dpi=150)
+        scan = pymupdf.open()
+        page = scan.new_page()
+        page.insert_image(page.rect, pixmap=image)
+        page.insert_text((60, 102), 'Andere AG', color=(1, 1, 1))
+        self.assertTrue(self.misleads(scan, 'Andere AG', kind='scan', ocr_text='Muster AG'))
+
     def test_value_that_only_hidden_text_on_a_picture_gives(self) -> None:
         for name, options in (('invisible', {'render_mode': 3}), ('transparent', {'fill_opacity': 0}),
                               ('behind', {'over': True})):
