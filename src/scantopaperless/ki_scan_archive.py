@@ -231,7 +231,7 @@ def preserve_origin(src, tmp):
 # ---------------------------------------------------------------- Index (A04, Nachtrag 4.1)
 INDEX_KEYS = ('provider', 'documentType', 'subject', 'subjectFull', 'documentdate', 'documentDatePrecision', 'documentDateStatus',
               'archiveRoute', 'category', 'subcategory', 'entity', 'archivePath', 'tags', 'originalSHA256', 'sourcePartId',
-              'documentId', 'fileNameProvider', 'fileNameSubject', 'manualCorrection',
+              'documentId', 'fileNameProvider', 'fileNameSubject', 'fileNameDate', 'manualCorrection',
               # K16: Herkunft und Version fuer Konsistenzpruefung, Auswahl und Schutz manueller Werte
               'programVersion', 'programBuild', 'processingDate', 'manualFields', 'fieldProvenance', 'categorySource',
               'documentDateSource', 'documentDateDecision', 'ocrSources', 'pdfTextSources', 'archiveStatus')
@@ -255,7 +255,7 @@ def read_entry(root, pdf):
     except Exception:
         x, text = {}, ''
         entry['fehler'] = 'nicht_lesbar'
-    entry['xmp'] = {k: x.get(k, '') for k in INDEX_KEYS}
+    entry['xmp'] = {k: x.get(k, '') for k in INDEX_KEYS if k != 'fileNameDate' or k in x}      # few documents have it
     entry['id'] = doc_id(x)
     entry['text'] = text[:TEXT_LIMIT]
     return entry
@@ -431,6 +431,18 @@ def full_date(value):
     return '0000-00-00'
 
 
+def expected_name_date(x):
+    """The date a file name must start with: the period if the document was named after it, or the document date."""
+    return full_date(x.get('fileNameDate') or x.get('documentdate'))
+
+
+def name_fields(stem, x):
+    """XMP fields for a new file name. A name that no longer starts with the period follows the document date again."""
+    date, provider, subject = stem.split('_', 2)
+    dropped = x.get('fileNameDate') and full_date(date) != full_date(x['fileNameDate'])
+    return {'fileNameProvider': provider, 'fileNameSubject': subject, **({'fileNameDate': None} if dropped else {})}
+
+
 def current_values(root, pdf, x):
     rel_folder = Path(rel_of(root, pdf)).parent.as_posix()
     return {'absender': x.get('provider', ''), 'dokumentart': x.get('documentType', ''),
@@ -557,7 +569,8 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
             stem = new['dateiname']
         elif name_changed:
             a = {'datum': new['datum'], 'precision': prec, 'absender': new['absender'], 'dokumentart': new['dokumentart'],
-                 'betreff': new['betreff']}
+                 'betreff': new['betreff'],
+                 'name_date': x.get('fileNameDate') if new['dokumentart'] == cur['dokumentart'] else ''}
             vehicle = (new['entity'], new['entity']) if cfg['routes'].get(route, {}).get('entity') == 'text' and new['entity'] else None
             try:
                 stem, _info = naming.stem_for(a, fertig(root) / target_rel, settings, root, vehicle=vehicle)
@@ -588,8 +601,7 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
         if new['tags'] != cur['tags']:
             xu['tags'] = new['tags']
         if stem != cur['dateiname']:
-            parts = stem.split('_', 2)
-            xu.update(fileNameProvider=parts[1], fileNameSubject=parts[2])
+            xu.update(name_fields(stem, x))
         if any(k in xu for k in ('provider', 'documentType', 'subject', 'documentdate')):
             a = {'datum': new['datum'], 'precision': prec, 'absender': new['absender'], 'dokumentart': new['dokumentart'],
                  'betreff': new['betreff']}
@@ -1358,8 +1370,7 @@ def reconcile(root, cfg, settings, registry=None, stable_seconds=5, apply_change
             # Umbenennung im selben Ordner: nur Dateinamenfelder (keine fachlichen Felder aus dem Namen ableiten)
             stem = Path(r).stem
             if STEM_RE.fullmatch(stem) and apply_changes:
-                parts = stem.split('_', 2)
-                items = [inplace_item(root, r, {'fileNameProvider': parts[1], 'fileNameSubject': parts[2]})]
+                items = [inplace_item(root, r, name_fields(stem, xmp_fields(_doc_xml(fertig(root) / r))))]
                 _apply_reconcile(root, items, f'Umbenennung im Explorer: {Path(old_rel).name} -> {Path(r).name}', report, queue, r)
             else:
                 _queue_add(queue, 'umbenennung_unklar', r, alt=old_rel)

@@ -291,7 +291,7 @@ difference in page count, page fingerprint, XMP value or PDF Info value.
 | Sender | `provider` (normalised), `providerAsFound` | Keep; add confirmed identity ID and short name (#5) |
 | Document type and subject | `documentType`, `documentTypeAsFound`, `documentTypeMatch`, `typeOfDocument` (title), `subject`, `subjectFull` | Keep; `documentType` from the vocabulary (#6) |
 | Category and folder | `category`, `subcategory`, `archiveRoute`, `entity`, `archivePath`, `archiveStatus`, `categorySource`, `categoryModel` | `category` = main, `subcategory` = detail category; add category status; `archiveRoute`/`entity`/`archivePath` replaced by the sender folder (ADR-0004) |
-| File name | `fileNameSubject`, `fileNameProvider`, `fileNameProviderForm`, `fileNameShortened` | Keep |
+| File name | `fileNameSubject`, `fileNameProvider`, `fileNameDate` (only if the name starts with the period), `fileNameProviderForm`, `fileNameShortened` | Keep |
 | Identity and integrity | `sourcePartId`, `documentId` (added by `ki_scan_ids`), `originalSHA256`, `originalHashScope`, `sourcePartSHA256`, `reviewSourceSHA256`, `processingId`, `processingDate` | Keep; protected fields (`ki_scan_archive.PROTECTED`) are never changed by corrections |
 | Provenance | `aiModel`, `analysisStrategy`, `escalation`, `fieldProvenance` (JSON), `ocrPerformed`, `ocrSources`, `pdfTextSources`, `programVersion`, `programBuild` | Move detail into the database decision history (ADR-0002); keep versions and a reference in XMP |
 | Corrections | `manualCorrection` (correction ID), `correctionDate`, `tags` | Keep `manualCorrection`/`correctionDate`; `tags` only if still used without search |

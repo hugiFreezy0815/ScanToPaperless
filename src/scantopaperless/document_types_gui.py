@@ -19,20 +19,20 @@ class DocumentTypesTab:
         ttk.Label(f, text='Gilt ab dem naechsten Stapel, bestehende Dateien bleiben. Die Liste ersetzt dann die '
                           'Einstellung fuer Lohnabrechnungen im Tab Dateinamen.').pack(anchor='w', pady=(0, 6))
         ttk.Label(f, text='Ist die Liste eingeschaltet, beginnt der Name mit Monat oder Jahr (2026-03_...), wenn das '
-                          'Dokument kein genaues Datum nennt. Ohne Datum geht es zur Pruefung.').pack(
-                              anchor='w', pady=(0, 6))
+                          'Dokument kein genaues Datum nennt. Ohne Datum geht es zur Pruefung. Steht der Zeitraum '
+                          'vorne, nennt der Name ihn statt des Datums.').pack(anchor='w', pady=(0, 6))
         form = ttk.Frame(f)
         form.pack(side='bottom', fill='x', pady=(6, 0))
         self.types_tree = ttk.Treeview(f, columns=('name', 'synonyms', 'period', 'active'), show='headings', height=8,
                                        selectmode='browse')
         for column, label, width in (('name', 'Dokumentart', 200), ('synonyms', 'Synonyme', 620),
-                                     ('period', 'Zeitraum im Betreff', 280), ('active', 'Aktiv', 60)):
+                                     ('period', 'Zeitraum', 320), ('active', 'Aktiv', 60)):
             self.types_tree.heading(column, text=label)
             self.types_tree.column(column, width=width)
         self.types_tree.pack(fill='both', expand=True)
         self.types_tree.bind('<<TreeviewSelect>>', self.types_pick)
         self.type_name, self.type_synonyms, self.type_period = tk.StringVar(), tk.StringVar(), tk.StringVar()
-        self.type_active = tk.BooleanVar(value=True)
+        self.type_active, self.type_in_front = tk.BooleanVar(value=True), tk.BooleanVar()
         ttk.Label(form, text='Dokumentart').grid(row=0, column=0, sticky='w')
         ttk.Entry(form, textvariable=self.type_name, width=40).grid(row=0, column=1, sticky='w')
         ttk.Checkbutton(form, text='aktiv', variable=self.type_active).grid(row=0, column=2, sticky='w', padx=8)
@@ -42,6 +42,8 @@ class DocumentTypesTab:
         ttk.Label(form, text='Zeitraum im Betreff').grid(row=2, column=0, sticky='w')
         ttk.Combobox(form, textvariable=self.type_period, values=list(PERIOD_LABELS.values()), state='readonly',
                      width=44).grid(row=2, column=1, sticky='w')
+        ttk.Checkbutton(form, text='Name beginnt mit dem Zeitraum (2026-03_...) statt mit dem Datum',
+                        variable=self.type_in_front).grid(row=3, column=1, columnspan=4, sticky='w')
         for column, (label, command) in enumerate((('Speichern', self.types_put), ('Umbenennen ...', self.types_rename),
                                                    ('Zusammenfuehren ...', self.types_merge)), 2):
             ttk.Button(form, text=label, command=command).grid(row=2, column=column, padx=3)
@@ -58,11 +60,14 @@ class DocumentTypesTab:
         self.types_tree.delete(*self.types_tree.get_children())
         for e in types.entries:
             self.types_tree.insert('', 'end', iid=e['name'], values=(
-                e['name'], '; '.join(e['synonyms']), PERIOD_LABELS[e['period']], 'ja' if e['active'] else 'nein'))
+                e['name'], '; '.join(e['synonyms']),
+                'vorne im Namen' if e.get('period_in_front') else PERIOD_LABELS[e['period']],
+                'ja' if e['active'] else 'nein'))
         self.type_name.set('')
         self.type_synonyms.set('')
         self.type_period.set(PERIOD_LABELS['none'])
         self.type_active.set(True)
+        self.type_in_front.set(False)
 
     def types_pick(self, _event=None):
         for name in self.types_tree.selection():
@@ -71,6 +76,7 @@ class DocumentTypesTab:
             self.type_synonyms.set('; '.join(entry['synonyms']))
             self.type_period.set(PERIOD_LABELS[entry['period']])
             self.type_active.set(entry['active'])
+            self.type_in_front.set(entry.get('period_in_front', False))
 
     def types_change(self, change, description):
         """Apply `change` to the stored list. After an error the list is as before."""
@@ -90,7 +96,8 @@ class DocumentTypesTab:
     def types_put(self):
         name, synonyms = self.type_name.get(), self.type_synonyms.get().split(';')
         period = next(key for key, label in PERIOD_LABELS.items() if label == self.type_period.get())
-        self.types_change(lambda types: types.put(name, synonyms, period, self.type_active.get()),
+        self.types_change(lambda types: types.put(name, synonyms, period, self.type_active.get(),
+                                                  self.type_in_front.get()),
                           f'Dokumentart gespeichert: {name}')
 
     def types_selected(self):

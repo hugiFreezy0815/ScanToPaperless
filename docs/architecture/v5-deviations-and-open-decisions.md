@@ -154,6 +154,14 @@ date stays in front and the period goes into the subject. #1 leaves the rule ope
 names sort by issue date and still show the period. A document type can switch to "period in front" in the
 configuration (#6).
 
+**Implemented (#6)** as an option of a document type in the list, off for every type: the name starts with the period
+(`2026-03_Firma_Lohnabrechnung`), which is then not repeated in the subject. The document date stays as it is; the
+metadata field `fileNameDate` holds the period, so that no check reports the name as wrong and later corrections keep
+it. Such a document is filed without a date and listed under open dates. If it states no period, its name starts with
+the document date; if it states several, it goes to review. The period only counts directly after the document type or
+a label such as "Zeitraum". After a later change to another type, the name starts with the document date. K23 does not
+know the field: after a rollback it lists these documents as "file name and date differ".
+
 ## D-09 · Order of V5 and the K24 refactoring
 
 **Finding.** The [K24 refactoring plan](../refactoring-plan.md) (product owner, 28 Dec 2026) renames the code base to
