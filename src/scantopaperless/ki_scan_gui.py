@@ -14,6 +14,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 import pymupdf
+from category_review_gui import CategoryReviewWindow
 from document_types_gui import DocumentTypesTab
 from sender_folders_gui import SenderFoldersBox
 from set_aside_gui import SetAsideButtons
@@ -226,7 +227,7 @@ def scroll_x(widget):
             widget.column(c, stretch=False)
 
 
-class App(DocumentTypesTab, NameTemplateRow, SenderFoldersBox, SetAsideButtons, k16.K16Mixin, k15.K15Mixin, tk.Tk):
+class App(DocumentTypesTab, NameTemplateRow, SenderFoldersBox, SetAsideButtons, CategoryReviewWindow, k16.K16Mixin, k15.K15Mixin, tk.Tk):
     ROOT, PROGRAM = ROOT, PROGRAM
     PagePreviewClass = PagePreview
     split_panes = staticmethod(split)
@@ -892,6 +893,7 @@ class App(DocumentTypesTab, NameTemplateRow, SenderFoldersBox, SetAsideButtons, 
                         command=self.load_supplement).pack(side='left', padx=8)
         ttk.Button(bar, text='Oeffnen', command=lambda: self.sup_current() and open_path(self.sup_current()['pdf'])).pack(side='left')
         ttk.Button(bar, text='Aktualisieren', command=self.load_supplement).pack(side='left', padx=4)
+        self.build_category_review(bar)
         k15.flow(bar)
         self.sup_note = ttk.Label(f, text='')
         self.sup_note.pack(side='bottom', anchor='w')
