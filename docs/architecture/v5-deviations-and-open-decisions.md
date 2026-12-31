@@ -48,7 +48,8 @@ form. `Programm\sender_folders.json` holds the folder of each sender and the opt
 ```
 
 A sender keeps its folder when its short name changes. If the folder also stands for another sender, the document goes to
-review; the user then merges the two spellings or sets another short name. A document moves only when its sender is
+review; the user then merges the two spellings or sets another short name. This is checked again when the folder is
+created. The program does not start if the file is damaged. A document moves only when its sender is
 corrected or, with year folders, its year. Not available yet: an explicit move after a new short name, merging two
 folders, and buttons for the options.
 
@@ -84,7 +85,8 @@ folder with the category marked unconfirmed and listed for later confirmation (#
 
 **Implemented (#8)** for a separate archive folder (D-06): the metadata field `categoryStatus` says `confirmed` or
 `unconfirmed`; the consistency check lists the unconfirmed ones. A correction of the category changes the metadata only
-and never moves the file. A document type without proof still sends the document to review. A vehicle is metadata, but
+and never moves the file. Accepting all results of a re-analysis holds back a document whose new category is only a
+proposal; the user can choose it for the single document. A document type without proof still sends the document to review. A vehicle is metadata, but
 no folder; without vehicle folders the program knows only the vehicle names from `kategorien.json`.
 
 ## D-04 · Single-part PDFs are rebuilt on intake
