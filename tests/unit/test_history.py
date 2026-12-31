@@ -134,6 +134,24 @@ class AnalysisTest(HistoryCase):
                 self.assertEqual(sender['recognised'], 'Muster AG')
                 self.history.record(self.root, [{**run, 'id': str(change)}])      # accepted by the database
 
+    def test_rejected_document_type_is_not_confirmed(self) -> None:
+        sender = PAYSLIP['model']['sender']
+        for body, expected in ((['Angaben fuer den Monat Maerz', 'Betrag CHF 7000.00'], 'uncertain'),
+                               (['Arbeitsvertrag', 'Zwischen den Parteien wird vereinbart'], 'conflicting')):
+            with self.subTest(expected):
+                self.setUp()
+                page = [sender, 'Seestrasse 7, 6300 Zug', 'Zug, 25. Maerz 2026', *body]
+                [run] = self.trace(self.process({**PAYSLIP, 'pages': [page], 'setup': {}}))
+                found = run['fields']['document_type']
+                self.assertEqual((found['status'], found['value'], found['recognised'], found['check_result']),
+                                 (expected, None, 'Lohnabrechnung', 'failed'))
+                self.assertEqual((run['reason'], found['reason']), ('DOKUMENTART_NICHT_BELEGT',) * 2)
+
+    def test_period_of_a_rejected_payslip_is_not_confirmed(self) -> None:
+        period = self.history._period({'namensprofil': {'status': 'angewendet', 'periode': '2026-03'},
+                                       'dokumentart_konflikt': {'gegenbeleg': 'abschnitt'}})
+        self.assertEqual((period['status'], period['value'], period['recognised']), ('uncertain', None, '2026-03'))
+
     def test_unreadable_file_has_a_run(self) -> None:
         path = self.root / '00_Eingang' / 'a.pdf'
         path.write_bytes(b'not a PDF')
@@ -174,6 +192,20 @@ class CorrectionTest(HistoryCase):
         self.base.CorrectionJournal(self.root).undo(correction_id)
         self.assertEqual([r['kind'] for r in self.trace(pdf)], ['analysis', 'analysis', 'correction', 'undo'])
 
+    def test_locked_database_does_not_make_a_change_look_failed(self) -> None:
+        pdf = self.process(PAYSLIP)
+        with patch.object(self.history, 'record', side_effect=sqlite3.OperationalError('locked')):
+            self.actions.request_reanalysis(self.root, pdf)
+            self.assertEqual(self.scan.reanalyse_pending(self.root, self.model), 1)
+            self.assertEqual([r['status'] for r in self.actions.requests(self.root)], ['ergebnis_bereit'])
+            _, correction_id = self.correct(pdf, betreff='Bonus 2025')
+            self.base.CorrectionJournal(self.root).undo(correction_id)
+            self.base.CorrectionJournal(self.root).recover()        # still locked at the next start
+        self.assertEqual(len(self.trace(pdf)), 1)
+        self.base.CorrectionJournal(self.root).recover()
+        self.assertEqual([r['kind'] for r in self.trace(pdf)], ['analysis', 'analysis', 'correction', 'undo'])
+        self.assertFalse((self.root / 'Programm' / self.history.PENDING).exists())
+
     def test_filed_from_review(self) -> None:
         pdf = self.process(UNCLEAR)
         filed, _ = self.correct(pdf, absender='Muster AG', dokumentart='Rechnung', betreff='Strom', datum='2026-02-01',
@@ -194,7 +226,10 @@ class CorrectionTest(HistoryCase):
 class DatabaseTest(HistoryCase):
 
     def test_restored_from_the_journals_when_the_database_is_lost(self) -> None:
-        corrected, correction_id = self.correct(self.process(PAYSLIP), datum='2026-03-26')
+        pdf = self.process(PAYSLIP)
+        self.actions.request_reanalysis(self.root, pdf)
+        self.assertEqual(self.scan.reanalyse_pending(self.root, self.model), 1)
+        corrected, correction_id = self.correct(pdf, datum='2026-03-26')
         self.base.CorrectionJournal(self.root).undo(correction_id)
         self.assertFalse(corrected.exists())
         before = self.rows()

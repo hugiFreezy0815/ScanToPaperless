@@ -1503,11 +1503,12 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
                 current = base.read_json(root / 'Programm' / actions.REQ_DIR / f"{rec['id']}.json", {}) or {}
                 if current.get('status') != 'angefordert':
                     continue
-                actions._save_request(root, rec)
                 document = history.document_id(read_xmp(pdf))
                 if document:
-                    history.record(root, [history.analysis(token, document, row, source_sha256=rec['quelle_sha'], action='reanalysis',
-                                                           reason=rec['neu']['grund_code'], path=pdf.relative_to(root).as_posix())])
+                    rec['history'] = [history.analysis(token, document, row, source_sha256=rec['quelle_sha'], action='reanalysis',
+                                                       reason=rec['neu']['grund_code'], path=pdf.relative_to(root).as_posix())]
+                actions._save_request(root, rec)
+                history.store(root, rec.get('history', []))
         except Exception as exc:
             # K22-04: ein gescheitertes Dokument haelt die uebrigen nicht auf; Zustand 'fehlgeschlagen' ohne Inhalte
             with base.write_lock(root, PIPE_LOCK_S):

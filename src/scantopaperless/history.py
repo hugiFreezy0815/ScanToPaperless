@@ -7,17 +7,20 @@ database enforces this, so an unverified value can never pass for a fact.
 The tables are part of the program database but have their own version number. Programs up to K23 refuse to open a
 database with a newer schema, which would make a rollback impossible; they ignore additional tables.
 
-Every run is also kept in the journal of its batch or correction. `rebuild` restores the history from there.
+Every run is also kept in the journal of its batch or correction, or in the request for the reanalysis. `rebuild`
+restores the history from there.
 """
 
 import datetime as dt
 import json
+import sqlite3
 from pathlib import Path
 
 import ki_scan_base as base
 import ki_scan_db as kdb
 
 VERSION_KEY = 'history_schema'
+PENDING = 'history_pending'      # file in Programm: runs could not be stored and are still to be added
 FIELDS = ('sender', 'sender_short_name', 'document_type', 'subject', 'date', 'period', 'category')
 # One list of statements per version. Never change a published version; add a new one, and take a backup before a step
 # that changes existing rows. The types money and number are for the extended profile fields (#10).
@@ -166,10 +169,18 @@ def _identity(row):
         value, origin = index.get(key), (row.get('herkunft') or {}).get(key) or {}
         page = origin.get('belegseite')
         candidates = row.get('sender_question') or [] if field == 'sender' else []
+        doubt = row.get('dokumentart_konflikt') if field == 'document_type' else None
+        if doubt:
+            candidates = [doubt['vorschlag']] if doubt.get('vorschlag') else []
         if not value:
             yield _value(field, 'missing', check_result='failed' if row.get('model') else None)
             continue
-        status = 'conflicting' if candidates or field in _in_conflict(row) else 'confirmed' if holds else 'uncertain'
+        if doubt and doubt.get('gegenbeleg') == 'unbelegt':
+            status = 'uncertain'        # the document does not name this type, but does not contradict it either
+        elif doubt or candidates or field in _in_conflict(row):
+            status = 'conflicting'
+        else:
+            status = 'confirmed' if holds else 'uncertain'
         yield _value(
             field,
             status,
@@ -184,6 +195,7 @@ def _identity(row):
             proposed_by=origin.get('vorschlag_modell'),
             checked_by=origin.get('gegengeprueft_von'),
             check_result='passed' if status == 'confirmed' else 'failed',
+            reason='DOKUMENTART_NICHT_BELEGT' if doubt else None,
         )
 
 
@@ -234,14 +246,15 @@ def _period(row):
     if not profile:
         return _value('period', 'not_applicable')
     if profile['status'] == 'angewendet':
+        doubt = bool(row.get('dokumentart_konflikt'))       # the period follows from the type being a payslip
         return _value(
             'period',
-            'confirmed',
+            'uncertain' if doubt else 'confirmed',
             value=profile['periode'],
             precision=_precision(profile['periode']),
             method='rule',
             rule='payslip',
-            check_result='passed',
+            check_result='failed' if doubt else 'passed',
         )
     periods = profile.get('perioden') or []
     return _value(
@@ -383,6 +396,27 @@ def record(root, runs):
                 )
 
 
+def store(root, runs):
+    """Store runs that are already in a journal. The change they describe is complete, so a database that is locked or
+    damaged must not make it look failed: the runs are then added later, by `catch_up`."""
+    try:
+        record(root, runs)
+    except (sqlite3.Error, kdb.DbError, OSError):
+        (Path(root) / 'Programm' / PENDING).touch()
+
+
+def catch_up(root):
+    """Add the runs that could not be stored. If that fails again, they stay pending."""
+    pending = Path(root) / 'Programm' / PENDING
+    if not pending.exists():
+        return
+    try:
+        rebuild(root)
+        pending.unlink()
+    except (sqlite3.Error, kdb.DbError, OSError):
+        return
+
+
 def of_batch(root, journal):
     """The runs in the journal of a batch, with the path at which each document was filed."""
     return [
@@ -399,6 +433,8 @@ def rebuild(root):
         record(root, of_batch(root, base.read_json(file, {}) or {}))
     for entry in base.CorrectionJournal(root).entries():
         record(root, entry.get('history', []))
+    for file in sorted((program / 'Wiederholungen').glob('*.json')):
+        record(root, (base.read_json(file, {}) or {}).get('history', []))
 
 
 def trace(root, document):

@@ -1139,7 +1139,7 @@ class CorrectionJournal:
         if new:
             entry['history'] = entry.get('history', []) + new
             self.save(entry)
-            history.record(self.root, new)
+            history.store(self.root, new)
 
     def _sync_index(self, entry):
         """K18: Index in der Datenbank (Zwischenspeicher) nach der Rueckstellung an die Dateien anpassen. Ein Fehler hier
@@ -1252,6 +1252,8 @@ class CorrectionJournal:
                     continue  # K19: unterbrochener Vorgang einer anderen Installation - nie von hier aus fortsetzen
                 self._run_rollback(entry, mode)
                 out.append((entry['id'], entry['status']))
+            import history
+            history.catch_up(self.root)
         return out
 
     def incomplete(self):
