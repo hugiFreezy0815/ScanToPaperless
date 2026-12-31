@@ -978,7 +978,8 @@ class CorrectionJournal:
                 cur = kdb.kv_get(op['datei'], op['bereich'], op['schluessel'])
                 if cur != op['nachher'] and cur != op['vorher']:
                     conflicts.append(f"Datenbank: Eintrag {op['bereich']}/{op['schluessel'].replace(chr(31), '/')} wurde spaeter geaendert")
-        return conflicts
+        import sender_folders
+        return conflicts + sender_folders.undo_conflicts(self.root, [o for o in entry['schritte'] if o.get('erledigt')])
 
     @staticmethod
     def _backups(entry):

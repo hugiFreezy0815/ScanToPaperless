@@ -424,8 +424,44 @@ class MoveTest(Pipeline):
             folder, items = self.plan()
             self.assertEqual(items[0]['ausgeschlossen'], 'signiert')
             self.move.run(self.root, items, 'test', SENDER, folder)
+            findings = self.findings()
         self.assertTrue(self.pdf.exists())
         self.assertEqual(self.recorded(), {SENDER: 'Neu'})
+        self.assertEqual((findings.get('ORDNER_SIGNIERT'), findings.get('ORDNER_AUSSTELLER_ABWEICHEND')), (1, None))
+        self.assertIn('ORDNER_SIGNIERT', importlib.import_module('ki_scan_diagnose').BEFUND_CODES)
+
+    def test_folder_with_documents_left_is_not_given_to_another_sender(self) -> None:
+        self.short_names(**{SENDER.replace(' ', '_'): 'Neu', 'Dritter_AG': SENDER})
+        with patch.object(self.archive, 'write_check', return_value='signiert'):
+            folder, items = self.plan()
+            self.move.run(self.root, items, 'test', SENDER, folder)
+        for path in (self.documents / SENDER / 'defekt.pdf', self.documents / SENDER / '2026' / self.pdf.name):
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(b'x' if path.stem == 'defekt' else self.pdf.read_bytes())
+        self.pdf.unlink()
+        with self.assertRaisesRegex(self.folders.SenderFolderError, 'liegen noch Dokumente von "' + SENDER):
+            self.folders.target(self.root, 'Dritter AG', '2026-01-01')
+        self.short_names(Dritter_AG=SENDER)
+        self.assertEqual(self.folders.present_name(self.root, SENDER), SENDER)      # its own documents do not count
+
+    def test_undo_is_refused_when_another_sender_has_the_old_folder(self) -> None:
+        self.short_names(**{SENDER.replace(' ', '_'): 'Neu', 'Dritter_AG': SENDER})
+        folder, items = self.plan()
+        [result], correction = self.move.run(self.root, items, 'test', SENDER, folder)
+        self.folders.prepare(self.root, 'Dritter AG', self.folders.target(self.root, 'Dritter AG', '2026-01-01'))
+        self.assertIn('Dritter AG', ' '.join(self.journal.preview_undo(correction)['probleme']))
+        with self.assertRaisesRegex(self.base.Conflict, 'gehoert inzwischen "Dritter AG"'):
+            self.journal.undo(correction)
+        self.assertEqual((Path(result['pfad']).exists(), self.pdf.exists()), (True, False))
+        self.assertEqual(self.recorded(), {SENDER: 'Neu', 'Dritter AG': SENDER})
+
+    def test_year_option_changed_after_the_preview(self) -> None:
+        self.folders.set_year_folder(self.root, True)
+        items = self.move.plan_years(self.root, *self.options)
+        self.folders.set_year_folder(self.root, False)
+        with self.assertRaisesRegex(self.archive.PlanOutdated, 'Jahresordner'):
+            self.move.run(self.root, items, 'test')
+        self.assertTrue(self.pdf.exists())
 
 
 class ButtonsTest(Base):

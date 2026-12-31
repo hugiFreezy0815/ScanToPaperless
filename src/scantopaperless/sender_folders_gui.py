@@ -71,7 +71,8 @@ class SenderFoldersBox:
             tree.insert('', 'end', values=(i['rel'], f"bleibt: {i.get('grund') or i['ausgeschlossen']}"))
         tree.pack(fill='both', expand=True)
         ttk.Label(win, text=f'{len(moved)} Dokument(e) werden verschoben, {len(kept)} bleiben. '
-                            'Kuenftige Dokumente folgen. Rueckgaengig im Reiter Korrekturen.').pack(anchor='w', padx=6)
+                            'Kuenftige Dokumente folgen. Die Dateinamen bleiben. '
+                            'Rueckgaengig im Reiter Korrekturen.').pack(anchor='w', padx=6)
 
         def run():
             try:
