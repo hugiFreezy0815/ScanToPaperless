@@ -252,4 +252,5 @@ placeholders are required, because a name must never lose the document type and 
 The template is stored as `name_template` in `namensprofile_v480.json`; K23 ignores it. It applies to future names only.
 
 The longest path (`path_limit`, 120 to 240 characters, default 240) is stored in the same file. More than 240 is not
-possible: many Windows programs fail above 260, and a backup adds its own folder.
+possible: many Windows programs fail above 260, and a backup adds its own folder. It also holds for names that the user
+types and for moves to another folder; such a document is left out of the correction with a message.

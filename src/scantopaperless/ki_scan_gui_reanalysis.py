@@ -16,7 +16,8 @@ import ki_scan_db as kdb
 STATUS_DE = best.STATE_DE
 GRUND_DE = {'gesperrt': 'Datei ist gerade geoeffnet oder gesperrt', 'keine_auswahl': 'keine Felder ausgewaehlt',
             'quelle_geaendert': 'Dokument wurde inzwischen geaendert', 'kein_ergebnis': 'kein Ergebnis vorhanden',
-            'dokumentart_unbekannt': 'Dokumentart steht nicht in der Liste (Tab Dokumentarten)'}
+            'dokumentart_unbekannt': 'Dokumentart steht nicht in der Liste (Tab Dokumentarten)',
+            'angabe_unbrauchbar': 'eine Angabe enthaelt keinen verwertbaren Text'}
 
 
 def fmt_duration(s):

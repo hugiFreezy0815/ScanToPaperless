@@ -997,6 +997,11 @@ def complete_part(root, journal, token, part_id, path):
     entry = journal.data['teile'].get(part_id) or {}
     journal.published(part_id, path, entry.get('art', 'nachgetragen'))
     notes = []
+    if entry.get('status') == 'wird_veroeffentlicht':       # the run ended before it could check the stored file
+        try:
+            stored_file.check(path, entry['ordner'], entry['stem'])
+        except stored_file.MismatchError:
+            notes.append('abweichende_ablage')      # it stays: the user may have moved it since; the consistency check lists it
     if Path(path).parent.resolve().is_relative_to((Path(root) / '02_Pruefen').resolve()) or entry.get('art') == 'pruefung':
         side = Path(path).with_suffix(REVIEW_SUFFIX)
         if not side.exists():
@@ -1078,9 +1083,13 @@ def publish_part(journal, item, kind, src, folder, stem, record=None, decisions=
     dest = publish(src, folder, stem)
     try:
         stored_file.check(dest, folder, stem)
-    except stored_file.MismatchError:
-        if dest.is_file() and digest(dest) == digest(src):      # only the copy just written
-            base.when_unlocked(dest.unlink)
+    except stored_file.MismatchError as exc:
+        if dest.is_file():
+            if digest(dest) == digest(src):      # only the copy just written
+                base.when_unlocked(dest.unlink)
+        elif renamed := next((p.name for p in folder.glob('*.pdf') if digest(p) == digest(src)), ''):
+            # Another program renamed it. It is not removed, because that program or the user may still need it.
+            raise stored_file.MismatchError(f'{exc}; eine Kopie liegt dort als {renamed}') from exc
         raise
     _fault('nach_ablage')
     journal.published(item['part_id'], dest, kind)

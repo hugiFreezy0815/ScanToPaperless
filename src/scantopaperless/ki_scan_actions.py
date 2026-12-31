@@ -98,11 +98,14 @@ def review_documents(root):
         data = base.read_json(side, {}) if side else {}
         data = data if isinstance(data, dict) else {}
         code = data.get('grund_code') or 'UNBEKANNT'
+        reason = REASON_TEXT.get(code, data.get('grund') or code)
+        if code == 'TECHNISCHER_FEHLER' and data.get('grund'):
+            reason += f": {data['grund']}"
         felder = data.get('felder') or {}
         proposal = (data.get('freigabe_hindernis') or {})
         pending = next((r['status'] for r in requests(root, ('angefordert', 'ergebnis_bereit')) if r['quelle'] == str(pdf)), '')
         out.append({'pdf': pdf, 'sidecar': side, 'daten': data, 'grund_code': code, 'erneute_analyse': pending,
-                    'grund': REASON_TEXT.get(code, data.get('grund') or code),
+                    'grund': reason,
                     'werte': {k: (felder.get(k) or {}).get('wert', '') for k in ('absender', 'dokumentart', 'betreff', 'datum')},
                     'kategorie': felder.get('kategorie') or {}, 'hindernis': proposal,
                     'datum_vorschlag': data.get('datum_vorschlag') if isinstance(data.get('datum_vorschlag'), dict) else {},
