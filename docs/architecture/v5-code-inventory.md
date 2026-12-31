@@ -106,6 +106,8 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `sender_folder_move` | 52 | Moves filed documents on request after a new short name or a change of the year option | **Reuse** | #8 |
 | `sender_folders_gui` | 86 | Buttons for the sender folders | **Reuse** | #8 |
 | `pdf_fields` | 37 | Cleaned metadata values and the standard PDF fields (title, author, subject, keywords) | **Reuse** | #8, #14 |
+| `name_template` | 72 | Template for the last part of a file name: document type, subject, fixed words | **Reuse** | #8 |
+| `name_template_gui` | 36 | Row to change the template, with a preview while typing | **Reuse** | #8 |
 | `document_types_gui` | 113 | Tab to edit the list | **Reuse** | #6 |
 | `ki_scan_text_v46` | 81 | Text windows; moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_date` | 91 | Date evidence recognition | **Reuse** | #6 |

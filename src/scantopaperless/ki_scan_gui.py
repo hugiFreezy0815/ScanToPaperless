@@ -16,6 +16,8 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 import pymupdf
 from document_types_gui import DocumentTypesTab
 from sender_folders_gui import SenderFoldersBox
+from name_template_gui import NameTemplateRow
+import name_template
 import archive_location
 import ki_scan_actions as actions
 import ki_scan_archive as arc
@@ -223,7 +225,7 @@ def scroll_x(widget):
             widget.column(c, stretch=False)
 
 
-class App(DocumentTypesTab, SenderFoldersBox, k16.K16Mixin, k15.K15Mixin, tk.Tk):
+class App(DocumentTypesTab, NameTemplateRow, SenderFoldersBox, k16.K16Mixin, k15.K15Mixin, tk.Tk):
     ROOT, PROGRAM = ROOT, PROGRAM
     PagePreviewClass = PagePreview
     split_panes = staticmethod(split)
@@ -975,6 +977,7 @@ class App(DocumentTypesTab, SenderFoldersBox, k16.K16Mixin, k15.K15Mixin, tk.Tk)
         ttk.Checkbutton(f, text='Einheitliche Namen fuer Lohnabrechnungen: "Lohnabrechnung <Monat> <Jahr>" ohne Empfaengername '
                                 '(nur neue Dokumente; Monat nur, wenn er im Dokument steht)',
                         variable=self.payroll_profile, command=self.save_payroll_profile).pack(anchor='w', pady=(4, 0))
+        self.build_name_template(f)
         # K11: Kurznamensregister (nur Dateiname; Ordner, Register und XMP behalten den vollen Namen)
         box = ttk.LabelFrame(f, text='Kurznamen fuer Absender (nur kuenftige Dateinamen; bestehende Dateien bleiben)', padding=6)
         box.pack(fill='x', pady=6)
@@ -1235,11 +1238,8 @@ class App(DocumentTypesTab, SenderFoldersBox, k16.K16Mixin, k15.K15Mixin, tk.Tk)
     def save_payroll_profile(self):
         """K23 (F18/F20): eigene Datei mit Ruecknahme ueber den Reiter Korrekturen."""
         try:
-            base.assert_writable(ROOT)
-            path = PROGRAM / naming.PROFILE_FILE
-            value = {'lohnabrechnung': bool(self.payroll_profile.get())}
-            with base.CorrectionJournal(ROOT).transaction('einstellungen', 'Namensprofil Lohnabrechnung geaendert') as tx:
-                tx.json_file(path, lambda: base.atomic_json(path, value))
+            name_template.update(ROOT, {'lohnabrechnung': bool(self.payroll_profile.get())},
+                                 'Namensprofil Lohnabrechnung geaendert')
         except Exception as exc:
             self.payroll_profile.set(naming.load_profiles(ROOT)['lohnabrechnung'])
             self.error(exc)
