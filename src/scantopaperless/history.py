@@ -181,12 +181,12 @@ def _identity(row):
             yield _value(field, 'missing', check_result='failed' if row.get('model') else None)
             continue
         unknown = field == 'document_type' and row.get('document_type_unknown')
-        if unknown or (doubt and doubt.get('gegenbeleg') == 'unbelegt'):
+        if doubt and doubt.get('gegenbeleg') == 'unbelegt':
             status = 'uncertain'        # the document does not name this type, but does not contradict it either
         elif doubt or candidates or field in _in_conflict(row):
             status = 'conflicting'
         else:
-            status = 'confirmed' if holds else 'uncertain'
+            status = 'confirmed' if holds and not unknown else 'uncertain'
         yield _value(
             field,
             status,
@@ -201,7 +201,7 @@ def _identity(row):
             proposed_by=origin.get('vorschlag_modell'),
             checked_by=origin.get('gegengeprueft_von'),
             check_result='passed' if status == 'confirmed' else 'failed',
-            reason='DOKUMENTART_UNBEKANNT' if unknown else 'DOKUMENTART_NICHT_BELEGT' if doubt else None,
+            reason='DOKUMENTART_NICHT_BELEGT' if doubt else 'DOKUMENTART_UNBEKANNT' if unknown else None,
         )
 
 

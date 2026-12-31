@@ -172,6 +172,17 @@ class PipelineTest(Base):
         preview = self.actions.preview_review(self.root, item, values, config, settings)
         self.assertIn('_Kontoauszug-', preview['stem'])
 
+    def test_contradiction_counts_more_than_an_unknown_type(self) -> None:
+        row = {'index': {'dokumentart': 'Zettel'}, 'status': 'IDENTITY_VALID', 'identity_verified': True,
+               'document_type_unknown': 'Zettel'}
+        for doubt, expected in ((None, ('uncertain', 'DOKUMENTART_UNBEKANNT')),
+                                ({'gegenbeleg': 'unbelegt'}, ('uncertain', 'DOKUMENTART_NICHT_BELEGT')),
+                                ({'gegenbeleg': 'ueberschrift'}, ('conflicting', 'DOKUMENTART_NICHT_BELEGT'))):
+            with self.subTest(doubt):
+                run = self.history.analysis('r', 'd', {**row, 'dokumentart_konflikt': doubt})
+                kind = next(v for v in run['values'] if v['field'] == 'document_type')
+                self.assertEqual((kind['status'], kind['reason']), expected)
+
     def test_reanalysis_uses_the_list(self) -> None:
         pdf = self.process(PAYSLIP, enabled=False)
         self.types.data['enabled'] = True
