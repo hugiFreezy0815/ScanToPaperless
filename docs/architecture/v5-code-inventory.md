@@ -101,6 +101,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `possible_duplicates` | 69 | Compares a document with filed documents of the same date and sender; nearly the same text sends it to review with the name of the filed document | **Reuse** | #4, #13 |
 | `history` | 522 | Decision history in the program database: per run and field the value, status, source, candidates, check and correction; restored from the journals if the database is lost | **Reuse** | #5 |
 | `document_types` | 233 | Controlled list of document types with synonyms and the period rule; maps the AI's words to one entry or to review. Off until turned on, because rules of a V4.8 archive use free texts; the migration (#15) turns it on | **Reuse** | #6 |
+| `archive_location` | 84 | Where the filed documents are: `01_Fertig` or a separate folder (D-06), with the checks that protect it | **Reuse** | #8 |
 | `document_types_gui` | 113 | Tab to edit the list | **Reuse** | #6 |
 | `ki_scan_text_v46` | 81 | Text windows; moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_date` | 91 | Date evidence recognition | **Reuse** | #6 |

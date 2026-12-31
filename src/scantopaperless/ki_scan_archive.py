@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pymupdf
 
+import archive_location
 import archive_routing as archive
 import document_types
 import ki_scan_base as base
@@ -66,7 +67,7 @@ def now():
 
 
 def fertig(root):
-    return Path(root) / '01_Fertig'
+    return archive_location.folder(root)
 
 
 def is_temp(path):

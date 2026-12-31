@@ -34,6 +34,7 @@ from pathlib import Path
 
 VERSION = 'KI-Scan Diagnose V4.8.0'
 SCHEMA = 'ki-scan-diagnose-v480-1'
+import archive_location
 import ki_scan_base as kbase
 DEFAULT_ROOT = kbase.ROOT
 REPLACED = '[entfernt]'
@@ -907,7 +908,7 @@ def known_names(root, sidecars):
                     add(v)
         except (OSError, ValueError, AttributeError):
             continue
-    fertig = root / '01_Fertig'
+    fertig = archive_location.folder(root)
     if fertig.is_dir():
         for p in fertig.rglob('*'):
             add(p.stem if p.is_file() else p.name)

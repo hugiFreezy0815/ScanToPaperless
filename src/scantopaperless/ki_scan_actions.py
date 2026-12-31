@@ -126,7 +126,7 @@ def target_folder(root, route, entity, config, create=False):
     r = config['routes'].get(route)
     if not r:
         raise ActionError('Unbekannte Kategorie')
-    base_dir = Path(root) / '01_Fertig'
+    base_dir = arc.fertig(root)
     current = base_dir
     for seg in r['path']:
         part = entity if seg == '{entity}' else seg
@@ -260,7 +260,7 @@ def finalize_review(root, item, values, config, settings, kind='pruefung_abgesch
                            if values.get('datum_bewusst_unbekannt') and pv['index']['precision'] != 'day' else {}),
                         # K17: in der Pruefung wurden alle fachlichen Felder bestaetigt
                         'manualFields': 'absender,betreff,datum,dokumentart,kategorie'})
-            if item.get('sidecar') is None and Path(item['pdf']).resolve().is_relative_to((root / '01_Fertig').resolve()):
+            if item.get('sidecar') is None and Path(item['pdf']).resolve().is_relative_to(arc.fertig(root).resolve()):
                 arc.preserve_origin(item['pdf'], tmp)   # K15 (A07): Fremdes und Herkunft des Archivdokuments erhalten
             same = Path(item['pdf']).parent.resolve() == Path(folder).resolve() and Path(item['pdf']).stem == pv['stem']
             if same:
@@ -403,7 +403,7 @@ def supplement_list(root, include_unknown=False):
     data = _supplement(root)
     former = former_names(root)
     out = []
-    for pdf in sorted((Path(root) / '01_Fertig').rglob('*.pdf')):
+    for pdf in sorted(arc.fertig(root).rglob('*.pdf')):
         try:
             x = scan.read_xmp(pdf)
         except Exception:
@@ -551,7 +551,7 @@ def apply_renames(root, choices):
     Rueckgabe (Anzahl, Korrektur-IDs)."""
     _check(root)
     root = Path(root)
-    fertig = (root / '01_Fertig').resolve()
+    fertig = arc.fertig(root).resolve()
     archive_items, singles, ziele = [], [], set()
     settings = base.load_settings(root)
     config = cats.load_config(root, settings)
@@ -589,7 +589,7 @@ def apply_rename(root, pdf, new_stem):
         raise ActionError('Ungueltiger Dateiname')
     if (pdf.parent / (new_stem + '.pdf')).exists():
         raise ActionError('Dateiname bereits vorhanden')
-    if pdf.resolve().is_relative_to((Path(root) / '01_Fertig').resolve()):
+    if pdf.resolve().is_relative_to(arc.fertig(root).resolve()):
         settings = base.load_settings(root)
         items = arc.plan(root, [arc.rel_of(root, pdf)], {'dateiname': new_stem}, cats.load_config(root, settings), settings)
         if items[0]['ausgeschlossen']:
@@ -736,7 +736,7 @@ def merge_preview(root, source, target, verschiedene_aussteller=False):
     Verschiedene Aussteller werden ausgewiesen und nur mit ausdruecklicher Bestaetigung zusammengefuehrt. Der Zielordner
     muss eindeutig einer Kategorie entsprechen."""
     source, target = Path(source), Path(target)
-    base_dir = (Path(root) / '01_Fertig').resolve()
+    base_dir = arc.fertig(root).resolve()
     for p in (source, target):
         if not p.resolve().is_relative_to(base_dir) or not p.is_dir():
             raise ActionError('Ordner muessen im Archiv liegen')
@@ -778,7 +778,7 @@ def merge_execute(root, vorschau):
     # Hinweis (nicht Teil des Vorgangs): weitere Dateien im Zielordner, deren XMP einen anderen Pfad nennt
     other = 0
     touched = {Path(r['rel']).name for r in results if r['rel']} | {Path(r['duplikat_ziel']).name for r in results if r.get('duplikat')}
-    for p in (Path(root) / '01_Fertig' / items.target_rel).glob('*.pdf'):
+    for p in (arc.fertig(root) / items.target_rel).glob('*.pdf'):
         if p.name not in touched:
             try:
                 other += scan.read_xmp(p).get('archivePath', items.target_rel) not in ('', items.target_rel)
@@ -861,7 +861,7 @@ def requests(root, status=None):
     return out
 
 
-def _current_values(pdf):
+def _current_values(root, pdf):
     pdf = Path(pdf)
     if pdf.parent.name == '02_Pruefen':
         item = next((r for r in review_documents(Path(pdf).parents[1]) if r['pdf'] == pdf), None)
@@ -869,8 +869,7 @@ def _current_values(pdf):
             return dict(item['werte'], route=(item['kategorie'] or {}).get('route', ''), entity=(item['kategorie'] or {}).get('entity', ''),
                         status=item['daten'].get('status', ''), grund_code=item['grund_code'])
     item = xmp_item(pdf)
-    root = next((p for p in pdf.parents if p.name == '01_Fertig'), pdf.parent).parent
-    rel = pdf.parent.relative_to(root / '01_Fertig').as_posix() if pdf.parent.is_relative_to(root / '01_Fertig') else ''
+    rel = pdf.parent.relative_to(arc.fertig(root)).as_posix() if pdf.parent.is_relative_to(arc.fertig(root)) else ''
     return dict(item['werte'], route=item['kategorie']['route'], entity=item['kategorie']['entity'], status='abgelegt', grund_code='',
                 archivpfad=rel, dateiname=pdf.stem)
 
@@ -885,7 +884,7 @@ def request_reanalysis(root, pdf):
         if (status := scan.review_status(pdf)) in scan.TOO_LARGE:
             raise ActionError(scan.UNREADABLE[status])
         inside = pdf.resolve()
-        if not (inside.is_relative_to((root / '02_Pruefen').resolve()) or inside.is_relative_to((root / '01_Fertig').resolve())):
+        if not (inside.is_relative_to((root / '02_Pruefen').resolve()) or inside.is_relative_to(arc.fertig(root).resolve())):
             raise ActionError('Erneute Analyse nur fuer Dokumente in 02_Pruefen oder 01_Fertig')
         if any(r['quelle'] == str(pdf) for r in requests(root, ('angefordert', 'ergebnis_bereit'))):
             raise ActionError('Fuer dieses Dokument laeuft bereits eine erneute Analyse')
@@ -893,7 +892,7 @@ def request_reanalysis(root, pdf):
         path = root / 'Programm' / REQ_DIR / f'{rid}.json'
         path.parent.mkdir(exist_ok=True)
         record = {'id': rid, 'status': 'angefordert', 'quelle': str(pdf), 'quelle_sha': base.sha256(pdf),
-                  'bereich': 'pruefung' if pdf.parent.name == '02_Pruefen' else 'archiv', 'alt': _current_values(pdf),
+                  'bereich': 'pruefung' if pdf.parent.name == '02_Pruefen' else 'archiv', 'alt': _current_values(root, pdf),
                   'zeit': dt.datetime.now().astimezone().isoformat(timespec='seconds')}
         with base.CorrectionJournal(root).transaction('erneute_analyse_angefordert', pdf.name, quelle=str(pdf)) as tx:
             tx.json_file(path, lambda: base.atomic_json(path, record))

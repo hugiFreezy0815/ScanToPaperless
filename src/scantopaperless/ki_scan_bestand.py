@@ -167,7 +167,7 @@ def consistency(root, cfg, settings, rels=None):
                      'name_date': x.get('fileNameDate')}
                 a['precision'] = actions.date_precision(a['datum'])
                 vehicle = (x['entity'], x['entity']) if x.get('entity') and cfg['routes'].get(route, {}).get('entity') == 'text' else None
-                stem, _info = naming.stem_for(a, root / '01_Fertig' / folder, settings, root, short_names=short, vehicle=vehicle)
+                stem, _info = naming.stem_for(a, arc.fertig(root) / folder, settings, root, short_names=short, vehicle=vehicle)
                 if stem != name and not name.startswith(stem + '_0'):
                     add('NAME_REGELN_ABWEICHEND', stem)
             except Exception:
@@ -273,7 +273,7 @@ def checked(root):
 def open_requests(root):
     return {r.get('rel') or arc.rel_of(root, Path(r['quelle'])): r
             for r in actions.requests(root, ('angefordert', 'ergebnis_bereit', 'pausiert'))
-            if Path(r['quelle']).resolve().is_relative_to((Path(root) / '01_Fertig').resolve())}
+            if Path(r['quelle']).resolve().is_relative_to(arc.fertig(root).resolve())}
 
 
 def select(root, cfg, art, wert='', von='', bis='', rels=None, registry=None, include_checked=False):
@@ -372,7 +372,7 @@ def request(root, rels, ocr='wiederverwenden', schutz=True, felder=None):
             x = arc.xmp_fields(_xml(pdf))
             rid = group + '-' + uuid.uuid4().hex[:6]
             rec = {'id': rid, 'art': ART, 'gruppe': group, 'status': 'angefordert', 'quelle': str(pdf), 'rel': rel,
-                   'quelle_sha': base.sha256(pdf), 'bereich': 'archiv', 'alt': actions._current_values(pdf), 'ocr': ocr,
+                   'quelle_sha': base.sha256(pdf), 'bereich': 'archiv', 'alt': actions._current_values(root, pdf), 'ocr': ocr,
                    'geschuetzt': protected_fields(x) if schutz else [], 'doc_id': arc.doc_id(x), 'zeit': now(),
                    'manuell_unklar': arc.manual_uncertainty(x) if schutz else []}
             if felder:

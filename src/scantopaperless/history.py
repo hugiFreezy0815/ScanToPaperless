@@ -16,6 +16,7 @@ import json
 import sqlite3
 from pathlib import Path
 
+import archive_location
 import ki_scan_base as base
 import ki_scan_db as kdb
 import ki_scan_naming as naming
@@ -366,8 +367,10 @@ def document_id(fields):
 
 
 def _relative(root, path):
-    path = Path(path)
-    return path.relative_to(root).as_posix() if path.is_relative_to(root) else path.name
+    try:
+        return archive_location.short_path(root, path)
+    except ValueError:
+        return Path(path).name
 
 
 # ---------------------------------------------------------------- database
