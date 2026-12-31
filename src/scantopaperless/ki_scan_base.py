@@ -28,8 +28,6 @@ import stored_file
 VERSION = 'KI-Scan V4.8.0'
 BUILD = 'V480-K24-20261229'  # eindeutige Build-Kennung (Auftrag K5 §8.4); VERSION bleibt fuer XMP/Kompatibilitaet
 SETTINGS_FILE = 'ki_scan_v480_einstellungen.json'
-OLD_SETTINGS = ('ki_scan_v473_einstellungen.json', 'ki_scan_v472_einstellungen.json', 'ki_scan_v471_einstellungen.json',
-                'ki_scan_v47_einstellungen.json')
 NAMES_FILE = 'namen_v472.json'
 REVIEW_SCHEMA = 'ki-scan-pruefung-v480-1'
 NS = 'urn:ki-scan:index:1'  # XMP namespace of every document already filed; never change it
@@ -156,15 +154,9 @@ def watcher_running(root):
 
 
 def load_settings(root):
-    prog = Path(root) / 'Programm'
-    path = prog / SETTINGS_FILE
+    path = Path(root) / 'Programm' / SETTINGS_FILE
     if not path.exists():
-        for old in OLD_SETTINGS:  # vor der Migration: alte Werte lesen, nichts schreiben
-            if (prog / old).exists():
-                path = prog / old
-                break
-        else:
-            return dict(DEFAULTS)
+        return dict(DEFAULTS)
     try:
         loaded = json.loads(path.read_text(encoding='utf-8-sig'))
     except ValueError as exc:

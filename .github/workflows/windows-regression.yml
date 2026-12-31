@@ -1,8 +1,7 @@
 name: windows-regression
 
 # Test level 2 (see README, "Test levels"): the regression suite once on Windows, for pull requests that change files of
-# the program package, and a new installation. Upgrades from old versions and the long run are part of level 3
-# (windows-acceptance.yml).
+# the program package, and a new installation. The control script and the long run are part of level 3 (windows-acceptance.yml).
 on:
   workflow_dispatch:
   pull_request:

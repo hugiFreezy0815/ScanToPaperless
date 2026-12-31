@@ -3,13 +3,16 @@ KI-Scan V4.8.0 K24 - Paket pruefen und Schritte ausfuehren (Windows PowerShell 5
 
   -Aktion Vorabcheck        nur Pruefsumme und alle Vorbedingungen der Testinstallation (aendert nichts)
   -Aktion Pruefen           Pruefsumme, Entpacken, Windows-Pruefung mit eigenen Testdaten (aendert keine Installation)
-  -Aktion Testinstallation  Vollsicherung der Testinstallation, Rueckstellprobe, Installation, Archivvergleich
+  -Aktion Testinstallation  leeres Ziel: neue Installation (braucht -Archiv, zum Beispiel H:\DigitalDocuments);
+                            vorhandenes V5: Vollsicherung, Rueckstellprobe, Update, Archivvergleich
   -Aktion Sicherung         nur Vollsicherung der Testinstallation mit Rueckstellprobe
   -Aktion Rueckstellung     Testinstallation sichern und auf den vorherigen Stand zuruecksetzen
   -Aktion Testdaten         synthetische Dokumente und Vergleichsliste fuer die fachliche Abnahme erzeugen;
                             legt eine Scan-PDF im Archiv der TESTINSTALLATION ab
-  -Aktion Messung           K22 gegen K24: elf synthetische Monatsabrechnungen mit der echten lokalen KI (mehrere
-                            Stunden; aendert keine Installation; braucht zusaetzlich das K22-Paket)
+  -Aktion Messung           elf synthetische Monatsabrechnungen mit der echten lokalen KI (kann Stunden dauern;
+                            aendert keine Installation)
+
+Versionen bis K23 werden nicht aktualisiert: V5 kommt in einen eigenen, neuen Ordner.
 
 Jeder Lauf schreibt ein eigenes Protokoll und einen Abschlussbericht. Die Produktion wird nur gelesen; ihr
 Bestand wird vor und nach jedem Lauf verglichen. Eine abweichende Pruefsumme kann nicht uebergangen werden.
@@ -21,7 +24,7 @@ Exitcode  0 = erfolgreich
           4 = Pruefung UNVOLLSTAENDIG, nicht freigabefaehig (nichts fehlgeschlagen, aber Pflichtpruefungen offen)
           5 = Messung mit Abweichung (Zuordnung nicht bestaetigt, siehe Messbericht)
 
--Aktion Pruefen allein ergibt nie einen Freigabenachweis: Der Skripttest selbst (F05), die Upgradewege und der
+-Aktion Pruefen allein ergibt nie einen Freigabenachweis: Der Skripttest selbst (F05), Installation und Update (W11) und der
 Rechnerneustart gehoeren nicht dazu und stehen im Pruefbericht als offen (Exitcode 4).
 #>
 [CmdletBinding()]
@@ -29,10 +32,10 @@ param(
     [ValidateSet('Vorabcheck', 'Pruefen', 'Testinstallation', 'Sicherung', 'Rueckstellung', 'Testdaten', 'Messung')]
     [string]$Aktion = 'Pruefen',
     [string]$Zip = '',
-    [string]$VergleichsZip = '',
     [string]$Ziel = 'H:\KI-Scan-Test',
     [string]$Produktion = 'H:\KI-Scan',
-    [string]$ProduktionBuild = 'V480-K14-20261220',
+    [string]$Archiv = '',
+    [string]$Ollama = '',
     [switch]$OhneProduktion,
     [string]$Python = 'H:\KI-Scan\Programm\.venv\Scripts\python.exe',
     [string]$Arbeitsordner = '',
@@ -47,10 +50,7 @@ $env:PYTHONIOENCODING = 'utf-8'
 
 $Paketpruefsumme = '@@PAKET_SHA256@@'          # wird beim Erstellen der Lieferung eingesetzt
 $Paketname = 'KI-Scan-V480-K24.zip'
-$K22Pruefsumme = 'cd3f10e717c2a8fe0502b0724885e9ca5422533e9ec90ddaf70eefd5c8812a60'
 $NeuerBuild = 'V480-K24-20261229'
-$Ausgangsbuilds = @('V480-K14-20261220', 'V480-K21-20261222', 'V480-K22-20261222', 'V480-K23-20261223',
-                   'V480-K24-20261229')
 
 $Beginn = Get-Date
 $Kennung = $Beginn.ToString('yyyyMMdd-HHmmss') + '-' + $PID + '-' + [guid]::NewGuid().ToString('N').Substring(0, 6)
@@ -135,14 +135,17 @@ function Liegt-In([string]$Unterordner, [string]$Ordner) {
 }
 
 function Build-Von([string]$Basis) {
-    # Bis K23 heisst die Datei ki_scan_base_v480.py. Der alte Name geht vor: beide gibt es nur nach einer aelteren Installation.
-    # Neben ki_scan_v473.py ist ki_scan_base.py nur ein Rest: dann laeuft V4.7.3 (ohne Build).
-    $datei = @('ki_scan_base_v480.py', 'ki_scan_v473.py', 'ki_scan_base.py') | ForEach-Object { [IO.Path]::Combine($Basis, 'Programm', $_) } |
-        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
-    if (-not $datei -or $datei.EndsWith('ki_scan_v473.py')) { return '' }
+    $datei = [IO.Path]::Combine($Basis, 'Programm', 'ki_scan_base.py')
+    if (-not (Test-Path -LiteralPath $datei -PathType Leaf)) { return '' }
     $treffer = Select-String -LiteralPath $datei -Pattern "^BUILD = '([^']+)'" | Select-Object -First 1
     if ($null -eq $treffer) { return '' }
     return $treffer.Matches[0].Groups[1].Value
+}
+
+function Programmdateien([string]$Basis, [string]$Muster) {
+    $ordner = Join-Path $Basis 'Programm'
+    if (-not (Test-Path -LiteralPath $ordner -PathType Container)) { return 0 }
+    return @(Get-ChildItem -LiteralPath $ordner -File -Filter $Muster).Count
 }
 
 function Keine-Verknuepfung([string[]]$Ordner) {
@@ -209,6 +212,7 @@ $script:Sicherung = ''
 $inventarVorher = ''
 $archivVorher = ''
 $zielBuildVorher = ''
+$neu = $false
 $schreibend = @('Testinstallation', 'Sicherung', 'Rueckstellung') -contains $Aktion
 try {
     Open-Protokoll
@@ -265,25 +269,40 @@ try {
     Keine-Verknuepfung @($Arbeitsordner, $SicherungNach)
     if ($Produktion -and ($Aktion -ne 'Pruefen' -or (Test-Path -LiteralPath $Produktion))) {
         Keine-Verknuepfung @($Produktion, "$Produktion\Programm", "$Produktion\01_Fertig", "$Produktion\02_Pruefen", "$Produktion\03_Originale")
-        $pb = Build-Von $Produktion
-        if ($pb -ne $ProduktionBuild) {
-            throw ('Produktion "' + $Produktion + '" hat den Stand "' + $pb + '" statt "' + $ProduktionBuild + '" (anderer Ordner: -Produktion; ohne Produktion: -OhneProduktion).')
+        if ((Programmdateien $Produktion 'ki_scan*.py') -eq 0) {
+            throw ('In "' + $Produktion + '" ist kein KI-Scan installiert (anderer Ordner: -Produktion; ohne Produktion: -OhneProduktion).')
         }
-        Protokoll ('Produktion: ' + $pb + ' (wird nur gelesen)')
+        Protokoll ('Produktion: ' + $Produktion + ' (wird nur gelesen)')
     }
     elseif (-not $Produktion) { Protokoll 'Ohne Produktion (-OhneProduktion).' }
     else { Protokoll ('Keine Produktion unter ' + $Produktion + ' - Bestandsvergleich entfaellt.') }
 
     $pruefeInstallation = $schreibend -or $Aktion -eq 'Vorabcheck'
     if ($pruefeInstallation) {
-        if (-not (Test-Path -LiteralPath (Join-Path $Ziel 'Programm') -PathType Container)) {
-            throw ('Keine Testinstallation in ' + $Ziel + '. Zuerst nach INSTALLATION_V480.md eine Testkopie anlegen.')
+        if ((Programmdateien $Ziel 'ki_scan_v4*.py') -gt 0) {
+            throw ('In ' + $Ziel + ' ist eine aeltere Version (bis K23) installiert. Sie wird nicht aktualisiert. Fuer V5 mit -Ziel einen neuen Ordner angeben.')
+        }
+        $unterbrochen = Test-Path -LiteralPath (Join-Path $Ziel 'Programm\installation.state.json')
+        $neu = (-not $unterbrochen) -and ((Programmdateien $Ziel 'ki_scan.py') -eq 0)
+        if ($neu -and @('Vorabcheck', 'Testinstallation') -notcontains $Aktion) { throw ('Keine Testinstallation in ' + $Ziel + '.') }
+        if ($neu -and -not $Archiv) {
+            throw 'Eine neue Installation braucht -Archiv mit dem Ordner fuer die abgelegten Dokumente, zum Beispiel H:\DigitalDocuments.'
+        }
+        if ($Archiv) {
+            $Archiv = Pfad $Archiv
+            if ($Produktion -and ((Liegt-In $Archiv $Produktion) -or (Liegt-In $Produktion $Archiv))) {
+                throw 'Der Archivordner darf nicht in der Produktion liegen.'
+            }
         }
         Keine-Verknuepfung @($Ziel, "$Ziel\Programm", "$Ziel\01_Fertig", "$Ziel\02_Pruefen", "$Ziel\03_Originale")
         $zielBuildVorher = Build-Von $Ziel
-        Protokoll ('Testinstallation: ' + $zielBuildVorher)
-        if ($Aktion -ne 'Rueckstellung' -and $Ausgangsbuilds -notcontains $zielBuildVorher) {
-            throw ('Ausgangsstand "' + $zielBuildVorher + '" der Testinstallation ist nicht freigegeben: ' + ($Ausgangsbuilds -join ', '))
+        if ($neu) {
+            if (-not $Ollama -and $Produktion) { $Ollama = Join-Path $Produktion 'Ollama' }
+            Protokoll ('Neue Installation in ' + $Ziel + ', Archiv ' + $Archiv + ', KI-Modelle ' + $Ollama)
+        }
+        else {
+            Protokoll ('Testinstallation: ' + $zielBuildVorher)
+            if ($Archiv -or $Ollama) { Protokoll 'Hinweis: -Archiv und -Ollama gelten nur fuer eine neue Installation; es gelten die Einstellungen der Testinstallation.' }
         }
         if ($Produktion) { Keine-offenen-Vorgaenge $Produktion }
         if ($Aktion -ne 'Rueckstellung') { Keine-offenen-Vorgaenge $Ziel }
@@ -303,12 +322,6 @@ try {
     }
 
     if ($Aktion -eq 'Messung') {
-        if (-not $VergleichsZip) { $VergleichsZip = Join-Path $PSScriptRoot 'KI-Scan-V480-K22.zip' }
-        if (-not (Test-Path -LiteralPath $VergleichsZip -PathType Leaf)) { throw ('Vergleichspaket fehlt: ' + $VergleichsZip) }
-        $VergleichsZip = (Resolve-Path -LiteralPath $VergleichsZip).ProviderPath
-        if ((Get-FileHash -LiteralPath $VergleichsZip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $K22Pruefsumme) {
-            throw 'Das Vergleichspaket ist nicht das gelieferte K22-Paket (Pruefsumme abweichend).'
-        }
         if (-not (Test-Path -LiteralPath (Join-Path $Ziel 'Programm') -PathType Container)) {
             throw ('Keine Testinstallation in ' + $Ziel + ' (Kategorien, Einstellungen und Ollama werden von dort gelesen).')
         }
@@ -348,31 +361,35 @@ try {
         Protokoll ('Vergleichsliste: ' + (Join-Path $daten 'Vergleichsliste_K23.txt'))
     }
     elseif ($Aktion -eq 'Messung') {
-        $k22 = Join-Path $Arbeitsordner ($Kennung + '-K22')
-        Expand-Archive -LiteralPath $VergleichsZip -DestinationPath $k22
         $bericht = Join-Path $berichtordner ('Messung_' + $Kennung)
-        Schritt 'Messlauf K22 gegen K24 (echte lokale KI; mehrere Stunden)' @((Join-Path $entpackt 'Messlauf.py'), '--paket', $k22, '--paket', $entpackt, '--ausgabe', $bericht, '--installation', $Ziel) @(0, 1)
+        Schritt 'Messlauf (echte lokale KI; kann Stunden dauern)' @((Join-Path $entpackt 'Messlauf.py'), '--paket', $entpackt, '--ausgabe', $bericht, '--installation', $Ziel) @(0, 1)
         if ($script:LetzterCode -eq 1) {
             if (-not (Test-Path -LiteralPath (Join-Path $bericht 'Messbericht_K23.txt'))) { throw 'Der Messlauf wurde nicht abgeschlossen.' }
             $befund = 5
-            $grund = 'Die Zuordnung weicht von der Referenz oder zwischen den Paketen ab (Messbericht, Zeilen ABWEICHUNG).'
+            $grund = 'Die Zuordnung weicht von der Referenz ab (Messbericht, Zeilen ABWEICHUNG).'
         }
         Protokoll ('Messbericht: ' + (Join-Path $bericht 'Messbericht_K23.txt'))
     }
     elseif ($schreibend) {
         [void][IO.Directory]::CreateDirectory($SicherungNach)
-        $datei = Join-Path $berichtordner ('archivliste-test_' + $Kennung + '.json')
-        Schritt 'Archivliste der Testinstallation (nur lesen)' @($installer, '--archivliste', $datei, '--ziel', $Ziel)
-        $archivVorher = $datei
+        $ordner = @()
+        if ($neu) {
+            $ordner = @('--archiv', $Archiv)
+            if ($Ollama) { $ordner += @('--ollama', $Ollama) }
+        }
+        else {
+            $datei = Join-Path $berichtordner ('archivliste-test_' + $Kennung + '.json')
+            Schritt 'Archivliste der Testinstallation (nur lesen)' @($installer, '--archivliste', $datei, '--ziel', $Ziel)
+            $archivVorher = $datei
+        }
         if ($Aktion -eq 'Testinstallation') {
-            Schritt 'Vorpruefung (aendert nichts)' @($installer, '--pruefen', '--ziel', $Ziel)
+            Schritt 'Vorpruefung (aendert nichts)' (@($installer, '--pruefen', '--ziel', $Ziel) + $ordner)
         }
         # Nach einem harten Abbruch sperrt die offene Installation jede Sicherung; zuerst deren eigener Ruecksprung.
-        $unterbrochen = Test-Path -LiteralPath (Join-Path $Ziel 'Programm\installation.state.json')
-        if (-not $unterbrochen) { Vollsicherung }
+        if (-not $unterbrochen -and -not $neu) { Vollsicherung }
         if ($Aktion -eq 'Testinstallation') {
             $script:Veraendernd = $true
-            Schritt 'Installation in der Testinstallation' @($installer, '--installieren', '--ziel', $Ziel)
+            Schritt 'Installation in der Testinstallation' (@($installer, '--installieren', '--ziel', $Ziel) + $ordner)
             if ((Build-Von $Ziel) -ne $NeuerBuild) { throw ('Nach der Installation ist nicht ' + $NeuerBuild + ' installiert.') }
             Schritt 'Stand nach der Installation' @($installer, '--vorschau', '--ziel', $Ziel)
         }
@@ -383,7 +400,7 @@ try {
         }
         elseif ($Aktion -eq 'Rueckstellung') {
             $script:Veraendernd = $true
-            Schritt 'Zuruecksetzen auf den vorherigen Stand' @($installer, '--zuruecksetzen', '--letzte', '--ziel', $Ziel)
+            Schritt 'Zuruecksetzen auf den vorherigen Stand' @($installer, '--zuruecksetzen', '--ziel', $Ziel)
         }
         Protokoll 'KI-Scan wurde NICHT automatisch gestartet.'
     }
@@ -424,7 +441,7 @@ finally {
     else { $abschluss.Add('Ergebnis: ABGEBROCHEN') }
     if ($grund) { $abschluss.Add('Grund: ' + $grund) }
     if ($ergebnis -eq 1) { $abschluss.Add('Es wurde keine Installation geaendert. Ursache beheben und denselben Befehl erneut ausfuehren.') }
-    if ($ergebnis -eq 2) { $abschluss.Add('Installation oder Rueckstellung war bereits gestartet: Stand zuerst pruefen (INSTALLATION_V480.md). Bei unterbrochener Installation: -Aktion Rueckstellung.') }
+    if ($ergebnis -eq 2) { $abschluss.Add('Installation oder Rueckstellung war bereits gestartet: Stand zuerst pruefen. Bei unterbrochener Installation: -Aktion Rueckstellung.') }
     if ($ergebnis -eq 3) { $abschluss.Add('Nichts weiter ausfuehren und melden.') }
     if ($zielBuildVorher) { $abschluss.Add('Testinstallation vorher: ' + $zielBuildVorher + ', jetzt: ' + (Build-Von $Ziel)) }
     if ($script:Sicherung) { $abschluss.Add('Vollsicherung: ' + $script:Sicherung) }

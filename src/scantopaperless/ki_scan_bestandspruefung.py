@@ -25,7 +25,6 @@ REGISTER = {
     'abgleich_offen_v480.json': {'eintraege': dict},
     'namen_v472.json': {},
     'migrationen.json': {'ausgefuehrt': dict},
-    'ki_scan_v473_einstellungen.json': {},
     'ki_scan_v480_einstellungen.json': {},
 }
 CACHE = ('archivindex_v480.json',)          # wird neu aufgebaut; nie ein Abbruchgrund
@@ -120,9 +119,8 @@ def _namen_und_einstellungen(prog, daten, fehler, hinweise, anzahl):
             anzahl['namen_v472.json'] = len(registry.data.get('absender', {}))
         except Exception as exc:
             fehler.append(f'namen_v472.json: ungueltig ({type(exc).__name__})')
-    # massgebend ist die Datei, die das Programm liest (V4.8.0, sonst V4.7.3)
-    name = next((n for n in ('ki_scan_v480_einstellungen.json', 'ki_scan_v473_einstellungen.json') if n in daten), None)
-    if name:
+    name = 'ki_scan_v480_einstellungen.json'
+    if name in daten:
         try:
             base.validate_settings(daten[name])
         except Exception as exc:

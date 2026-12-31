@@ -350,14 +350,10 @@ def read_sidecars(root, since, src):
 def read_config(root, src):
     prog = root / 'Programm'
     settings, routes, aliases = {}, [], 0
-    for name in ('ki_scan_v473_einstellungen.json', 'ki_scan_v472_einstellungen.json'):
-        try:
-            settings = json.loads((prog / name).read_text(encoding='utf-8-sig'))
-            src['einstellungen_gefunden'] = True
-            break
-        except (OSError, ValueError):
-            continue
-    else:
+    try:
+        settings = json.loads((prog / 'ki_scan_v480_einstellungen.json').read_text(encoding='utf-8-sig'))
+        src['einstellungen_gefunden'] = True
+    except (OSError, ValueError):
         src['fehlende_quellen'].append('Einstellungen')
     try:
         cfg = json.loads((prog / 'kategorien.json').read_text(encoding='utf-8-sig'))

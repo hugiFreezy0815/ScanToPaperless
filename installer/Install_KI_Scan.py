@@ -4,19 +4,20 @@ Aufruf aus dem entpackten Paketordner mit der bestehenden KI-Scan-Python-Umgebun
   python Install_KI_Scan.py --pruefen        Installationsvorpruefung (aendert nichts)
   python Install_KI_Scan.py --vorschau       Dry-Run: zeigt alle geplanten Aenderungen (aendert nichts)
   python Install_KI_Scan.py --installieren   Sicherung, Staging, Tests, Umschaltung, Migration, Pruefung
-  python Install_KI_Scan.py --zuruecksetzen  unterbrochene Installation wiederherstellen bzw. auf den Stand vor V4.8.0
-                                                   zuruecksetzen (unter V4.8.0 entstandene Daten werden bewahrt, R13)
+  python Install_KI_Scan.py --zuruecksetzen  unterbrochene Installation wiederherstellen bzw. auf den vorherigen
+                                                   Build zuruecksetzen (danach entstandene Daten werden bewahrt, R13)
 Optionen: --ziel PFAD (Standard H:\\KI-Scan; fuer die Testinstallation z.B. H:\\KI-Scan-Test)
           --archiv PFAD, --ollama PFAD (nur fuer eine neue Installation, mit --pruefen, --vorschau oder --installieren)
 
 Neue Installation, zum Beispiel:
   python Install_KI_Scan.py --installieren --ziel H:\ScanToPaperless --archiv H:\DigitalDocuments --ollama H:\KI-Scan\Ollama
 Der Archivordner steht danach in Programm\archive_location.json.
+Aeltere Versionen (V4.6 bis K23) werden nicht aktualisiert und nicht veraendert (D-14).
 
 Ablauf --installieren:
   1. Vorpruefung: Watcher/Verarbeitung, offene Vorgaenge, Sperrdateien, Python, Abhaengigkeiten, Speicher, Konfiguration, Modelle.
-  2. Sperren setzen (R13): Watcher-Sperre halten (V4.7.3 und V4.8.0 koennen nicht starten), installation.lock,
-     processing.pending.json (V4.7.3 verweigert die Verarbeitung auch nach hartem Abbruch), Zustand in
+  2. Sperren setzen (R13): Watcher-Sperre halten (KI-Scan kann nicht starten), installation.lock,
+     processing.pending.json (sperrt die Verarbeitung auch nach hartem Abbruch), Zustand in
      Programm\installation.state.json (Phase, Sicherung). Ein Abbruch wird bei --pruefen gemeldet und mit
      --zuruecksetzen behoben.
   3. Sicherung aller betroffenen Programm-, Einstellungs-, Register- und Konfigurationsdateien nach Sicherungen\\V480-<Zeit>.
@@ -68,34 +69,12 @@ NEW_FILES = ['ki_scan_base.py', 'ki_scan_ocr.py', 'ki_scan_model.py', 'ki_scan_r
              'archive_location.py', 'sender_folders.py', 'sender_folder_move.py', 'sender_folders_gui.py',
              'pdf_fields.py', 'name_template.py', 'name_template_gui.py', 'stored_file.py',
              'filing_decision.py', 'hidden_text.py', 'set_aside.py',
-             'set_aside_gui.py', 'category_review.py', 'category_review_gui.py']
-BASE_FILES = ['archive_routing.py', 'ki_scan_date.py']
-# Names of the program files up to K23. The update backs these files up, installs the new names and then removes the old
-# ones, so that an installation never holds both sets; a rollback brings them back from the backup.
-RENAMED = {
-    'archive_v4.py': 'archive_routing.py', 'ki_scan_v480.py': 'ki_scan.py', 'ki_scan_date_v46.py': 'ki_scan_date.py',
-    'ki_scan_names_v472.py': 'ki_scan_names.py', 'ki_scan_progress_v473.py': 'ki_scan_progress.py',
-    'ki_scan_gui_k15_v480.py': 'ki_scan_gui_archive.py', 'ki_scan_gui_k16_v480.py': 'ki_scan_gui_reanalysis.py',
-    'Selbsttest_Kategorien_V480.json': 'Selbsttest_Kategorien.json',
-    **{f'ki_scan_{name}_v480.py': f'ki_scan_{name}.py' for name in (
-        'actions', 'archive', 'base', 'benchmark', 'bestand', 'bestandspruefung', 'betrieb', 'categories', 'control', 'core',
-        'db', 'diagnose', 'gui', 'ids', 'learning', 'model', 'naming', 'ocr', 'rollen', 'rules', 'scoring', 'temp', 'ursache')},
-    **{f'Selbsttest_{name}_V480.py': f'Selbsttest_{name}.py' for name in ('Diagnose', 'K22', 'K23', 'KI_Scan', 'Pruefbericht')}}
-# Program files of V4.6 to V4.7.3 without a successor. They need modules that no longer exist under their old names.
-REMOVED = ['Install_KI_Scan_V473.py', 'Install_KI_Scan_V4732.py', 'Selbsttest_Diagnose_V4732.py', 'Selbsttest_KI_Scan_V473.py',
-           'ki_scan_analysis_v46.py', 'ki_scan_category_v46.py', 'ki_scan_control_v473.py', 'ki_scan_core_v473.py',
-           'ki_scan_diagnose_v4732.py', 'ki_scan_final_v46.py', 'ki_scan_identity_v46_r26.py', 'ki_scan_ocr_repair_v46.py',
-           'ki_scan_ocr_v46.py', 'ki_scan_quality_v46_r24.py', 'ki_scan_retry_v46.py', 'ki_scan_review_v46.py',
-           'ki_scan_scoring_v473.py', 'ki_scan_text_v46.py', 'ki_scan_v45.py', 'ki_scan_v46.py', 'ki_scan_v473.py']
-OLD_FILES = [*RENAMED, *REMOVED]
-V473_CORE_HASH = '8e6cf5f7f44ce1a2aa2fed40bc2dd7fc96090f106ac14824ca6b5fba5e38d733'
-DATA_FILES = ['ki_scan_v473_einstellungen.json', 'ki_scan_v480_einstellungen.json', 'namen_v472.json', 'kategorien.json',
+             'set_aside_gui.py', 'category_review.py', 'category_review_gui.py', 'archive_routing.py', 'ki_scan_date.py']
+DATA_FILES = ['ki_scan_v480_einstellungen.json', 'namen_v472.json', 'kategorien.json',
               'kategorie_lernen_v480.json', 'ergaenzungen_v480.json', 'abkuerzungen_v480.json', 'migrationen.json', 'korrekturen_v480.jsonl',
               'kurznamen_v480.json', 'namensprofile_v480.json', 'document_types.json', 'archive_location.json', 'sender_folders.json',
               # K15 (Sicherung/Rueckstellung; der Archivindex ist ein Zwischenspeicher und wird neu aufgebaut)
               'kategorien_benutzer_v480.json', 'ablageregeln_v480.json', 'archivbestand_v480.json', 'abgleich_offen_v480.json']
-OLD_CMDS = ['KI-Scan-V473-starten.cmd', 'KI-Scan-V473-beenden.cmd', 'KI-Scan-V473-Diagnose.cmd', 'KI-Scan-V473-nur-27b.cmd',
-            'KI-Scan-V473-Bewertung.cmd', 'KI-Scan-V473-Nachbewertung.cmd', 'KI-Scan-V473-Namen.cmd', 'KI-Scan-V473-Namen-rueckgaengig.cmd']
 MODELS = ('qwen3.5/9b', 'qwen3.5/27b')
 MIGRATIONS = ['M480-01-einstellungen', 'M480-02-ordner', 'M480-03-ergaenzungsliste', 'M480-04-lernregister', 'M480-05-abkuerzungen',
               'M480-06-startdateien', 'M480-07-standardwerte-k4', 'M480-08-ocr-modelle', 'M480-09-startdateien-k5',
@@ -105,6 +84,8 @@ DB_FILE = 'ki_scan_v480.sqlite'
 K15_SETTINGS = ('regeln_direkt', 'unterkategorien_automatisch', 'freigegebene_hauptkategorien', 'ki_kandidaten_max', 'abgleich_aktiv',
                 'abgleich_intervall')
 SETTINGS_FILE = 'ki_scan_v480_einstellungen.json'
+OLDER = ('In diesem Ordner ist eine aeltere Version (bis K23) installiert. Sie wird nicht aktualisiert und nicht veraendert. '
+         'V5 in einem eigenen Ordner neu installieren (--ziel, --archiv).')
 STAGING = '.staging-v480'
 
 
@@ -166,27 +147,14 @@ def ollama_dir(root):
 
 def detect(root):
     prog = root / 'Programm'
-    if (prog / 'ki_scan_v480.py').exists():
-        return 'V4.8.0'
-    # The update removes this file. Next to ki_scan.py it means that an older package went back to V4.7.3.
-    if (prog / 'ki_scan_v473.py').exists():
-        return 'V4.7.3' if text_hash(prog / 'ki_scan_v473.py') == V473_CORE_HASH else 'V4.7.3-veraendert'
-    if (prog / 'ki_scan.py').exists():
-        return 'V4.8.0'
-    if prog.exists() and any(prog.glob('ki_scan_v4*.py')):
+    if any(prog.glob('ki_scan_v4*.py')):        # V4.6 to K23 have the version in this file name
         return 'aelter'
-    return 'neu'
+    return 'V4.8.0' if (prog / 'ki_scan.py').exists() else 'neu'
 
 
 def installed_build(root):
-    """K15: installierter Build (z.B. V480-K14-20261220), nur gelesen."""
-    prog = Path(root) / 'Programm'
-    # Both names exist only if an older package was installed over a newer one; then the old name is the running program.
-    p = prog / 'ki_scan_base_v480.py'
-    if not p.exists():
-        if (prog / 'ki_scan_v473.py').exists():     # V4.7.3 is the running program, see detect
-            return ''
-        p = prog / 'ki_scan_base.py'
+    """K15: installierter Build (z.B. V480-K24-20261229), nur gelesen."""
+    p = Path(root) / 'Programm' / 'ki_scan_base.py'
     try:
         m = re.search(r"^BUILD = '([^']+)'", p.read_text(encoding='utf-8'), re.M)
         return m.group(1) if m else ''
@@ -266,9 +234,11 @@ def preflight(root, require_models=True, archive=None, ollama=None):
     prog = root / 'Programm'
     errors, notes, info = [], [], {'ausgangsversion': detect(root)}
     v = info['ausgangsversion']
-    if v in ('V4.7.3-veraendert', 'aelter'):
-        errors.append(f'Ausgangsversion {v}: nur ein unveraendertes V4.7.3 wird migriert (zuerst V4.7.3 installieren oder Abweichung klaeren)')
-    if v != 'neu' and (archive or ollama):
+    if v == 'aelter':
+        errors.append(OLDER)
+    if installed_build(root)[-8:] > BUILD[-8:]:
+        errors.append(f'Installiert ist ein neuerer Stand ({installed_build(root)}) als dieses Paket ({BUILD}).')
+    if v == 'V4.8.0' and (archive or ollama):
         errors.append('--archiv und --ollama gelten nur fuer eine neue Installation. Diese Installation hat ihre eigenen Einstellungen.')
     if watcher_running(prog):
         errors.append('KI-Scan laeuft (watcher.lock belegt). Zuerst beenden.')
@@ -343,7 +313,7 @@ def preflight(root, require_models=True, archive=None, ollama=None):
             archive_routing.load(prog / 'kategorien.json')
         except Exception as exc:
             errors.append('kategorien.json ungueltig: ' + type(exc).__name__)
-    for name in ('namen_v472.json', 'ki_scan_v473_einstellungen.json', 'ki_scan_v480_einstellungen.json'):
+    for name in ('namen_v472.json', 'ki_scan_v480_einstellungen.json'):
         p = prog / name
         if p.exists():
             try:
@@ -355,24 +325,21 @@ def preflight(root, require_models=True, archive=None, ollama=None):
         absent = [m for m in MODELS if not (lib / m).exists()]
         if absent:
             errors.append('KI-Modelle fehlen: ' + ', '.join(absent))
-    need = sum((prog / f).stat().st_size for f in BASE_FILES + NEW_FILES + OLD_FILES + DATA_FILES if (prog / f).exists())
-    need += sum((HERE / f).stat().st_size for f in NEW_FILES + BASE_FILES if (HERE / f).exists()) * 2
+    need = sum((prog / f).stat().st_size for f in NEW_FILES + DATA_FILES if (prog / f).exists())
+    need += sum((HERE / f).stat().st_size for f in NEW_FILES if (HERE / f).exists()) * 2
     need = int(need * 1.5) + 50 * 1024 * 1024
     free = shutil.disk_usage(root if root.exists() else root.anchor or '.').free
     info['speicher_benoetigt_mb'] = round(need / 1e6, 1)
     info['speicher_frei_mb'] = round(free / 1e6, 1)
     if free < need:
         errors.append(f'Zu wenig Speicher: benoetigt {need / 1e6:.0f} MB, frei {free / 1e6:.0f} MB')
-    for f in BASE_FILES:
-        for name in (f, *(old for old, new in RENAMED.items() if new == f)):
-            src, dst = HERE / f, prog / name
-            if dst.exists() and src.exists() and text_hash(src) != text_hash(dst):
-                errors.append(f'{name} weicht vom Auslieferungsstand ab (lokal veraendert?)')
     if v == 'neu':
         text = location().problem_for_new(root, archive) if archive else \
             'Eine neue Installation braucht den Ordner fuer die abgelegten Dokumente, zum Beispiel --archiv H:\\DigitalDocuments'
     else:
         text = location().problem(root)
+        if v == 'V4.8.0' and not text and not location().is_separate(root):
+            text = 'Diese Installation hat keinen eigenen Archivordner. Eine neue Installation in einem eigenen Ordner anlegen.'
     if text:
         errors.append(text)
     else:
@@ -384,7 +351,7 @@ def preflight(root, require_models=True, archive=None, ollama=None):
 def plan(root):
     prog = root / 'Programm'
     files = []
-    for f in NEW_FILES + BASE_FILES:
+    for f in NEW_FILES:
         dst = prog / f
         if not dst.exists():
             files.append((f, 'neu'))
@@ -404,10 +371,9 @@ def plan(root):
             d = '01_Fertig/' + first
             if d not in dirs:
                 dirs.append(d)
-    replaced = [f for f in OLD_FILES if (prog / f).exists()]
-    backups = [f for f in BASE_FILES + NEW_FILES + DATA_FILES + OLD_CMDS if (prog / f).exists()] + replaced
+    backups = [f for f in NEW_FILES + DATA_FILES if (prog / f).exists()]
     backups += startdateien(prog)   # K19: vorhandene Startdateien sichern - eine Rueckstellung stellt sie wieder her
-    return {'dateien': files, 'entfernt': replaced, 'migrationen_offen': [m for m in MIGRATIONS if m not in done], 'ordner_neu': dirs,
+    return {'dateien': files, 'migrationen_offen': [m for m in MIGRATIONS if m not in done], 'ordner_neu': dirs,
             'sicherung': backups, 'einstellungen': settings_preview(prog),
             'metadaten': 'Bestehende PDFs, XMP-Daten und Pruefdateien werden nur gelesen (Ergaenzungsliste); nichts wird veraendert.'}
 
@@ -415,13 +381,10 @@ def plan(root):
 def settings_preview(prog):
     sys.path.insert(0, str(HERE))
     import ki_scan_base as kbase
-    old = {}
-    for name in ('ki_scan_v480_einstellungen.json', 'ki_scan_v473_einstellungen.json'):
-        try:
-            old = json.loads((prog / name).read_text(encoding='utf-8-sig'))
-            break
-        except (OSError, ValueError):
-            continue
+    try:
+        old = json.loads((prog / SETTINGS_FILE).read_text(encoding='utf-8-sig'))
+    except (OSError, ValueError):
+        old = {}
     merged = kbase.validate_settings({k: v for k, v in old.items()})
     return {'uebernommen': {k: v for k, v in old.items() if not k.startswith('_')},
             'neu_mit_standard': {k: v for k, v in kbase.DEFAULTS.items() if k not in old}, 'ergebnis': merged}
@@ -449,13 +412,10 @@ def migrate(root, log):
         log(f'{mid}: {result}')
     if 'M480-01-einstellungen' not in state['ausgefuehrt']:
         target = prog / kbase.SETTINGS_FILE
-        old = kbase.read_json(prog / 'ki_scan_v473_einstellungen.json', {}) or {}
-        present = kbase.read_json(target, {}) or {}   # z.B. Testinstallation mit ollama_ordner (R05): hat Vorrang
-        source = {**old, **present}
-        merged = {**{k: v for k, v in source.items() if k.startswith('_')}, **kbase.validate_settings(source)}
+        present = kbase.read_json(target, {}) or {}   # z.B. ollama_ordner
+        merged = {**{k: v for k, v in present.items() if k.startswith('_')}, **kbase.validate_settings(present)}
         kbase.atomic_json(target, merged)
-        done('M480-01-einstellungen', f'{len(old)} Werte aus V4.7.3 und {len(present)} vorhandene Werte uebernommen, '
-                                      'neue Schalter mit Standardwerten')
+        done('M480-01-einstellungen', f'{len(present)} vorhandene Werte uebernommen, neue Schalter mit Standardwerten')
     if 'M480-02-ordner' not in state['ausgefuehrt']:
         import archive_routing
         cfg = archive_routing.load(prog / 'kategorien.json')
@@ -933,30 +893,6 @@ def restore(root, backup_dir, added, log, keep_changed=False):
     return {'behalten': kept, 'verschoben': moved, 'ordner': str(keep_dir) if (kept or moved) else ''}
 
 
-def restore_unlisted(root, backup_dir, log):
-    """Bring back V4.7.3 files that the installer of an older backup did not know and left in the program folder.
-
-    A later update removed them, so only its backup contains them. V4.7.3 does not start without them.
-    """
-    prog = root / 'Programm'
-    restored = []
-    for later in sorted((root / 'Sicherungen').glob('V480-Installation-*')):
-        if later.name <= backup_dir.name or not (later / 'manifest.json').is_file():
-            continue
-        hashes = json.loads((later / 'manifest.json').read_text(encoding='utf-8'))['dateien']
-        for f in REMOVED:
-            if f not in hashes or (prog / f).exists():
-                continue
-            tmp = prog / ('.' + f + '.restore')
-            shutil.copy2(later / f, tmp)
-            if sha(tmp) != hashes[f]:
-                raise InstallError('Sicherung beschaedigt: ' + f)
-            os.replace(tmp, prog / f)
-            restored.append(f)
-    if restored:
-        log(f'Aus spaeteren Sicherungen ergaenzt: {restored}')
-
-
 class Protokoll:
     """K20: Vollstaendiges Protokoll (UTF-8 mit BOM, damit Windows-Editoren und PowerShell Umlaute richtig anzeigen)."""
 
@@ -1092,7 +1028,14 @@ def run_tests(stage, root, log):
             log(f'{script}: ' + (out.strip().splitlines() or ['ok'])[-1])
 
 
+def refuse_older(root):
+    """An old version is not touched: no log, no lock, no backup in its folders (D-14)."""
+    if detect(Path(root)) == 'aelter':
+        raise InstallError(OLDER)
+
+
 def install(root, log=print, require_models=True, fail_after_switch=False, run_selftests=True, archive=None, ollama=None):
+    refuse_older(root)
     with protokolliert(root, 'Installation', log) as p:
         return _install(Path(root), p, require_models, fail_after_switch, run_selftests, archive, ollama)
 
@@ -1127,7 +1070,7 @@ def _install(root, log, require_models, fail_after_switch, run_selftests, archiv
             save_state(prog, phase='sicherung', version=VERSION, build=BUILD, sperren_vorhanden=guard.existed)
             bdir = backup(root, p['sicherung'], log)
             backup_db(root, bdir, log)      # K16: Datenbank vor dem Update (Backup-API, geprueft)
-            added = [f for f in NEW_FILES + BASE_FILES if not (prog / f).exists()]
+            added = [f for f in NEW_FILES if not (prog / f).exists()]
             save_state(prog, phase='staging', sicherung=str(bdir), hinzugefuegt=added)
             before = {str(x): sha(x) for x in archive_pdfs(root)}
             log(f'SHA-256 von {len(before)} Archiv-PDFs erfasst.')
@@ -1135,7 +1078,7 @@ def _install(root, log, require_models, fail_after_switch, run_selftests, archiv
             if stage.exists():
                 shutil.rmtree(stage)
             stage.mkdir()
-            for f in NEW_FILES + BASE_FILES + ['kategorien.json', 'Install_KI_Scan.py']:   # Installer nur zum Pruefen
+            for f in NEW_FILES + ['kategorien.json', 'Install_KI_Scan.py']:   # Installer nur zum Pruefen
                 shutil.copy2(HERE / f, stage / f)
                 if sha(HERE / f) != sha(stage / f):
                     raise InstallError('Staging fehlerhaft: ' + f)
@@ -1144,23 +1087,17 @@ def _install(root, log, require_models, fail_after_switch, run_selftests, archiv
             probemigration(root, log)          # K20: erst auf einer Kopie, dann am Bestand
             gelernt = bp.schnappschuss(root)
             save_state(prog, phase='umschaltung')
-            for i, f in enumerate(NEW_FILES + BASE_FILES):
+            for i, f in enumerate(NEW_FILES):
                 tmp = prog / ('.' + f + '.new')
                 shutil.copy2(stage / f, tmp)
                 os.replace(tmp, prog / f)
                 if i == 3:
                     _fault('umschaltung')
-            for f in p['entfernt']:             # in the backup made above
-                (prog / f).unlink(missing_ok=True)
-            _fault('entfernen')
             if fail_after_switch:
                 raise InstallError('Simulierter Fehler nach der Umschaltung')
             save_state(prog, phase='migration')
             migrate(root, log)
             _fault('migration')
-            for c in OLD_CMDS:
-                if (prog / c).exists():
-                    (prog / c).unlink()  # gesichert; verhindert versehentlichen Start der alten Version
             write_cmds(root)   # K19: bei jeder Installation passend zu DIESEM Bestand (kopierte Testinstallation!)
             log(f'Startdateien fuer {prog} geschrieben.')
             lost = bp.verluste(gelernt, root)  # K20: auch am echten Bestand nachweisen; sonst Rueckstellung
@@ -1214,14 +1151,14 @@ def recover_interrupted(root, log=print):
     return True
 
 
-def rollback(root, log=print, name=None, latest=False):
+def rollback(root, log=print, name=None):
+    refuse_older(root)
     with protokolliert(root, 'Rueckstellung', log) as p:
-        return _rollback(root, p, name, latest)
+        return _rollback(root, p, name)
 
 
-def _rollback(root, log, name, latest):
-    """Stellt den Stand vor V4.8.0 wieder her (Standard: juengste Sicherung, die vor V4.8.0 angelegt wurde) oder eine
-    bestimmte Sicherung. Unter V4.8.0 entstandene Lern- und Korrekturdaten werden bewahrt (R13).
+def _rollback(root, log, name):
+    """Stellt den vorherigen Build wieder her oder eine bestimmte Sicherung. Danach entstandene Lern- und Korrekturdaten werden bewahrt (R13).
     Nach einem harten Abbruch einer Installation wird zuerst der Abbruch zurueckgesetzt."""
     root = Path(root)
     prog = root / 'Programm'
@@ -1230,15 +1167,12 @@ def _rollback(root, log, name, latest):
     backups = sorted((root / 'Sicherungen').glob('V480-Installation-*'))
     if name:
         backups = [b for b in backups if b.name == name]
-    elif latest:
-        # K15: juengste Sicherung mit einem ANDEREN Build als dem installierten (z.B. K15 -> K14); wiederholte
+    else:
+        # K15: juengste Sicherung mit einem ANDEREN Build als dem installierten; wiederholte
         # Installationen desselben Builds legen eigene Sicherungen an und werden uebersprungen.
         current = installed_build(root)
         backups = [b for b in backups
                    if json.loads((b / 'manifest.json').read_text(encoding='utf-8')).get('build_vorher', '?') != current][-1:]
-    else:
-        older = [b for b in backups if not json.loads((b / 'manifest.json').read_text(encoding='utf-8'))['version_vorher'].startswith('V4.8')]
-        backups = older or backups
     if not backups:
         raise InstallError('Keine passende V4.8.0-Installationssicherung gefunden')
     bdir = backups[-1]
@@ -1247,10 +1181,9 @@ def _rollback(root, log, name, latest):
     if (prog / MARKER).exists() and 'installation' not in (prog / MARKER).read_text(encoding='utf-8'):
         raise InstallError('Offener Verarbeitungsvorgang; zuerst klaeren')
     manifest = json.loads((bdir / 'manifest.json').read_text(encoding='utf-8'))
-    added = [f for f in NEW_FILES + BASE_FILES if f not in manifest['dateien']]
+    added = [f for f in NEW_FILES if f not in manifest['dateien']]
     with Guard(prog, 'Rollback V4.8.0') as guard:
         result = restore(root, bdir, added, log, keep_changed=True)
-        restore_unlisted(root, bdir, log)
         guard.release_files()
     log(f'Zurueckgesetzt auf {manifest["version_vorher"]} {manifest.get("build_vorher", "")} (Sicherung {bdir.name}). '
         'Dokumente wurden nicht veraendert.')
@@ -1270,7 +1203,6 @@ def main(argv=None):
     g.add_argument('--startdateien', action='store_true', help='nur die Startdateien (KI-Scan-V480-*.cmd) dieses Bestands neu schreiben')
     g.add_argument('--vollsicherung', type=Path, metavar='ORDNER', help='vollstaendige gepruefte Sicherung des Bestands in ORDNER')
     g.add_argument('--sicherung-pruefen', type=Path, metavar='SICHERUNG', help='Rueckstellprobe in einen temporaeren Ordner (nur lesen)')
-    p.add_argument('--letzte', action='store_true', help='mit --zuruecksetzen: juengste Installation zuruecknehmen (z.B. K15 -> K14)')
     p.add_argument('--ziel', type=Path, default=Path(r'H:\KI-Scan'))
     p.add_argument('--archiv', type=Path, metavar='ORDNER', help='neue Installation: Ordner fuer die abgelegten Dokumente')
     p.add_argument('--ollama', type=Path, metavar='ORDNER', help='neue Installation: vorhandener Ollama-Ordner mit den KI-Modellen')
@@ -1315,6 +1247,7 @@ def main(argv=None):
             install(root, archive=a.archiv, ollama=a.ollama)
             return 0
         if a.startdateien:
+            refuse_older(root)
             if detect(root) != 'V4.8.0':
                 raise InstallError(f'Keine V4.8.0-Installation in {root}')
             write_cmds(root)
@@ -1370,7 +1303,7 @@ def main(argv=None):
             ok = not (res['geaendert'] or res['fehlt'])
             print('Archiv unveraendert (bis auf neue Dateien).' if ok else 'ABWEICHUNG im Archiv.')
             return 0 if ok else 2
-        rollback(root, name=a.sicherung, latest=a.letzte)
+        rollback(root, name=a.sicherung)
         return 0
     except InstallError as exc:
         print('ABBRUCH:', exc)

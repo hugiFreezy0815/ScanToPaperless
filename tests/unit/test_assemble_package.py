@@ -19,17 +19,17 @@ import assemble_package  # noqa: E402 - found through the path added above
 
 PRODUCT = REPOSITORY / 'src' / 'scantopaperless'
 INSTALLER = REPOSITORY / 'installer' / 'Install_KI_Scan.py'
-# Product files the V4.8.0 installer deliberately does not list in NEW_FILES or BASE_FILES.
+# Product files the V4.8.0 installer deliberately does not list in NEW_FILES.
 NOT_LISTED = {
     'kategorien.json',            # user configuration, handled separately
 }
 
 
 def _installer_files() -> set[str]:
-    """File names in NEW_FILES and BASE_FILES, read without running the installer."""
+    """File names in NEW_FILES, read without running the installer."""
     names: set[str] = set()
     for node in ast.parse(INSTALLER.read_text(encoding='utf-8')).body:
-        if isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', '') in ('NEW_FILES', 'BASE_FILES'):
+        if isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', '') == 'NEW_FILES':
             names.update(ast.literal_eval(node.value))
     return names
 
