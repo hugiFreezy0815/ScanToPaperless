@@ -21,7 +21,7 @@ class Facts:
     """What the analysis found. The defaults never allow filing."""
 
     problem: str = 'IDENTITAET_UNGEKLAERT'      # reason code of the analysis, '' if it found sender, type and subject
-    text_visible: bool = False      # no hidden text that the analysis could have read
+    text_visible: bool | None = False      # no hidden text that the analysis could have read; None: not checked
     sender_confirmed: bool = False      # by the user, also through a confirmed spelling
     type_in_doubt: bool = True
     name_has_date: bool = False     # a day, month or year that the document gives
@@ -48,7 +48,7 @@ class Decision:
 def decide(facts):
     checks = (
         (facts.problem, bool(facts.problem)),
-        ('TEXT_VERBORGEN', not facts.text_visible),
+        ('TEXT_VERBORGEN', not facts.text_visible and not (facts.text_visible is None and facts.problem)),
         ('ABSENDER_NEU', not facts.sender_confirmed),
         ('DOKUMENTART_NICHT_BELEGT', facts.type_in_doubt),
         ('DATUM_OFFEN', not facts.name_has_date),
