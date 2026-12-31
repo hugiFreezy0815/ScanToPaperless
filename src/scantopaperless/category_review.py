@@ -4,6 +4,7 @@ The category never keeps a document from being filed, so this list blocks nothin
 changes; its name and folder stay. All documents of one call are one correction.
 """
 
+import ki_scan as scan
 import ki_scan_archive as arc
 import ki_scan_categories as categories
 import ki_scan_ids as ids
@@ -24,7 +25,15 @@ def confirm(root, choices, config, settings):
     """Set the category of each document in `choices`, {path in the archive: (route, vehicle)}, as confirmed.
 
     Returns the paths that changed, the ID of the correction (None without a change) and {path: reason} of the others.
+    A document whose category was confirmed in the meantime keeps it.
     """
+    try:
+        return _confirm(root, choices, config, settings)
+    except arc.ArchiveOpError:      # a file changed after it was planned: nothing was written, so plan again once
+        return _confirm(root, choices, config, settings)
+
+
+def _confirm(root, choices, config, settings):
     items, left = [], {}
     for rel, (chosen, vehicle) in choices.items():
         route = categories.resolve(config, chosen) if chosen else None
@@ -38,6 +47,8 @@ def confirm(root, choices, config, settings):
         if item['ausgeschlossen']:
             code = item['ausgeschlossen']
             left[rel] = item.get('grund') or ids.GRUND.get(code, code)
+        elif scan.read_xmp(item['pdf']).get('categoryStatus') != 'unconfirmed':
+            left[rel] = 'Kategorie wurde inzwischen schon bestaetigt'
         else:
             items.append(item)
 
