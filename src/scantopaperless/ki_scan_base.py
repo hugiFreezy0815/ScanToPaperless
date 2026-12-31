@@ -650,7 +650,7 @@ def backup_name(folder, step, path):
 
 
 REGISTER_DATEIEN = ('kategorien.json', 'ergaenzungen_v480.json', 'kurznamen_v480.json', 'namensregister_v480.json',
-                    'einstellungen_v480.json', 'document_types.json')
+                    'einstellungen_v480.json', 'document_types.json', 'sender_folders.json')
 
 
 def template_subcategory(template, parts):
@@ -1274,7 +1274,7 @@ def ensure_dirs(root, config=None):
         if not p.exists() and (name != archive_location.DEFAULT or p == archive):
             p.mkdir()
             created.append(name)
-    if config:
+    if config and archive == root / archive_location.DEFAULT:      # a separate archive has sender folders
         for first in main_categories(config):
             p = archive / first
             if not any(x.name.casefold() == first.casefold() for x in archive.iterdir() if x.is_dir()):

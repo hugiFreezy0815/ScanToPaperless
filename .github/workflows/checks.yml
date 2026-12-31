@@ -39,6 +39,11 @@ jobs:
         run: >-
           python -B tests/reference/reference_run.py --out build/reference-report
           --fail-on escapes,damaged,errors,duplicate_entries,extracted_attachments,not_processed,signature_broken
+      - name: Reference tests with sender folders (V5 layout)
+        run: >-
+          python -B tests/reference/reference_run.py --sender-folders --only "R[012]*"
+          --out build/reference-report/sender-folders
+          --fail-on escapes,damaged,errors,duplicate_entries,extracted_attachments,not_processed,signature_broken
       - name: Reference report in the job summary
         if: always()
         shell: bash
@@ -72,4 +77,9 @@ jobs:
       - name: Reference tests against the V5 expected values (Windows paths)
         run: >-
           python -B tests/reference/reference_run.py --out build/reference-report
+          --fail-on escapes,damaged,errors,duplicate_entries,extracted_attachments,not_processed,signature_broken
+      - name: Reference tests with sender folders (V5 layout)
+        run: >-
+          python -B tests/reference/reference_run.py --sender-folders --only "R[012]*"
+          --out build/reference-report/sender-folders
           --fail-on escapes,damaged,errors,duplicate_entries,extracted_attachments,not_processed,signature_broken

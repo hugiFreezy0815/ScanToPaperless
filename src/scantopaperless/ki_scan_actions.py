@@ -17,6 +17,7 @@ from pathlib import Path
 import pymupdf
 import archive_routing as archive
 import document_types
+import sender_folders
 import ki_scan_base as base
 import ki_scan_archive as arc
 import ki_scan_categories as cats
@@ -121,6 +122,19 @@ def route_choices(config, include_inactive=False):
     return out
 
 
+def sender_folder(root, route, vehicle, config, index, tx=None):
+    """Folder and metadata in a separate archive. The category is optional there; `tx` creates the folder."""
+    if route and route not in config['routes']:
+        raise ActionError('Unbekannte Kategorie')
+    try:
+        path = sender_folders.target(root, index['absender'], index.get('name_date') or index['datum'])
+        folder = sender_folders.prepare(root, index['absender'], path, tx) if tx else arc.fertig(root) / path
+    except sender_folders.SenderFolderError as exc:
+        raise ActionError(str(exc)) from exc
+    return folder, {**sender_folders.metadata(config, route, archive.segment(vehicle) if vehicle else '', True),
+                    'archivePath': path, 'archiveStatus': 'manual'}
+
+
 def target_folder(root, route, entity, config, create=False):
     """Zielordner nach Route; {entity} = Fahrzeug (bestaetigter Ordnername) oder Aussteller."""
     r = config['routes'].get(route)
@@ -168,7 +182,10 @@ def preview_review(root, item, values, config, settings):
     if a.get('name_date'):
         a['betreff'] = document_types.without_month(subject, a['name_date']) or a['dokumentart']
     entity = values.get('entity') or (a['absender'] if config['routes'].get(values.get('route'), {}).get('entity') == 'provider' else '')
-    folder, fields = target_folder(root, values.get('route'), entity, config)
+    if sender_folders.active(root):
+        folder, fields = sender_folder(root, values.get('route'), values.get('entity'), config, a)
+    else:
+        folder, fields = target_folder(root, values.get('route'), entity, config)
     # K11/K12: Fahrzeug im Namen - volle Bezeichnung (aus dem Dokument) und Basis (Fahrzeugordner)
     vehicle = ((values.get('fahrzeug_dokument') or values.get('entity'), values.get('entity') or '')
                if config['routes'].get(values.get('route'), {}).get('entity') == 'text' and
@@ -236,7 +253,7 @@ def finalize_review(root, item, values, config, settings, kind='pruefung_abgesch
     pv = preview_review(root, item, values, config, settings)
     data = item['daten']
     journal = base.CorrectionJournal(root)
-    route_entity = config['routes'][values['route']].get('entity')
+    route_entity = config['routes'].get(values.get('route'), {}).get('entity')
     learn_alias = bool(values.get('fahrzeug_dokument') and values.get('entity') and route_entity == 'text' and
                        rules.tokens(values['fahrzeug_dokument']) != rules.tokens(values['entity']))
     cfg_path = root / 'Programm' / 'kategorien.json'
@@ -245,7 +262,10 @@ def finalize_review(root, item, values, config, settings, kind='pruefung_abgesch
         with journal.transaction(kind, f"{item['pdf'].name} -> {pv['felder']['archivePath']}", quelle=str(item['pdf'])) as tx:
             tx.keep_file(item['pdf'])
             _fault('sicherung')
-            folder, fields = target_folder(root, values['route'], pv['entity'], config, create=True)
+            if sender_folders.active(root):
+                folder, fields = sender_folder(root, values.get('route'), values.get('entity'), config, pv['index'], tx)
+            else:
+                folder, fields = target_folder(root, values['route'], pv['entity'], config, create=True)
             a = dict(pv['index'], date_status=naming.date_status(pv['index']['precision'], root),
                      date_source='manuell', date_role='issue' if pv['index']['precision'] != 'unknown' else 'uncertain')
             row = {'model': data.get('model', ''), 'category_model': 'manuell', 'category_source': 'manuell',
@@ -262,7 +282,7 @@ def finalize_review(root, item, values, config, settings, kind='pruefung_abgesch
                         **({'documentDateDecision': UNKNOWN_DECISION}
                            if values.get('datum_bewusst_unbekannt') and pv['index']['precision'] != 'day' else {}),
                         # K17: in der Pruefung wurden alle fachlichen Felder bestaetigt
-                        'manualFields': 'absender,betreff,datum,dokumentart,kategorie'})
+                        'manualFields': 'absender,betreff,datum,dokumentart' + (',kategorie' if values.get('route') else '')})
             if item.get('sidecar') is None and Path(item['pdf']).resolve().is_relative_to(arc.fertig(root).resolve()):
                 arc.preserve_origin(item['pdf'], tmp)   # K15 (A07): Fremdes und Herkunft des Archivdokuments erhalten
             same = Path(item['pdf']).parent.resolve() == Path(folder).resolve() and Path(item['pdf']).stem == pv['stem']
@@ -285,7 +305,7 @@ def finalize_review(root, item, values, config, settings, kind='pruefung_abgesch
                 tx.json_file(target, lambda: base.atomic_json(target, closed))
                 tx.json_remove_file(item['sidecar'])
                 _fault('pruefdatei')
-            if learn:
+            if learn and values.get('route'):
                 # K15 (Nachtrag 1): Zustand 2 - manuell bestaetigtes Einzeldokument je Dokument-ID; die fruehere
                 # Beobachtung desselben Dokuments wird ersetzt bzw. unter altem Aussteller/alter Art zurueckgenommen
                 doc = data.get('part_id') or ''
@@ -294,7 +314,7 @@ def finalize_review(root, item, values, config, settings, kind='pruefung_abgesch
                     learning.withdraw(root, doc, old.get('absender', ''), old.get('dokumentart', ''), tx)
                 learning.observe(root, doc, a['absender'], a['dokumentart'], values['route'],
                                  pv['entity'] if route_entity == 'text' else None, 'manuell', tx=tx, correction=tx.id)
-            if regel:   # Zustand 3: nur ausdruecklich freigegeben
+            if regel and values.get('route'):   # Zustand 3: nur ausdruecklich freigegeben
                 learning.create_rule(tx, root, regel, a['absender'], a['dokumentart'], values['route'], None, tx.id)
             _fault('lernregister')
             if learn_alias and learn:

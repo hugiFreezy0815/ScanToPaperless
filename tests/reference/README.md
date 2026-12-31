@@ -8,6 +8,7 @@ record what V5 *should do*. The report therefore shows the distance to the V5 ta
 ```text
 python -B tests/reference/reference_run.py                          # all cases, report in build/reference-report/<time>/
 python -B tests/reference/reference_run.py --only 'R1[45]_*'        # cases whose id matches a pattern
+python -B tests/reference/reference_run.py --sender-folders         # file into a separate archive (V5 layout)
 python -B tests/reference/reference_run.py --out DIR                # report folder
 python -B tests/reference/reference_run.py --fail-on escapes,damaged # exit 1 if one of these lists is not empty
 ```

@@ -25,6 +25,7 @@ import pymupdf
 import archive_location
 import archive_routing as archive
 import document_types
+import sender_folders
 import ki_scan_base as base
 import ki_scan_temp as tempjobs
 import ki_scan_categories as cats
@@ -235,7 +236,8 @@ INDEX_KEYS = ('provider', 'documentType', 'subject', 'subjectFull', 'documentdat
               'documentId', 'fileNameProvider', 'fileNameSubject', 'fileNameDate', 'manualCorrection',
               # K16: Herkunft und Version fuer Konsistenzpruefung, Auswahl und Schutz manueller Werte
               'programVersion', 'programBuild', 'processingDate', 'manualFields', 'fieldProvenance', 'categorySource',
-              'documentDateSource', 'documentDateDecision', 'ocrSources', 'pdfTextSources', 'archiveStatus')
+              'documentDateSource', 'documentDateDecision', 'ocrSources', 'pdfTextSources', 'archiveStatus', 'categoryStatus')
+OPTIONAL_KEYS = {'fileNameDate', 'categoryStatus'}      # stored only for a document that has them
 
 
 def read_entry(root, pdf):
@@ -256,7 +258,7 @@ def read_entry(root, pdf):
     except Exception:
         x, text = {}, ''
         entry['fehler'] = 'nicht_lesbar'
-    entry['xmp'] = {k: x.get(k, '') for k in INDEX_KEYS if k != 'fileNameDate' or k in x}      # few documents have it
+    entry['xmp'] = {k: x.get(k, '') for k in INDEX_KEYS if k not in OPTIONAL_KEYS or k in x}
     entry['id'] = doc_id(x)
     entry['text'] = text[:TEXT_LIMIT]
     return entry
@@ -353,6 +355,11 @@ def canonical_sender(registry, provider):
     return name if name and how != 'zweifel' else provider
 
 
+def main_category(rel, x):
+    """The main category: in the metadata if they carry a status, as in sender folders; otherwise the first folder."""
+    return x.get('category', '') if x.get('categoryStatus') else Path(rel).parts[0]
+
+
 def search(entries, cfg=None, registry=None, text='', aussteller='', haupt='', route='', dokumentart='', von='', bis='', tag=''):
     """Suche in Text und Metadaten; Filter Aussteller (inkl. bestaetigter Aliasse), Haupt-/Unterkategorie, Dokumentart,
     Datum, Schlagwort. Alle Dokumente eines Ausstellers ueber alle Ordner."""
@@ -363,7 +370,7 @@ def search(entries, cfg=None, registry=None, text='', aussteller='', haupt='', r
         x = e.get('xmp') or {}
         if want_sender and naming.fold(canonical_sender(registry, x.get('provider', ''))) != want_sender:
             continue
-        if haupt and Path(rel).parts[0] != haupt:
+        if haupt and main_category(rel, x) != haupt:
             continue
         if route and x.get('archiveRoute') != route and not (cfg and cats.resolve(cfg, x.get('archiveRoute')) == route):
             continue
@@ -538,8 +545,9 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
         # Ziel: Route und Unterordner
         route = new['route']
         target_rel = cur['ordner']
+        by_sender = sender_folders.active(root)
         route_changed = move_to is not None or new['route'] != cur['route'] or new['entity'] != cur['entity'] or \
-            (new['absender'] != cur['absender'] and route in cfg['routes'] and cfg['routes'][route]['entity'] == 'provider')
+            (not by_sender and new['absender'] != cur['absender'] and route in cfg['routes'] and cfg['routes'][route]['entity'] == 'provider')
         if route_changed:
             rid = cats.resolve(cfg, route)
             if not rid:
@@ -556,14 +564,26 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
             else:
                 entity = ''
             try:
-                target_rel = move_to if move_to is not None else _folder_for(root, cfg, rid, entity)
+                if by_sender:
+                    entity = archive.segment(entity) if mode == 'text' else ''
+                else:
+                    target_rel = move_to if move_to is not None else _folder_for(root, cfg, rid, entity)
             except (archive.ArchiveError, ArchiveOpError, OSError) as exc:
                 it['ausgeschlossen'] = 'ziel_ungueltig'
                 it['grund'] = str(exc)
                 continue
             route = rid
-            new['route'], new['entity'] = rid, (Path(target_rel).parts[cfg['routes'][rid]['path'].index('{entity}')]
+            new['route'], new['entity'] = rid, entity if by_sender else (Path(target_rel).parts[cfg['routes'][rid]['path'].index('{entity}')]
                                                 if mode else '')
+        old_date = x.get('fileNameDate') or ''
+        name_date = ch['name_date'] if 'name_date' in ch else old_date if new['dokumentart'] == cur['dokumentart'] else ''
+        front = name_date or new['datum']
+        if by_sender and (new['absender'] != cur['absender'] or front[:4] != (old_date or cur['datum'])[:4]):
+            try:
+                target_rel = sender_folders.target(root, new['absender'], front)
+            except sender_folders.SenderFolderError as exc:
+                it['ausgeschlossen'], it['grund'] = 'ziel_ungueltig', str(exc)
+                continue
         # Name
         name_changed = any(new[k] != cur[k] for k in ('absender', 'dokumentart', 'datum', 'betreff'))
         stem = cur['dateiname']
@@ -575,8 +595,7 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
         elif name_changed:
             a = {'datum': new['datum'], 'precision': prec, 'absender': new['absender'], 'dokumentart': new['dokumentart'],
                  'betreff': new['betreff'],
-                 'name_date': ch['name_date'] if 'name_date' in ch else
-                 x.get('fileNameDate') if new['dokumentart'] == cur['dokumentart'] else ''}
+                 'name_date': name_date}
             vehicle = (new['entity'], new['entity']) if cfg['routes'].get(route, {}).get('entity') == 'text' and new['entity'] else None
             try:
                 stem, _info = naming.stem_for(a, fertig(root) / target_rel, settings, root, vehicle=vehicle)
@@ -586,7 +605,12 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
         new['dateiname'], new['ordner'] = stem, target_rel
         # XMP und PDF-Standardfelder - nur Betroffenes
         xu, mu = {}, {}
-        if target_rel != cur['ordner'] or route != cur['route'] or new['entity'] != cur['entity']:
+        if by_sender:
+            if route != cur['route'] or new['entity'] != cur['entity'] or ch.get('route') and x.get('categoryStatus') != 'confirmed':
+                xu.update(sender_folders.metadata(cfg, route, new['entity'], True))
+            if target_rel != cur['ordner']:
+                xu['archivePath'] = target_rel
+        elif target_rel != cur['ordner'] or route != cur['route'] or new['entity'] != cur['entity']:
             parts = Path(target_rel).parts
             template = (cfg['routes'].get(route) or {}).get('path') or ()
             xu.update(category=parts[0], subcategory=base.template_subcategory(template, parts), entity=new['entity'],
@@ -694,7 +718,12 @@ def apply(root, items, kind, description, learn=None, check_content=True, timeou
                 tmp_files.append(tmp)
                 write_pdf(src, tmp, {**it['xmp'], 'manualCorrection': tx.id, 'correctionDate': stamp,
                                      **manual_fields_update(it)}, it['meta'], check_content)
-                folder = _ensure_folder(root, it['ziel_rel'])
+                if not sender_folders.active(root):
+                    folder = _ensure_folder(root, it['ziel_rel'])
+                elif it['ziel_rel'] == it['alt']['ordner']:
+                    folder = src.parent
+                else:
+                    folder = sender_folders.prepare(root, it['neu']['absender'], it['ziel_rel'], tx)
                 if folder.resolve() == src.parent.resolve() and it['ziel_stem'] == src.stem:
                     tx.replace(tmp, src)
                     dest = src
@@ -888,8 +917,8 @@ def manual_fields_update(it):
     Felder), damit kuenftig eindeutig erkennbar ist, ob manuell korrigiert wurde."""
     fields = {MANUAL_MAP[f] for f in it.get('felder', []) if f in MANUAL_MAP}
     alt = it.get('alt') or {}
-    route = it.get('xmp', {}).get('archiveRoute')
-    if route and route != alt.get('route'):      # K22-05: nur eine wirklich geaenderte Kategorie
+    route, confirmed = (it.get('xmp', {}).get(k) for k in ('archiveRoute', 'categoryStatus'))
+    if route and (route != alt.get('route') or confirmed):      # K22-05: nur eine geaenderte oder bestaetigte Kategorie
         fields.add('kategorie')
     fields |= {f for f in it.get('bestaetigt', ()) if f in MANUAL_KNOWN}
     return {'manualFields': merge_manual(alt.get('manuell_felder', ''), alt.get('manuell_unklar_basis', True), fields)}
@@ -1019,6 +1048,8 @@ def _reserve_names(root, target_rel, items):
 def merge_plan(root, source_rel, target_rel, cfg, settings, registry=None, allow_other_sender=False):
     """Alle PDFs eines Ordners in einen anderen Ordner - ueber plan(): XMP (Kategorie, Unterordner, Pfad) wird
     nachgefuehrt. Zielordner muss eindeutig einer Route entsprechen; verschiedene Aussteller werden ausgewiesen."""
+    if sender_folders.active(root):
+        raise ArchiveOpError('Bei Ordnern je Aussteller nicht moeglich: die Dokumente markieren und den Aussteller korrigieren')
     route, entity = cats.route_for_folder(cfg, target_rel)
     if not route:
         raise ArchiveOpError('Zielordner entspricht keiner eindeutigen Kategorie (' + entity + '); zur Pruefung')
@@ -1382,6 +1413,14 @@ def reconcile(root, cfg, settings, registry=None, stable_seconds=5, apply_change
                 _queue_add(queue, 'umbenennung_unklar', r, alt=old_rel)
                 report['zur_pruefung'].append(('umbenennung_unklar', r))
             continue
+        if sender_folders.active(root):
+            if not sender_folders.fits(root, xmp_fields(_doc_xml(fertig(root) / r)).get('provider', ''), folder):
+                _queue_add(queue, 'anderer_aussteller', r, alt=old_rel)
+                report['zur_pruefung'].append(('anderer_aussteller', r))
+            elif apply_changes:
+                _apply_reconcile(root, [inplace_item(root, r, {'archivePath': folder})],
+                                 f'Verschiebung im Explorer: {old_rel} -> {r}', report, queue, r)
+            continue
         route, entity = cats.route_for_folder(cfg, folder)
         if not route:
             _queue_add(queue, 'unbekannter_ordner', r, alt=old_rel)
@@ -1469,6 +1508,14 @@ def align_plan(root, rels, cfg, registry=None, route=None):
             it['ausgeschlossen'] = 'fehlt'
             continue
         folder = Path(rel).parent.as_posix()
+        if sender_folders.active(root):
+            if reason := write_check(pdf):
+                it['ausgeschlossen'] = reason
+                continue
+            items[-1] = item = inplace_item(root, rel, {'archivePath': folder})
+            if not sender_folders.fits(root, item['alt']['absender'], folder):
+                item['ausgeschlossen'] = 'anderer_aussteller'
+            continue
         rid, entity = cats.route_for_folder(cfg, folder)
         if not rid:
             it['ausgeschlossen'] = 'ordner_mehrdeutig' if entity == 'mehrdeutig' else 'ordner_unbekannt'
@@ -1508,10 +1555,11 @@ def align_apply(root, items, cfg, description='Ablageangaben an den Ordner angep
     """Alle zulaessigen Eintraege in EINER Transaktion (Gruppenruecknahme), danach je Datei geprueft."""
     def verify(results):
         for r in results:
-            rid = cats.route_for_folder(cfg, Path(r['rel']).parent.as_posix())[0]
-            want = location_fields(cfg, Path(r['rel']).parent.as_posix(), rid)
+            folder = Path(r['rel']).parent.as_posix()
+            want = {'archivePath': folder} if sender_folders.active(root) else \
+                location_fields(cfg, folder, cats.route_for_folder(cfg, folder)[0])
             x = xmp_fields(_doc_xml(r['pfad']))
-            wrong = sorted(k for k in LOCATION_KEYS if x.get(k, '') != want[k])
+            wrong = sorted(k for k in LOCATION_KEYS if k in want and x.get(k, '') != want[k])
             if wrong:
                 raise ArchiveOpError('Konsistenzpruefung fehlgeschlagen: ' + ', '.join(wrong))
 

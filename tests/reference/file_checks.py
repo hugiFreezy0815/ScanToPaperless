@@ -17,7 +17,7 @@ ALLOWED_TOP = {'00_Eingang', '01_Fertig', '02_Pruefen', '03_Originale', '04_Prot
 DOCUMENT_TOP = ALLOWED_TOP - {'Programm', '04_Protokolle'}   # folders in which a PDF may appear
 # State files in Programm that a run updates. Everything else that existed before must stay unchanged.
 STATE_SUFFIXES = {'.sqlite', '.sqlite-wal', '.sqlite-shm', '.lock'}
-STATE_NAMES = {'namen_v472.json'}
+STATE_NAMES = {'namen_v472.json', 'sender_folders.json'}
 
 Snapshot = dict[Path, str]
 SCAN_LIMIT = 10_000_000   # bytes; larger new files are only checked by name for an extracted attachment
@@ -40,7 +40,9 @@ def snapshot(folder: Path) -> Snapshot:
     return {p: digest(p) for p in folder.rglob('*') if p.is_file()}
 
 
-def _allowed(path: Path, root: Path) -> bool:
+def _allowed(path: Path, root: Path, archive: Path | None) -> bool:
+    if archive and path.is_relative_to(archive):
+        return path.suffix.lower() == '.pdf'
     if not path.is_relative_to(root):
         return False
     top = path.relative_to(root).parts[0]
@@ -51,10 +53,13 @@ def _is_state(path: Path, root: Path) -> bool:
     return path.parent == root / 'Programm' and (path.suffix in STATE_SUFFIXES or path.name in STATE_NAMES)
 
 
-def compare(before: Snapshot, after: Snapshot, root: Path, monitored: Path, imported: list[str]) -> FileFindings:
-    """Findings of one run; imported holds the SHA-256 of every PDF that was put into the inbox."""
+def compare(before: Snapshot, after: Snapshot, root: Path, monitored: Path,  # noqa: PLR0913 - one call, all named
+            imported: list[str], *, archive: Path | None = None) -> FileFindings:
+    """Findings of one run; imported holds the SHA-256 of every PDF that was put into the inbox, archive is a separate
+    archive folder."""
     new = sorted(after.keys() - before.keys())
-    found = FileFindings(new=new, escapes=[p.relative_to(monitored).as_posix() for p in new if not _allowed(p, root)])
+    found = FileFindings(new=new, escapes=[p.relative_to(monitored).as_posix() for p in new
+                                           if not _allowed(p, root, archive)])
     for path, old in sorted(before.items()):
         if _is_state(path, root):
             continue

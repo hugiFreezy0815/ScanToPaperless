@@ -31,6 +31,7 @@ import zxingcpp
 from PIL import Image
 import archive_location
 import archive_routing as archive
+import sender_folders
 import ki_scan_base as base
 import ki_scan_core as core
 import ki_scan_model as model
@@ -572,8 +573,46 @@ def note_folder_problem(row, reason):
                                 'status': 'Kategorie bestaetigt, Archivordner ungeklaert'}
 
 
+def sender_destination(root, row, config, settings):
+    """Folder, name and metadata of a document in a separate archive. Only its own type can still send it to review here;
+    the folder is not created."""
+    folder, fields = root / '02_Pruefen', pending_fields()
+    if not row.get('dokumentart_konflikt'):
+        index = row['index']
+        try:
+            path = sender_folders.target(root, index['absender'], index.get('name_date') or index['datum'])
+            folder = archive_location.folder(root) / path
+            fields = {**sender_category(row, config), 'archivePath': path, 'archiveStatus': 'assigned'}
+        except ValueError as exc:
+            row['freigabe'] = {'code': 'NAMENSKONFLIKT_ORDNER', 'text': str(exc)}
+    stem, info = naming.stem_for(row['index'], folder, settings, root, vehicle=name_vehicle(row, config))
+    row['dateiname_info'] = info
+    return folder, stem, fields
+
+
+def sender_category(row, config):
+    """Metadata of the category: confirmed if the analysis settled it, otherwise the proposal, if there is one."""
+    try:
+        _route, vehicle = archive.selection(row['classified'], row['_source'], config)
+        return sender_folders.metadata(config, row['classified']['route'], vehicle, True)
+    except (KeyError, ValueError):
+        proposal = row.get('category_proposal') or {}
+        return sender_folders.metadata(config, proposal.get('route'), proposal.get('entity') or '', False)
+
+
+def needs_review(row, root):
+    """Whether something is left for the user to decide. In a separate archive that is never the category."""
+    if row.get('status') not in core.VALID:
+        return True
+    if sender_folders.active(root):
+        return bool(row.get('dokumentart_konflikt'))
+    return row.get('category_status') == 'PENDING' or bool(row.get('freigabe'))
+
+
 def destination(root, row, config, settings):
     cfg = core.config_for(row.get('classified'), config)
+    if sender_folders.active(root):
+        return sender_destination(root, row, cfg, settings)
     reason = folder_reason(root, row, cfg)
     folder, fields = archive_or_review_folder(root, row, cfg)
     route = cfg.get('routes', {}).get(fields.get('archiveRoute') or '')
@@ -855,9 +894,8 @@ def analyse_steps(items, config, call, registry, settings, progress_for, reporte
         if row.get('status') not in core.VALID or row.get('category_status') == 'PENDING':
             row.setdefault('pruefprotokoll', item.get('trace', []))
         # K5-05: Zustandsfolge je Dokument (Erkennung 9b -> Belegpruefung -> ggf. 27b -> Freigabe oder Pruefung)
-        manual = row.get('status') not in core.VALID or row.get('category_status') == 'PENDING' or bool(row.get('freigabe'))
         row['ablauf'] = '_'.join(item.get('stufen') or (['9b'] if settings['modell_strategie'] == '9b_dann_27b' else ['27b'])) + \
-            ('_pruefung' if manual else '_frei')
+            ('_pruefung' if needs_review(row, config['_root']) else '_frei')
 
 
 def trace_codes(row):
@@ -1379,6 +1417,8 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                               analyse_s=item.get('analyse_s', 0), eskalation=row.get('eskalation', []))
                         continue
                     pending = fields['archiveStatus'] == 'pending'
+                    if not pending and sender_folders.active(root):
+                        folder = sender_folders.prepare(root, row['index']['absender'], fields['archivePath'])
                     row['part_id'] = item['part_id']
                     review = review_record(output, row, token, before, item['part_hash']) if pending else None
                     with timer.step('archivierung'):
@@ -1541,7 +1581,10 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
                             'betreff': '' if rec.get('felder') == ['datum'] else a.get('betreff', ''),
                             'datum': a.get('datum', '0000-00-00'), 'route': c.get('route') or prop.get('route', ''), 'entity': canonical,
                             'fahrzeug_dokument': literal, 'archivpfad': rel, 'dateiname': stem, 'status': row.get('status', ''),
-                            'name_date': row['index'].get('name_date', ''), 'automatisch_moeglich': bool(auto),
+                            'name_date': row['index'].get('name_date', ''),
+                            'category_status': sender_category(row, core.config_for(c or None, config))['categoryStatus']
+                            if sender_folders.active(root) else '',
+                            'automatisch_moeglich': bool(auto),
                             'grund_code': REASON_CODES.get(row.get('status'), '') or (row.get('freigabe') or {}).get('code', ''),
                             'grund': str(row.get('reason') or (row.get('freigabe') or {}).get('text', ''))[:400],
                             'konflikte': [{'feld': h.get('feld', ''), 'seite': h.get('seite') or h.get('page')}
@@ -1610,6 +1653,12 @@ def proposed(root, row, config, settings):
     if row.get('status') not in core.VALID:
         return False, '', ''
     cfg = core.config_for(row.get('classified'), config)
+    if sender_folders.active(root):
+        try:
+            _folder, stem, fields = sender_destination(root, row, cfg, settings)
+        except (ValueError, KeyError):
+            return False, '', ''
+        return fields['archiveStatus'] == 'assigned', fields['archivePath'], stem
     try:
         folder = planned_folder(root, row, cfg)
     except (ValueError, OSError, KeyError):

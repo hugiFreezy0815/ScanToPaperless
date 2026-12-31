@@ -599,7 +599,7 @@ class K16Mixin:
         if row['moeglich_manuell']:
             return 'moeglicherweise manuell (aelterer Stand)'
         if row['unplausibel']:
-            return 'passt nicht zum Zeitraum'
+            return 'passt nicht zum Zeitraum' if row['feld'] == 'datum' else 'unsicherer Vorschlag'
         return ''
 
     def bst_confirm(self, ch, row):
@@ -689,7 +689,7 @@ class K16Mixin:
                 gruende = sorted({GRUND_DE.get(g, g) for g in r['ausgeschlossen'].values()})
                 msg += f" Nicht uebernommen: {len(r['ausgeschlossen'])} ({', '.join(gruende)}). Eingaben bleiben erhalten."
             if r.get('zurueckgehalten'):
-                msg += (f" Zurueckgehalten (geschuetzt, moeglicherweise manuell korrigiert oder Datum unplausibel, "
+                msg += (f" Zurueckgehalten (geschuetzt, moeglicherweise manuell korrigiert, Datum unplausibel oder Kategorie unsicher, "
                         "bitte einzeln pruefen): "
                         f"{len(r['zurueckgehalten'])} Dokument(e).")
             if r['korrektur']:

@@ -22,6 +22,7 @@ from collections import Counter
 from pathlib import Path
 
 import history
+import sender_folders
 import ki_scan_actions as actions
 import ki_scan_archive as arc
 import ki_scan_base as base
@@ -46,6 +47,8 @@ CODES = {
     'ROUTE_FEHLT': ('fehler', 'Kategorie im XMP fehlt oder ist unbekannt', True),
     'ROUTE_INAKTIV': ('hinweis', 'Kategorie deaktiviert oder zusammengefuehrt', False),
     'ORDNER_KATEGORIE_ABWEICHEND': ('fehler', 'Ordner gehoert zu einer anderen Kategorie als das XMP', True),
+    'KATEGORIE_UNBESTAETIGT': ('hinweis', 'Kategorie noch nicht bestaetigt', False),
+    'ORDNER_AUSSTELLER_ABWEICHEND': ('fehler', 'Ordner gehoert nicht zum Aussteller', True),
     'ORDNER_UNBEKANNT': ('fehler', 'Ordner entspricht keiner Kategorie', True),
     'AUSSTELLER_FEHLT': ('fehler', 'Aussteller fehlt', True),
     'DOKUMENTART_FEHLT': ('fehler', 'Dokumentart fehlt', True),
@@ -105,7 +108,7 @@ def consistency(root, cfg, settings, rels=None):
     short = naming.load_short_names(root)
     register = actions._supplement(root)
     former = actions.former_names(root)
-    rows, ids = [], {}
+    rows, ids, by_sender, fits = [], {}, sender_folders.active(root), {}
     for rel, e in entries.items():
         x = e.get('xmp') or {}
         folder = Path(rel).parent.as_posix()
@@ -141,12 +144,20 @@ def consistency(root, cfg, settings, rels=None):
         if x.get('archivePath') and x['archivePath'] != folder:
             add('PFAD_ABWEICHEND', x['archivePath'])
         route = x.get('archiveRoute') or ''
-        if not route or route not in cfg['routes']:
+        if x.get('categoryStatus') == 'unconfirmed':
+            add('KATEGORIE_UNBESTAETIGT', route)
+        elif not route or route not in cfg['routes']:
             add('ROUTE_FEHLT', route)
         elif cats.resolve(cfg, route) != route:
             add('ROUTE_INAKTIV', route)
         frid, _ent = cats.route_for_folder(cfg, folder)
-        if not frid:
+        if by_sender:
+            who = (x.get('provider', ''), folder)
+            if who not in fits:
+                fits[who] = sender_folders.fits(root, *who)
+            if not fits[who]:
+                add('ORDNER_AUSSTELLER_ABWEICHEND')
+        elif not frid:
             add('ORDNER_UNBEKANNT')
         elif route in cfg['routes'] and frid not in (route, cats.resolve(cfg, route)):
             add('ORDNER_KATEGORIE_ABWEICHEND', f'{frid} / {route}')
@@ -286,7 +297,7 @@ def select(root, cfg, art, wert='', von='', bis='', rels=None, registry=None, in
         chosen = list(entries)
     elif art == 'kategorie':
         if wert.startswith('haupt:'):
-            chosen = [r for r in entries if Path(r).parts[0] == wert[6:]]
+            chosen = [r for r, e in entries.items() if arc.main_category(r, e['xmp']) == wert[6:]]
         else:
             chosen = [r for r, e in entries.items()
                       if cats.resolve(cfg, e['xmp'].get('archiveRoute')) == wert or e['xmp'].get('archiveRoute') == wert
@@ -494,7 +505,8 @@ def compare(rec, cfg):
     vorausgewaehlt}]. Kategorie wird als Haupt- und Unterkategorie angezeigt und gemeinsam uebernommen.
     K17: Bei aelteren Dokumenten, deren manuelle Korrektur nicht eindeutig erkennbar ist, sind Vorschlaege als
     'moeglich_manuell' gekennzeichnet und nicht vorausgewaehlt (keine ungepruefte Sammelueberschreibung).
-    Dasselbe gilt fuer ein Datum, das nicht zum Zeitraum des Dokuments passt ('unplausibel')."""
+    Dasselbe gilt fuer ein Datum, das nicht zum Zeitraum des Dokuments passt, und fuer eine Kategorie, die die KI nur
+    vorschlaegt ('unplausibel')."""
     rows = []
     prot = set(rec.get('geschuetzt') or [])
     unsure = bool(uncertain(rec))
@@ -512,7 +524,8 @@ def compare(rec, cfg):
             m = (cfg.get('_meta') or {}).get(v[0]) or {}
             return f"{m.get('haupt', v[0])} / {m.get('name', v[0])}" + (f' / {v[1]}' if v[1] else '')
         maybe = changed and unsure and f not in prot
-        implausible = changed and f == 'datum' and rec['neu'].get('grund_code') == 'DATUM_UNPLAUSIBEL'
+        implausible = changed and (f == 'datum' and rec['neu'].get('grund_code') == 'DATUM_UNPLAUSIBEL' or
+                                   f == 'kategorie' and rec['neu'].get('category_status') == 'unconfirmed')
         rows.append({'feld': f, 'bezeichnung': FIELD_LABELS[f], 'bisher': show(old), 'neu': show(new) if new is not None else '',
                      'vorschlag': changed, 'geschuetzt': f in prot, 'moeglich_manuell': maybe,
                      'unplausibel': implausible,
@@ -637,8 +650,8 @@ def group_counts(recs, cfg):
 def accept(root, cfg, settings, decisions, description='Neuanalyse uebernommen'):
     """decisions: {auftrag_id: {'felder': [...], 'werte': {feld: wert}, 'ueberschreiben_bestaetigt': bool}}.
     'felder' None = alle vorausgewaehlten Felder (Sammeluebernahme): geschuetzte und moeglicherweise manuell
-    korrigierte Felder sowie ein unplausibles Datum werden dabei NIE uebernommen, sondern zurueckgehalten und gemeldet. Ausdruecklich genannte
-    geschuetzte bzw. moeglicherweise manuelle Felder nur mit 'ueberschreiben_bestaetigt' (Einzelpruefung in der
+    korrigierte Felder, ein unplausibles Datum und eine unsichere Kategorie werden dabei NIE uebernommen, sondern
+    zurueckgehalten und gemeldet. Ausdruecklich genannte geschuetzte bzw. moeglicherweise manuelle Felder nur mit 'ueberschreiben_bestaetigt' (Einzelpruefung in der
     Oberflaeche). Eine Korrektur fuer alle Dokumente (Gruppenruecknahme).
     K22-04: 'uebernommen' wird ein Auftrag nur, wenn sich sein Dokument nachweislich geaendert hat. Leere Auswahl
     ('keine_auswahl') und Werte ohne Unterschied ('ohne_unterschied') aendern nichts; der Vorschlag bleibt offen.
@@ -646,7 +659,7 @@ def accept(root, cfg, settings, decisions, description='Neuanalyse uebernommen')
     base.assert_writable(root)
     root = Path(root)
     recs = {r['id']: r for r in records(root)}
-    items, touched, excluded, held, unchanged = [], [], {}, {}, []
+    items, touched, excluded, held, unchanged, claimed = [], [], {}, {}, [], {}
     for rid, d in decisions.items():
         rec = recs.get(rid)
         if not rec or rec['status'] != 'ergebnis_bereit':
@@ -690,6 +703,9 @@ def accept(root, cfg, settings, decisions, description='Neuanalyse uebernommen')
             continue
         if it['unveraendert']:
             unchanged.append(rid)
+            continue
+        if sender_folders.active(root) and not sender_folders.claim(root, claimed, it['neu']['absender'], it['ziel_rel']):
+            excluded[rid] = 'ziel_ungueltig'
             continue
         it['bestaetigt'] = [f for f in fields if f in FIELDS]
         it['auftrag'] = rid
