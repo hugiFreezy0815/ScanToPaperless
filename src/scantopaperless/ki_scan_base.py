@@ -932,6 +932,11 @@ class CorrectionJournal:
             raise ValueError('Korrektur nicht gefunden')
         return d
 
+    def set_aside_parts(self, token):
+        """Part IDs of the documents of this batch that the user took out of review without filing them (set_aside)."""
+        found = [entry['set_aside'] for entry in self.entries() if entry.get('status') == 'abgeschlossen' and 'set_aside' in entry]
+        return {part['document_id'] for part in found if part['batch'] == token and part['document_id']}
+
     def confirmations(self, path, keys, own_id):
         """Steps of other finished corrections that confirmed the same value (Transaction.json_confirm)."""
         return [op for entry in self.entries() if entry['id'] != own_id and entry.get('status') == 'abgeschlossen'
