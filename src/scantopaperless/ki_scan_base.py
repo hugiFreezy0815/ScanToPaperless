@@ -820,6 +820,22 @@ class Transaction:
         self._done(op)
         _fault('tx_nach_json')
 
+    def json_confirm(self, path, keys, value):
+        """Like json_set for a value that several corrections can confirm, for example a confirmed sender. Undo takes it
+        back only with the last of them, and leaves it alone if somebody changed the entry later."""
+        data = read_json(path, {}) or {}
+        before = get_path(data, keys)
+        if before == value:
+            others = self.journal.confirmations(path, keys, self.id)
+            if not others:
+                return      # confirmed in another way: not ours to take back
+            before = others[0]['vorher']
+        op = self._plan({'art': 'json', 'datei': str(path), 'schluessel': list(keys), 'vorher': before, 'nachher': value,
+                         'bestaetigung': True})
+        set_path(data, keys, value)
+        atomic_json(path, data)
+        self._done(op)
+
     # -- Datenbank (K16)
     def db_set(self, bereich, schluessel, value):
         """Gezielte Aenderung eines Eintrags der lokalen Datenbank (Tabelle kv) mit vorher/nachher; value=MISSING
@@ -916,6 +932,12 @@ class CorrectionJournal:
             raise ValueError('Korrektur nicht gefunden')
         return d
 
+    def confirmations(self, path, keys, own_id):
+        """Steps of other finished corrections that confirmed the same value (Transaction.json_confirm)."""
+        return [op for entry in self.entries() if entry['id'] != own_id and entry.get('status') == 'abgeschlossen'
+                for op in entry['schritte']
+                if op.get('bestaetigung') and op['datei'] == str(path) and op['schluessel'] == list(keys)]
+
     @staticmethod
     def now():
         return dt.datetime.now().astimezone().isoformat(timespec='seconds')
@@ -964,7 +986,7 @@ class CorrectionJournal:
             elif op['art'] == 'entfernen':
                 if Path(op['pfad']).exists():
                     conflicts.append(f"{Path(op['pfad']).name} ist inzwischen wieder belegt")
-            elif op['art'] == 'json':
+            elif op['art'] == 'json' and not op.get('bestaetigung'):
                 cur = get_path(read_json(op['datei'], {}) or {}, op['schluessel'])
                 if cur != op['nachher'] and cur != op['vorher']:
                     conflicts.append(f"{Path(op['datei']).name}: Eintrag {'/'.join(op['schluessel'])} wurde spaeter geaendert")
@@ -1055,6 +1077,9 @@ class CorrectionJournal:
             cur = get_path(data, op['schluessel'])
             if cur == op['vorher']:
                 return None
+            if op.get('bestaetigung') and (cur != op['nachher'] or
+                                           self.confirmations(op['datei'], op['schluessel'], entry['id'])):
+                return None     # changed since, or still confirmed by another correction
             if cur != op['nachher']:
                 return f"{Path(op['datei']).name}: {'/'.join(op['schluessel'])} spaeter geaendert, belassen"
             set_path(data, op['schluessel'], op['vorher'])

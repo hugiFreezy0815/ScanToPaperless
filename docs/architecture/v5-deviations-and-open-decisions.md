@@ -254,3 +254,28 @@ The template is stored as `name_template` in `namensprofile_v480.json`; K23 igno
 The longest path (`path_limit`, 120 to 240 characters, default 240) is stored in the same file. More than 240 is not
 possible: many Windows programs fail above 260, and a backup adds its own folder. It also holds for names that the user
 types and for moves to another folder; such a document is left out of the correction with a message.
+
+## D-13 · Filing decision only for a separate archive (proposed)
+
+**Finding.** #13 wants one function that decides between filing and review, and the first document of a new sender
+always in review. K23 files new senders automatically; the golden results and the users of `01_Fertig` rely on that.
+
+**Proposal, implemented (#13).** `filing_decision.decide` decides for a separate archive (D-06) only; `01_Fertig` keeps
+the K23 rules. A document is filed if the analysis found no problem, the PDF has no hidden text, the user has confirmed
+the sender once, the heading does not contradict the document type, the name has a date (day, month, year or period),
+and a folder and name are possible. The category never blocks. Every decision is stored in the history with its facts,
+reasons and the number of the rules.
+
+- Finishing a review confirms the sender. Undoing it takes the confirmation back, unless another finished review
+  confirmed the sender, too, or the sender was renamed or merged since. A sender that is similar to a known one is not
+  confirmed this way; the user first decides whether both are the same.
+- If the search for hidden text fails, only that document goes to review, as a technical error.
+- A document type that the user confirmed for a sender no longer hides another heading in the document (#3 R3). K23
+  files such a document.
+- A PDF with text that nobody can see goes to review, even if the text is harmless, such as control codes of a
+  printing service. Hidden text on a picture or on other text is not found; that needs the comparison with the text
+  recognition (#7).
+- The reason codes are German like all other codes of the review file: `ABSENDER_NEU` (`SENDER_NEW`),
+  `ABSENDER_BESTAETIGEN` (`SENDER_AMBIGUOUS`), `DATUM_OFFEN` (`DATE_MISSING`), `DOKUMENTART_NICHT_BELEGT`
+  (`DOCTYPE_UNCERTAIN`), `TEXT_VERBORGEN` (`TEXT_LAYER_MISMATCH`), `KATEGORIE_UNBESTAETIGT` (`CATEGORY_UNCONFIRMED`).
+- Still decided after this function, because they need the finished file: possible duplicates and signatures.
