@@ -207,14 +207,14 @@ class PipelineTest(Pipeline):
 
     def test_unproven_document_type_still_goes_to_review(self) -> None:
         row = {'status': 'IDENTITY_VALID', 'dokumentart_konflikt': {'urteil': 'abweichend'},
-               'category_status': 'PENDING',
-               'index': {'datum': '2026-03-31', 'precision': 'day', 'absender': SENDER, 'dokumentart': 'Rechnung',
-                         'betreff': 'Rechnung'}}
+               'category_status': 'PENDING', 'text_visible': True, 'sender_confirmed': True,
+               'index': {'date_status': 'DATE_VALID', 'datum': '2026-03-31', 'precision': 'day', 'absender': SENDER,
+                         'dokumentart': 'Rechnung', 'betreff': 'Rechnung'}}
         folder, _stem, fields = self.scan.destination(self.root, row, *self.options)
         self.assertEqual((folder.name, fields['archiveStatus']), ('02_Pruefen', 'pending'))
-        self.assertTrue(self.scan.needs_review(row, self.root))
+        self.assertTrue(self.scan.needs_review(row, self.root, self.options[0]))
         del row['dokumentart_konflikt']
-        self.assertFalse(self.scan.needs_review(row, self.root))
+        self.assertFalse(self.scan.needs_review(row, self.root, self.options[0]))
         self.assertTrue(self.scan.proposed(self.root, row, *self.options)[0])
         self.assertEqual(list(self.documents.iterdir()), [])
 

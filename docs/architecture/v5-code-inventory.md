@@ -99,7 +99,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `pdf_update` | 136 | Changes a PDF by appending to a byte copy, so that the original bytes and a signature stay intact (ADR-0003); used by every place that writes metadata or a text layer | **Reuse** | #4 |
 | `pdf_check` | 180 | Size and time limits; tries out a PDF in a separate process, so that a hang or crash in MuPDF sends the file to review instead of stopping the program | **Reuse** | #14 |
 | `possible_duplicates` | 77 | Compares a document with filed documents of the same date and sender; nearly the same text sends it to review with the name of the filed document | **Reuse** | #4, #13 |
-| `history` | 522 | Decision history in the program database: per run and field the value, status, source, candidates, check and correction; restored from the journals if the database is lost | **Reuse** | #5 |
+| `history` | 530 | Decision history in the program database: per run and field the value, status, source, candidates, check and correction; restored from the journals if the database is lost | **Reuse** | #5 |
 | `document_types` | 260 | Controlled list of document types with synonyms and the period rule; maps the AI's words to one entry or to review. Off until turned on, because rules of a V4.8 archive use free texts; the migration (#15) turns it on | **Reuse** | #6 |
 | `archive_location` | 87 | Where the filed documents are: `01_Fertig` or a separate folder (D-06), with the checks that protect it | **Reuse** | #8 |
 | `sender_folders` | 247 | One readable folder per sender, optionally per year, and the register that keeps it stable (ADR-0004); category as metadata | **Reuse** | #8 |
@@ -109,6 +109,8 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `name_template` | 87 | Template for the last part of a file name (document type, subject, fixed words), and the longest path | **Reuse** | #8 |
 | `name_template_gui` | 51 | Template with a preview while typing, and the longest path | **Reuse** | #8 |
 | `stored_file` | 25 | Compares a stored file with the approved folder and name; a difference goes to review or undoes the correction | **Reuse** | #8 |
+| `filing_decision` | 58 | The rules that decide whether a document is filed automatically or goes to review, without side effects; for a separate archive | **Reuse** | #13 |
+| `hidden_text` | 43 | Finds text that the program reads but a person cannot see on the page | **Reuse** | #13, #7 |
 | `document_types_gui` | 113 | Tab to edit the list | **Reuse** | #6 |
 | `ki_scan_text_v46` | 81 | Text windows; moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_date` | 91 | Date evidence recognition | **Reuse** | #6 |

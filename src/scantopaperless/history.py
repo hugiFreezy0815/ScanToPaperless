@@ -49,6 +49,8 @@ MIGRATIONS = [
     ],
     # Version of the list of document types that an analysis used; empty if the list was off.
     ["ALTER TABLE history_run ADD COLUMN document_types TEXT NOT NULL DEFAULT ''"],
+    # The filing decision as JSON: rules, facts and reasons; empty without a separate archive.
+    ["ALTER TABLE history_run ADD COLUMN decision TEXT NOT NULL DEFAULT ''"],
 ]
 RUN_COLUMNS = (
     'id',
@@ -62,6 +64,7 @@ RUN_COLUMNS = (
     'reason',
     'path',
     'document_types',
+    'decision',
 )
 VALUE_COLUMNS = (
     'field',
@@ -146,6 +149,7 @@ def analysis(run_id, document, row, short_name='', **details):
         **_run(run_id, document, 'analysis'),
         'status': row.get('status', ''),
         'document_types': row.get('document_types', ''),
+        'decision': json.dumps(row['decision'], sort_keys=True) if row.get('decision') else '',
         **details,
         'values': [*_identity(row), name, _date(row), _period(row), _category(row)],
     }
@@ -185,12 +189,13 @@ def _identity(row):
             yield _value(field, 'missing', check_result='failed' if row.get('model') else None)
             continue
         unknown = field == 'document_type' and row.get('document_type_unknown')
+        new_sender = field == 'sender' and 'ABSENDER_NEU' in (row.get('decision') or {}).get('reasons', ())
         if doubt and doubt.get('gegenbeleg') == 'unbelegt':
             status = 'uncertain'        # the document does not name this type, but does not contradict it either
         elif doubt or candidates or field in _in_conflict(row):
             status = 'conflicting'
         else:
-            status = 'confirmed' if holds and not unknown else 'uncertain'
+            status = 'confirmed' if holds and not unknown and not new_sender else 'uncertain'
         yield _value(
             field,
             status,

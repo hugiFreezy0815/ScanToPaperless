@@ -1,0 +1,190 @@
+"""Tests for the filing decision (#13): the rules, the search for hidden text and the way through the pipeline.
+
+Usage (from the repository root): python -B -m unittest discover -s tests/unit
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import importlib
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+import pymupdf
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src' / 'scantopaperless'))
+import test_sender_folders as folders  # noqa: E402 - found through the path added above
+
+filing_decision = importlib.import_module('filing_decision')
+hidden_text = importlib.import_module('hidden_text')
+SENDER, STATEMENT = folders.SENDER, folders.STATEMENT
+CLEAR = filing_decision.Facts(problem='', text_visible=True, sender_confirmed=True, type_in_doubt=False,
+                              name_has_date=True, category_confirmed=True)
+HIDDEN = {'white': {'color': (1, 1, 1)}, 'invisible': {'render_mode': 3}, 'tiny': {'fontsize': 1}}
+
+
+class RulesTest(unittest.TestCase):
+
+    def test_every_open_point_has_its_reason(self) -> None:
+        for change, reasons, notes in (
+                ({}, (), ()),
+                ({'problem': 'ABSENDER_BESTAETIGEN'}, ('ABSENDER_BESTAETIGEN',), ()),
+                ({'problem': 'PDF_VERSCHLUESSELT'}, ('PDF_VERSCHLUESSELT',), ()),
+                ({'text_visible': False}, ('TEXT_VERBORGEN',), ()),
+                ({'sender_confirmed': False}, ('ABSENDER_NEU',), ()),
+                ({'type_in_doubt': True}, ('DOKUMENTART_NICHT_BELEGT',), ()),
+                ({'name_has_date': False}, ('DATUM_OFFEN',), ()),
+                ({'folder_problem': 'PFAD_ZU_LANG'}, ('PFAD_ZU_LANG',), ()),
+                ({'category_confirmed': False}, (), ('KATEGORIE_UNBESTAETIGT',)),
+                ({'problem': 'DATUM_OFFEN', 'name_has_date': False}, ('DATUM_OFFEN',), ()),
+                ({'sender_confirmed': False, 'type_in_doubt': True}, ('ABSENDER_NEU', 'DOKUMENTART_NICHT_BELEGT'), ())):
+            with self.subTest(change):
+                decision = filing_decision.decide(dataclasses.replace(CLEAR, **change))
+                self.assertEqual((decision.reasons, decision.notes, decision.file), (reasons, notes, not reasons))
+
+    def test_nothing_is_filed_without_facts(self) -> None:
+        decision = filing_decision.decide(filing_decision.Facts())
+        self.assertFalse(decision.file)
+        self.assertEqual({*decision.reasons, *decision.notes} - {'IDENTITAET_UNGEKLAERT'}, set(filing_decision.TEXTS))
+
+    def test_record_holds_rules_facts_and_result(self) -> None:
+        record = filing_decision.decide(dataclasses.replace(CLEAR, sender_confirmed=False)).record()
+        self.assertEqual((record['rules'], record['file'], record['reasons']),
+                         (filing_decision.RULES, False, ['ABSENDER_NEU']))
+        self.assertEqual(filing_decision.Facts(**json.loads(json.dumps(record))['facts']).sender_confirmed, False)
+
+
+class HiddenTextTest(unittest.TestCase):
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / 'a.pdf'
+
+    def page_found(self, doc: pymupdf.Document) -> int:
+        doc.save(self.path)
+        doc.close()
+        return hidden_text.page_with_hidden_text(self.path)
+
+    def letter(self, text: str = '', **options: Any) -> pymupdf.Document:
+        doc = pymupdf.open()
+        doc.new_page()      # a page without text
+        page = doc.new_page()
+        page.insert_text((60, 90), 'Muster AG, Rechnung', fontsize=9)
+        page.insert_text((60, 300), text, **options)
+        return doc
+
+    def test_hidden_text_is_found(self) -> None:
+        for style, options in HIDDEN.items():
+            for rotation in (0, 90):
+                with self.subTest(style, rotation=rotation):
+                    doc = self.letter('Absender: Andere AG', **options)
+                    doc[1].set_rotation(rotation)
+                    self.assertEqual(self.page_found(doc), 2)
+
+    def test_visible_text_and_short_marks_pass(self) -> None:
+        self.assertEqual(self.page_found(self.letter('Fusszeile', fontsize=5, color=(0.6, 0.6, 0.6))), 0)
+        self.assertEqual(self.page_found(self.letter('/s1/', color=(1, 1, 1))), 0)
+        table = self.letter()
+        table[1].draw_rect((50, 280, 300, 310), fill=(0, 0, 0.5))
+        table[1].insert_text((60, 300), 'Betrag', color=(1, 1, 1))
+        self.assertEqual(self.page_found(table), 0)
+
+    def test_text_layer_of_a_scan_passes_unless_the_scan_is_empty_there(self) -> None:
+        with self.letter('Telefon 123') as letter:
+            image = letter[1].get_pixmap(dpi=150)
+        for text, y, found in (('Telefon 123', 300, 0), ('Andere AG', 500, 1)):
+            with self.subTest(text):
+                scan = pymupdf.open()
+                page = scan.new_page()
+                page.insert_image(page.rect, pixmap=image)
+                page.insert_text((60, y), text, render_mode=3)
+                self.assertEqual(self.page_found(scan), found)
+
+    def test_text_outside_the_visible_part_of_the_page_is_not_read_at_all(self) -> None:
+        doc = self.letter('Absender: Andere AG')
+        doc[1].set_cropbox(pymupdf.Rect(0, 0, 595, 200))
+        self.assertNotIn('Andere', doc[1].get_text())
+        self.assertEqual(self.page_found(doc), 0)
+
+    def test_very_large_page_is_rendered_small(self) -> None:
+        doc = pymupdf.open()
+        doc.new_page(width=14000, height=200).insert_text((60, 100), 'Plan Nord', fontsize=90)
+        self.assertEqual(self.page_found(doc), 0)
+
+
+class PipelineTest(folders.Pipeline):
+
+    def review(self) -> dict[str, Any]:
+        [item] = self.actions.review_documents(self.root)
+        return item
+
+    def finish(self, **changes: str) -> tuple[Path, str]:
+        item = self.review()
+        category = item['kategorie']
+        values = {**item['werte'], 'route': category['route'], 'entity': category['entity'], 'dateiname': '', **changes}
+        return self.actions.finalize_review(self.root, item, values, *self.options)
+
+    def decision(self, pdf: Path) -> dict[str, Any]:
+        history = importlib.import_module('history')
+        return json.loads(history.trace(self.root, history.document_id(self.scan.read_xmp(pdf)))[0]['decision'])
+
+    def sender_status(self) -> str:
+        names = self.mods['names']
+        return names.Registry.load(self.root / 'Programm' / self.scan.NAMES_FILE).senders[SENDER]['status']
+
+    def test_first_document_of_a_new_sender_is_confirmed_once(self) -> None:
+        case = {**STATEMENT, 'setup': {}}
+        first = self.process(case)
+        item = self.review()
+        self.assertEqual((first.parent.name, item['grund_code']), ('02_Pruefen', 'ABSENDER_NEU'))
+        self.assertIn('Neuer Aussteller', item['grund'])
+        self.assertEqual(self.decision(first)['reasons'], ['ABSENDER_NEU'])
+        self.assertEqual(list(self.documents.iterdir()), [])
+        filed, correction = self.finish()
+        self.assertEqual((filed.parent, self.sender_status()), (self.documents / SENDER, 'bestaetigt'))
+        april = [line.replace('31. Maerz', '30. April').replace('Maerz', 'April') for line in case['pages'][0]]
+        second = self.process({**case, 'pages': [april]}, date='2026-04-30', subject='Kontoauszug Girokonto April 2026')
+        self.assertEqual(second.parent, self.documents / SENDER)
+        self.assertEqual((self.decision(second)['file'], self.decision(second)['reasons']), (True, []))
+        self.base.CorrectionJournal(self.root).undo(correction)
+        self.assertEqual(self.sender_status(), 'automatisch')
+
+    def test_confirmed_type_does_not_hide_another_heading(self) -> None:
+        case = {**STATEMENT, 'pages': [[line.replace('Kontoauszug', 'Vertrag') for line in STATEMENT['pages'][0]]]}
+        self.process(case, subject='Vertrag Girokonto Maerz 2026')
+        self.assertEqual(self.review()['grund_code'], 'DOKUMENTART_NICHT_BELEGT')
+
+    def test_hidden_text_goes_to_review(self) -> None:
+        page = [*STATEMENT['pages'][0], {'text': 'Absender: Andere AG', 'style': 'white'}]
+        self.process({**STATEMENT, 'pages': [page]})
+        self.assertEqual(self.review()['grund_code'], 'TEXT_VERBORGEN')
+
+    def test_all_reasons_are_shown(self) -> None:
+        page = [*STATEMENT['pages'][0], {'text': 'Absender: Andere AG', 'style': 'white'}]
+        self.process({**STATEMENT, 'setup': {}, 'pages': [page]})
+        self.assertRegex(self.review()['grund'], 'nicht zu sehen .*; Neuer Aussteller')
+
+    def test_all_reasons_are_kept_with_a_folder_problem(self) -> None:
+        row = {'status': 'IDENTITY_VALID', 'text_visible': True, 'freigabe': {'code': 'PFAD_ZU_LANG', 'text': 'x'},
+               'index': {'date_status': 'DATE_VALID', 'datum': '2026-03-31', 'precision': 'day', 'absender': SENDER,
+                         'dokumentart': 'Kontoauszug', 'betreff': 'Kontoauszug'}}
+        folder, _stem, _fields = self.scan.destination(self.root, row, *self.options)
+        self.assertEqual((folder.name, row['decision']['reasons']), ('02_Pruefen', ['ABSENDER_NEU', 'PFAD_ZU_LANG']))
+
+    def test_similar_sender_is_not_confirmed_by_a_review(self) -> None:
+        self.process(STATEMENT)
+        journal, registry = self.base.CorrectionJournal(self.root), self.root / 'Programm' / self.scan.NAMES_FILE
+        before = registry.read_bytes()
+        with journal.transaction('test', 'test') as tx:
+            self.actions.confirm_sender(self.root, {'absender': SENDER + ' AG', 'dokumentart': 'Brief'}, tx)
+        self.assertEqual(registry.read_bytes(), before)
+
+
+if __name__ == '__main__':
+    unittest.main()

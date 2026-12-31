@@ -44,7 +44,7 @@ jobs:
         run: >-
           python -B tests/reference/reference_run.py --sender-folders --only "R[012]*"
           --out build/reference-report/sender-folders
-          --fail-on escapes,damaged,errors,duplicate_entries,extracted_attachments,not_processed,signature_broken,metadata_path_characters
+          --fail-on escapes,damaged,errors,duplicate_entries,extracted_attachments,not_processed,signature_broken,metadata_path_characters,severe_misfilings
       - name: Reference report in the job summary
         if: always()
         shell: bash
@@ -83,4 +83,4 @@ jobs:
         run: >-
           python -B tests/reference/reference_run.py --sender-folders --only "R[012]*"
           --out build/reference-report/sender-folders
-          --fail-on escapes,damaged,errors,duplicate_entries,extracted_attachments,not_processed,signature_broken,metadata_path_characters
+          --fail-on escapes,damaged,errors,duplicate_entries,extracted_attachments,not_processed,signature_broken,metadata_path_characters,severe_misfilings

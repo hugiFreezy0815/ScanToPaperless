@@ -61,7 +61,8 @@ NEW_FILES = ['ki_scan_base.py', 'ki_scan_ocr.py', 'ki_scan_model.py', 'ki_scan_r
              'analysis_basics.py', 'ki_scan_names.py', 'ki_scan_progress.py', 'pdf_check.py', 'pdf_update.py',
              'possible_duplicates.py', 'history.py', 'document_types.py', 'document_types_gui.py',
              'archive_location.py', 'sender_folders.py', 'sender_folder_move.py', 'sender_folders_gui.py',
-             'pdf_fields.py', 'name_template.py', 'name_template_gui.py', 'stored_file.py']
+             'pdf_fields.py', 'name_template.py', 'name_template_gui.py', 'stored_file.py',
+             'filing_decision.py', 'hidden_text.py']
 BASE_FILES = ['archive_routing.py', 'ki_scan_date.py']
 # Names of the program files up to K23. The update backs these files up, installs the new names and then removes the old
 # ones, so that an installation never holds both sets; a rollback brings them back from the backup.

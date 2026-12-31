@@ -17,6 +17,7 @@ from pathlib import Path
 import pymupdf
 import archive_routing as archive
 import document_types
+import filing_decision
 import name_template
 import pdf_fields
 import sender_folders
@@ -42,7 +43,7 @@ REASON_TEXT = {
     'FAHRZEUG_UNBEKANNT': 'Neue Variante eines bekannten Fahrzeugs - einmal bestaetigen',
     'FAHRZEUG_OCR_WIDERSPRUCH': 'Fahrzeug nur in einer OCR-Lesart belegt - bitte am Bild pruefen',
     'FAHRZEUG_MEHRDEUTIG': 'Mehrere Fahrzeuge bzw. Modelle im Dokument - bitte Fahrzeug bestaetigen',
-    'DOKUMENTART_NICHT_BELEGT': 'Dokumentart nicht belegt oder widerspruechlich - bitte bestaetigen', 'MEHRDEUTIGER_ARCHIVORDNER': 'Mehrdeutiger Archivordner',
+    'DOKUMENTART_NICHT_BELEGT': filing_decision.TEXTS['DOKUMENTART_NICHT_BELEGT'], 'MEHRDEUTIGER_ARCHIVORDNER': 'Mehrdeutiger Archivordner',
     'NAMENSKONFLIKT_ORDNER': 'Aehnlicher Archivordner vorhanden - Alias klaeren', 'PFAD_ZU_LANG': 'Archivpfad zu lang', 'DATEINAME_FEHLER': 'Dateiname nicht bildbar',
     'ANALYSE_ZEITLIMIT': scan.model.TIME_LIMIT_REASON,
     'PDF_SIGNATUR_SPERRT': 'Signatur erlaubt keine Aenderung - Dokument bleibt unveraendert',
@@ -89,6 +90,13 @@ def publish(src, folder, stem):
 
 
 # ---------------------------------------------------------------- Pflichtpruefung (AP6.04, AP6.05)
+def reason_text(data, code):
+    """Everything that keeps the document in review, most important first."""
+    others = [c for c in (data.get('decision') or {}).get('reasons', ()) if c != code]
+    first = REASON_TEXT.get(code) or data.get('grund') or filing_decision.TEXTS.get(code, code)
+    return '; '.join([first, *(REASON_TEXT.get(c) or filing_decision.TEXTS.get(c, c) for c in others)])
+
+
 def review_documents(root):
     out = []
     folder = Path(root) / '02_Pruefen'
@@ -102,7 +110,7 @@ def review_documents(root):
         proposal = (data.get('freigabe_hindernis') or {})
         pending = next((r['status'] for r in requests(root, ('angefordert', 'ergebnis_bereit')) if r['quelle'] == str(pdf)), '')
         out.append({'pdf': pdf, 'sidecar': side, 'daten': data, 'grund_code': code, 'erneute_analyse': pending,
-                    'grund': REASON_TEXT.get(code, data.get('grund') or code),
+                    'grund': reason_text(data, code),
                     'werte': {k: (felder.get(k) or {}).get('wert', '') for k in ('absender', 'dokumentart', 'betreff', 'datum')},
                     'kategorie': felder.get('kategorie') or {}, 'hindernis': proposal,
                     'datum_vorschlag': data.get('datum_vorschlag') if isinstance(data.get('datum_vorschlag'), dict) else {},
@@ -324,6 +332,8 @@ def finalize_review(root, item, values, config, settings, kind='pruefung_abgesch
                 tx.json_set(cfg_path, ['shared_auto_aliases', values['fahrzeug_dokument']], archive.segment(values['entity']))
                 archive.load(cfg_path)  # Gueltigkeit pruefen; Fehler -> Rueckstellung
                 _fault('fahrzeugalias')
+            if learn and sender_folders.active(root):
+                confirm_sender(root, a, tx)
             key = scan_doc_key(data, dest)
             if pv['index']['precision'] != 'day':
                 if values.get('datum_bewusst_unbekannt'):
@@ -334,6 +344,22 @@ def finalize_review(root, item, values, config, settings, kind='pruefung_abgesch
             return dest, tx.id
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def confirm_sender(root, index, tx):
+    """Remember the sender of a finished review as confirmed, so that its next documents can be filed automatically (#13).
+    Undoing the review takes back only the confirmation; the entry itself is what every filed document leaves behind."""
+    path = root / 'Programm' / base.NAMES_FILE
+    registry = names.Registry.load(path)
+    sender, how, _similar = registry.match_sender(index['absender'])
+    if how == 'zweifel':
+        return      # similar to a known sender: the user decides on the tab for senders whether it is the same
+    if how == 'neu':
+        registry.apply([('sender_new', index['absender']), ('type_new', index['absender'], index['dokumentart'])])
+        registry.save(backup=True)
+        sender = index['absender']
+    if registry.senders[sender]['status'] != names.CONFIRMED:
+        tx.json_set(path, ['absender', sender, 'status'], names.CONFIRMED)
 
 
 def scan_doc_key(data, dest):

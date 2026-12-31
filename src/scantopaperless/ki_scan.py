@@ -31,6 +31,8 @@ import zxingcpp
 from PIL import Image
 import archive_location
 import archive_routing as archive
+import filing_decision
+import hidden_text
 import sender_folders
 import stored_file
 import ki_scan_base as base
@@ -578,11 +580,42 @@ def note_folder_problem(row, reason):
                                 'status': 'Kategorie bestaetigt, Archivordner ungeklaert'}
 
 
+FOLDER_PROBLEMS = ('NAMENSKONFLIKT_ORDNER', 'PFAD_ZU_LANG', 'DATEINAME_FEHLER')
+
+
+def decide_filing(row, config):
+    """The decision about a document for a separate archive, also stored in `row` for the review file and the history."""
+    index, obstacle = row.get('index') or {}, (row.get('freigabe') or {}).get('code', '')
+    status = row.get('status', '')
+    decision = filing_decision.decide(filing_decision.Facts(
+        problem='' if status in core.VALID else REASON_CODES.get(status, 'UNBEKANNT'),
+        text_visible=bool(row.get('text_visible')),
+        sender_confirmed=bool(row.get('sender_confirmed')),
+        type_in_doubt=bool(row.get('dokumentart_konflikt')),
+        name_has_date=index.get('date_status') == 'DATE_VALID' or bool(index.get('name_date')),
+        folder_problem=obstacle if obstacle in FOLDER_PROBLEMS else '',
+        category_confirmed=sender_category(row, core.config_for(row.get('classified'), config))['categoryStatus'] == 'confirmed'))
+    row['decision'] = decision.record()
+    return decision
+
+
+def note_filing_facts(row, registry, pdf):
+    """Add to a finished analysis what the decision for a separate archive needs to know."""
+    index = row.get('index') or {}
+    row['text_visible'] = not hidden_text.page_with_hidden_text(pdf)
+    known = registry.senders.get(registry.entry_of(index.get('absender', '')) or '') or {}
+    row['sender_confirmed'] = known.get('status') == names.CONFIRMED
+    proof = row.get('dokumentart_beleg') or {}
+    if proof.get('urteil') == 'register_bestaetigt' and proof.get('gegenbeleg') and row.get('status') in core.VALID:
+        # The type is a confirmed one of this sender, but the heading of this document names another type (#3 R3).
+        row['dokumentart_konflikt'] = dict(proof, urteil='abweichend', erkannt=index['dokumentart'])
+
+
 def sender_destination(root, row, config, settings):
-    """Folder, name and metadata of a document in a separate archive. Only its own type can still send it to review here;
-    the folder is not created."""
+    """Folder, name and metadata of a document in a separate archive, or the review folder. The folder is not created."""
     folder, fields = root / '02_Pruefen', pending_fields()
-    if not row.get('dokumentart_konflikt'):
+    decision = decide_filing(row, config)
+    if decision.file:
         index = row['index']
         try:
             path = sender_folders.target(root, index['absender'], index.get('name_date') or index['datum'])
@@ -590,6 +623,9 @@ def sender_destination(root, row, config, settings):
             fields = {**sender_category(row, config), 'archivePath': path, 'archiveStatus': 'assigned'}
         except ValueError as exc:
             row['freigabe'] = {'code': 'NAMENSKONFLIKT_ORDNER', 'text': str(exc)}
+            decide_filing(row, config)
+    elif (row.get('freigabe') or {}).get('code') != decision.reasons[0]:
+        row['freigabe'] = {'code': decision.reasons[0], 'text': '; '.join(filing_decision.TEXTS.get(c, c) for c in decision.reasons)}
     stem, info = naming.stem_for(row['index'], folder, settings, root, vehicle=name_vehicle(row, config))
     row['dateiname_info'] = info
     return folder, stem, fields
@@ -605,12 +641,12 @@ def sender_category(row, config):
         return sender_folders.metadata(config, proposal.get('route'), proposal.get('entity') or '', False)
 
 
-def needs_review(row, root):
+def needs_review(row, root, config):
     """Whether something is left for the user to decide. In a separate archive that is never the category."""
+    if sender_folders.active(root):
+        return not decide_filing(row, config).file
     if row.get('status') not in core.VALID:
         return True
-    if sender_folders.active(root):
-        return bool(row.get('dokumentart_konflikt'))
     return row.get('category_status') == 'PENDING' or bool(row.get('freigabe'))
 
 
@@ -734,7 +770,7 @@ def review_record(dest, row, token, batch_hash, part_hash):
     return {
         'schema': REVIEW_SCHEMA, 'version': VERSION, 'file': dest.name, 'sha256': digest(dest), 'processingId': token,
         'batch_sha256': batch_hash, 'part_sha256': part_hash, 'status': status, 'grund_code': code,
-        'grund': row.get('reason', ''), 'fehler': row.get('error', ''), 'model': row.get('model', ''),
+        'decision': row.get('decision') or {}, 'grund': row.get('reason', ''), 'fehler': row.get('error', ''), 'model': row.get('model', ''),
         'category_model': row.get('category_model', ''),
         'felder': {
             'absender': field(a.get('absender'), 'konflikt' if conflict else ident, original=a.get('absender_original', a.get('absender', ''))),
@@ -783,7 +819,8 @@ def analyse_date_only(items, rec, config, call, settings, reporter):
     alt = rec.get('alt') or {}
     index = {k: str(alt.get(k) or '') for k in ('absender', 'dokumentart', 'betreff')}
     index.update(datum='0000-00-00', date_status='DATE_PENDING')
-    item['row'] = {'index': index, 'status': '', 'sha256': item.get('sha256', ''), 'pages': len(item['pages'])}
+    item['row'] = {'index': index, 'status': '', 'sha256': item.get('sha256', ''), 'pages': len(item['pages']),
+                   'text_visible': True, 'sender_confirmed': True}      # only the date of a filed document is open
     item['todo'] = set()
     started = time.monotonic()
     strategy = settings.get('modell_strategie', '9b_dann_27b')
@@ -897,11 +934,13 @@ def analyse_steps(items, config, call, registry, settings, progress_for, reporte
         row.update(ocr_sources=item.get('ocr_sources', []), ocr_conflicts=item.get('ocr_conflicts', []), pdf_text=item.get('pdf_text', []),
                    eskalation=item.get('eskalation', []), eskalation_art=item.get('eskalation_art', ''))
         ocr_gate(item)
+        if sender_folders.active(config['_root']):
+            note_filing_facts(row, registry, item['best'])
         if row.get('status') not in core.VALID or row.get('category_status') == 'PENDING':
             row.setdefault('pruefprotokoll', item.get('trace', []))
         # K5-05: Zustandsfolge je Dokument (Erkennung 9b -> Belegpruefung -> ggf. 27b -> Freigabe oder Pruefung)
         row['ablauf'] = '_'.join(item.get('stufen') or (['9b'] if settings['modell_strategie'] == '9b_dann_27b' else ['27b'])) + \
-            ('_pruefung' if needs_review(row, config['_root']) else '_frei')
+            ('_pruefung' if needs_review(row, config['_root'], config) else '_frei')
 
 
 def trace_codes(row):
@@ -1352,6 +1391,8 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                 except Exception:
                     tagged = best  # Kennzeichnung ist nie Grund fuer Datenverlust
                 row['part_id'] = item['part_id']
+                if sender_folders.active(root):
+                    decide_filing(row, config)
                 review = review_record(tagged, row, token, before, item['part_hash'])
                 with timer.step('archivierung'):
                     dest = publish_part(journal, item, 'pruefung', tagged, root / '02_Pruefen', f'{token}_Dokument-{n:03d}', review,
