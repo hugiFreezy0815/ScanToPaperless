@@ -85,10 +85,19 @@ signature wins: the archive copy stays unchanged and its metadata is kept in the
 
 **Status (30 Dec 2026):** implemented with `pdf_update`. pyHanko and Poppler (`pdfsig`) report the signature as valid
 after the metadata update and after a later correction. Still open: the check of a real signed document in the usual
-viewer on the Windows PC. A signed file gets no text layer and keeps its blank pages. If the author certified it as
-"no changes allowed", it goes to review unchanged (`PDF_SIGNATUR_SPERRT`); filing it with metadata only in the database
-comes with the V5 database. A copied file also keeps its scripts and attachments, which the rebuild used to drop; they
-are never executed or extracted.
+viewer on the Windows PC. A signed file gets no text layer and keeps its blank pages. If its author certified it
+as "no changes allowed", or its signature field is locked that way, it goes to review unchanged (`PDF_SIGNATUR_SPERRT`);
+filing it with metadata only in the database comes with the V5 database. The same applies to a signed file with internal
+faults, because nothing can be appended to it. A copied file also keeps its scripts and attachments, which the rebuild used to drop; they are never executed or
+extracted (accepted risk in ADR-0007).
+
+The signature status is recorded as `signatureStatus` in the metadata and as `signatur` in the review file: `present`,
+`locked` (no change allowed), `broken` (for example after splitting at separator sheets) or `unknown` (not readable).
+Without a signature the metadata field is absent. KI-Scan does not verify the certificate, so `present` is no proof that
+a signature is valid.
+
+Every encrypted PDF goes to review unchanged before any analysis (`PDF_VERSCHLUESSELT`), also one that opens without a
+password and only restricts printing or copying. To file it, save it without protection and put it into the inbox again.
 
 ## D-05 · Search and text layer (decided)
 

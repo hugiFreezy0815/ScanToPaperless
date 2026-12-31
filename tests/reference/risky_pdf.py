@@ -8,6 +8,7 @@ A case describes its document as text pages as usual; its `pdf` key then turns t
 | `encrypt: "owner"` | AES-256, opens without a password, printing and copying restricted |
 | `signed: true` | A real PAdES signature by a throw-away certificate generated for the run (pyHanko) |
 | `signed: "no_changes"` | The same as a certification that allows no later change (DocMDP, permission 1) |
+| `signed: "field_lock"` | The same as an ordinary signature whose field lock allows no later change (PDF 2.0) |
 | `active_content: true` | JavaScript run on opening, a launch action and a submit-form action |
 | `embedded_file: NAME` | A file attachment with the given name and a recognisable payload |
 | `truncate: FRACTION` | Only the first part of the file, as after an aborted download |
@@ -39,7 +40,7 @@ with warnings.catch_warnings():
     from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
     from pyhanko.pdf_utils.reader import PdfFileReader
     from pyhanko.sign import signers
-    from pyhanko.sign.fields import MDPPerm
+    from pyhanko.sign.fields import FieldMDPAction, FieldMDPSpec, MDPPerm, SigFieldSpec
     from pyhanko.sign.validation import validate_pdf_signature
     from pyhanko_certvalidator import ValidationContext
 
@@ -56,8 +57,8 @@ def problems(spec: dict[str, Any]) -> list[str]:
     found = [f'unknown key {key!r} in pdf' for key in sorted(spec.keys() - FEATURES)]
     if spec.get('encrypt') not in (None, 'user', 'owner'):
         found.append(f'encrypt must be "user" or "owner", not {spec["encrypt"]!r}')
-    if spec.get('signed') not in (None, False, True, 'no_changes'):
-        found.append(f'signed must be true or "no_changes", not {spec["signed"]!r}')
+    if spec.get('signed') not in (None, False, True, 'no_changes', 'field_lock'):
+        found.append(f'signed must be true, "no_changes" or "field_lock", not {spec["signed"]!r}')
     if 'truncate' in spec and not 0 < spec['truncate'] < 1:
         found.append('truncate must be between 0 and 1')
     for key in ('repeat_pages', 'image_pixels'):
@@ -94,7 +95,7 @@ def _large_image(doc: pymupdf.Document, pixels: int) -> None:
     doc.update_stream(image, data, compress=False)
 
 
-def _sign(path: Path, *, no_changes: bool) -> None:
+def _sign(path: Path, lock: object) -> None:
     """Sign in place with a throw-away self-signed certificate (incremental update, as any signing tool does)."""
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, 'Reference Test Signer (synthetic)')])
@@ -112,13 +113,17 @@ def _sign(path: Path, *, no_changes: bool) -> None:
         signer = signers.SimpleSigner.load(str(key_file), str(cert_file))
     assert signer is not None, 'test signer could not be loaded'
     metadata = signers.PdfSignatureMetadata(field_name='Signature1')
-    if no_changes:
+    field = None
+    if lock == 'field_lock':
+        field = SigFieldSpec('Signature1', field_mdp_spec=FieldMDPSpec(FieldMDPAction.ALL),
+                             doc_mdp_update_value=MDPPerm.NO_CHANGES)
+    if lock == 'no_changes':
         metadata = signers.PdfSignatureMetadata(field_name='Signature1', certify=True,
                                                 docmdp_permissions=MDPPerm.NO_CHANGES)
     unsigned = path.read_bytes()
     with path.open('wb') as out:
         signers.sign_pdf(IncrementalPdfFileWriter(io.BytesIO(unsigned)),
-                         metadata, signer=signer, output=out)
+                         metadata, signer=signer, new_field_spec=field, output=out)
 
 
 def apply(path: Path, spec: dict[str, Any]) -> None:
@@ -144,7 +149,7 @@ def apply(path: Path, spec: dict[str, Any]) -> None:
             data = doc.tobytes(**options)
         path.write_bytes(data)
     if spec.get('signed'):
-        _sign(path, no_changes=spec['signed'] == 'no_changes')
+        _sign(path, spec['signed'])
     if 'truncate' in spec:
         data = path.read_bytes()
         path.write_bytes(data[:int(len(data) * spec['truncate'])])

@@ -106,6 +106,8 @@ class LimitTest(unittest.TestCase):
         record = json.loads(Path(item['sidecar']).read_text(encoding='utf-8'))
         self.assertEqual(record['status'], 'REVIEW_PAGE_LIMIT')
 
+        with self.assertRaisesRegex(actions.ActionError, '500 Seiten'):
+            actions.request_reanalysis(root, item['pdf'])
         settings = self.scan.load_settings(root)
         values = {'absender': 'Mustertel AG', 'dokumentart': 'Monatsrechnung', 'betreff': 'Januar',
                   'datum': '2026-02-01', 'route': 'wohnen_telekom'}
