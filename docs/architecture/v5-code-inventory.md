@@ -96,7 +96,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_final_v46` | 180 | V4.6 analysis; the original date text moved to `ki_scan_core` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_quality_v46_r24` | 291 | V4.6 quality trial; text evidence and the Ollama connection moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `analysis_basics` | 144 | Text evidence, bounded requests, Ollama connection; shared by core, model, progress and naming | **Reuse** | – |
-| `pdf_update` | 85 | Changes a PDF by appending to a byte copy, so that the original bytes and a signature stay intact (ADR-0003); used by every place that writes metadata or a text layer | **Reuse** | #4 |
+| `pdf_update` | 136 | Changes a PDF by appending to a byte copy, so that the original bytes and a signature stay intact (ADR-0003); used by every place that writes metadata or a text layer | **Reuse** | #4 |
 | `ki_scan_text_v46` | 81 | Text windows; moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_date` | 91 | Date evidence recognition | **Reuse** | #6 |
 

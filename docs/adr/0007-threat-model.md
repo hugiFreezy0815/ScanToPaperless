@@ -39,4 +39,7 @@ Inputs: own scans and PDFs downloaded from portals (bank, insurer, authorities).
 ## Accepted risks
 
 - T12 (local processes can reach Ollama) on a single-user PC.
+- T7: the archive copy of a portal PDF keeps its scripts, actions and attachments, because removing them would break the
+  signature and the original bytes (ADR-0003). KI-Scan never runs or extracts them, but a PDF viewer might. Keep the viewer
+  up to date and switch off JavaScript in it. (Added 2026-12-31 with #4.)
 - Signed PDFs whose viewer rejects incremental updates keep their category in the database only (D-04).
