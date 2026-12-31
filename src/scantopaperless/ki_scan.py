@@ -44,6 +44,7 @@ import ki_scan_names as names
 import pdf_check
 import pdf_update
 import possible_duplicates
+import history
 from analysis_basics import SMALL, LARGE
 
 VERSION = base.VERSION
@@ -980,10 +981,10 @@ def _fault(step):
         raise RuntimeError('Fehlertest nach Schritt ' + step)
 
 
-def publish_part(journal, item, kind, src, folder, stem, record=None):
+def publish_part(journal, item, kind, src, folder, stem, record=None, decisions=None):
     """R09: Absicht (inkl. Pruefdatei) speichern -> veroeffentlichen -> Journal -> Pruefdatei. Bei Abbruch dazwischen
     erkennt die Wiederaufnahme die Datei ueber die Teilkennung und vervollstaendigt sie aus dem Journal."""
-    journal.intent(item['part_id'], kind, folder, stem, record)
+    journal.intent(item['part_id'], kind, folder, stem, record, decisions)
     dest = publish(src, folder, stem)
     _fault('nach_ablage')
     journal.published(item['part_id'], dest, kind)
@@ -1020,7 +1021,9 @@ def review_unreadable(root, journal, original, token, sha256, status, error=''):
         return False
     row = {'status': status, 'reason': UNREADABLE[status], 'error': error, 'part_id': part_id}
     publish_part(journal, {'part_id': part_id}, 'pruefung', original, folder, f'{token}_Dokument-001',
-                 review_record(original, row, token, sha256, sha256))
+                 review_record(original, row, token, sha256, sha256),
+                 history.analysis(f'{token}:{part_id[:16]}', part_id, row, source_sha256=sha256, action='intake',
+                                  reason=REASON_CODES[status]))
     event(token, 'Part review', part=1, status=status, grund=REASON_CODES[status], fehler=error)
     return True
 
@@ -1316,9 +1319,11 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                         except Exception:
                             tagged = best  # Kennzeichnung ist nie Grund fuer Datenverlust
                         row['part_id'] = item['part_id']
+                        review = review_record(tagged, row, token, before, item['part_hash'])
                         with timer.step('archivierung'):
-                            dest = publish_part(journal, item, 'pruefung', tagged, root / '02_Pruefen', f'{token}_Dokument-{n:03d}',
-                                                review_record(tagged, row, token, before, item['part_hash']))
+                            dest = publish_part(journal, item, 'pruefung', tagged, root / '02_Pruefen', f'{token}_Dokument-{n:03d}', review,
+                                                history.analysis(f"{token}:{item['part_id'][:16]}", item['part_id'], row, action='intake',
+                                                                 source_sha256=before, reason=review['grund_code']))
                         reviewed += 1
                         if hasattr(reporter, 'count'):
                             reporter.count('pruefung')
@@ -1327,9 +1332,12 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                         continue
                     pending = fields['archiveStatus'] == 'pending'
                     row['part_id'] = item['part_id']
+                    review = review_record(output, row, token, before, item['part_hash']) if pending else None
                     with timer.step('archivierung'):
-                        dest = publish_part(journal, item, 'pruefung' if pending else 'abgelegt', output, folder, stem,
-                                            review_record(output, row, token, before, item['part_hash']) if pending else None)
+                        dest = publish_part(journal, item, 'pruefung' if pending else 'abgelegt', output, folder, stem, review,
+                                            history.analysis(f"{token}:{item['part_id'][:16]}", item['part_id'], row, stem.split('_', 2)[1],
+                                                             source_sha256=before, reason=review['grund_code'] if review else '',
+                                                             action='intake'))
                     item['abgelegt'] = not pending
                     if pending:
                         reviewed += 1
@@ -1391,6 +1399,7 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
         raise RuntimeError('Input or original changed; retained')
     _fault('vor_abschluss')                           # K23 (F11): alles abgelegt, Journal und Eingang noch offen
     with base.write_lock(root, PIPE_LOCK_S):
+        history.record(root, history.of_batch(root, journal.data))
         if src is not None and Path(src).exists():
             base.when_unlocked(Path(src).unlink, src)
         journal.finish()
@@ -1494,7 +1503,12 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
                 current = base.read_json(root / 'Programm' / actions.REQ_DIR / f"{rec['id']}.json", {}) or {}
                 if current.get('status') != 'angefordert':
                     continue
+                document = history.document_id(read_xmp(pdf))
+                if document:
+                    rec['history'] = [history.analysis(token, document, row, source_sha256=rec['quelle_sha'], action='reanalysis',
+                                                       reason=rec['neu']['grund_code'], path=pdf.relative_to(root).as_posix())]
                 actions._save_request(root, rec)
+                history.store(root, rec.get('history', []))
         except Exception as exc:
             # K22-04: ein gescheitertes Dokument haelt die uebrigen nicht auf; Zustand 'fehlgeschlagen' ohne Inhalte
             with base.write_lock(root, PIPE_LOCK_S):

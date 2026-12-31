@@ -29,4 +29,8 @@ the PDF (goal 3 of #1).
 - Rebuilding the database from the PDFs alone is no longer complete (history is lost), so database backups are
   mandatory (#11).
 - XMP can be smaller: provenance details stay in the database; only a document ID and a reference remain in the PDF.
+- The decision history (`history.py`, #5) has its own version number in the table `meta` instead of raising
+  `PRAGMA user_version`: programs up to K23 refuse a database with a newer schema, so a rollback would fail. Every run
+  is also kept in the journal of its batch or correction, or in the request for the reanalysis, from where it can be
+  restored.
 - Restore tests check that PDF metadata and database agree (#11).

@@ -705,6 +705,8 @@ def recover(root, use_backup=None):
             for bereich, key, value in ops:
                 kv_set(None, bereich, key, value, con=con)
             _meta_set(con, 'wiederhergestellt', now())
+        import history
+        history.rebuild(root)
         report['journal_schritte'] = len(ops)
         problems = check(root, full=True)
         if problems and not any('Volltext' in p for p in problems):
