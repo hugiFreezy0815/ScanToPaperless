@@ -51,7 +51,6 @@ LEGAL_FORMS = sorted([('ag',), ('gmbh',), ('sa',), ('sarl',), ('s', 'a'), ('s', 
                       ('gmbh', 'co', 'kg'), ('ag', 'co', 'kg'), ('gmbh', 'und', 'co', 'kg'), ('ag', 'und', 'co', 'kg'), ('kgaa',),
                       ('se',), ('ltd',), ('inc',), ('llc',), ('plc',), ('bv',), ('nv',), ('spa',), ('srl',), ('ug',),
                       ('e', 'v'), ('ev',), ('gbr',), ('aktiengesellschaft',)], key=len, reverse=True)
-WINDOWS_MAX = 240
 TOLERANCE = 5
 
 
@@ -121,14 +120,14 @@ def title(a):
     return subject if norm(kind) in norm(subject) else kind + ' - ' + subject
 
 
-def check_name(a, folder):
+def check_name(a, folder, root):
     """Raise ValueError if date, issuer or subject cannot form a file name or the path would get too long.
 
     Uses the full issuer name, so it is stricter than `stem_for`, which may shorten it.
     """
     date_value(a)
     prefix = a['datum'] + '_' + clean(a['absender'], 65) + '_'
-    if WINDOWS_MAX - len(str(folder)) - 1 - len(prefix) - 9 < 15:
+    if name_template.path_limit(root) - len(str(folder)) - 1 - len(prefix) - 9 < 15:
         raise ValueError('Path budget exceeded')
     clean(title(a), 90)
 
@@ -472,7 +471,7 @@ def stem_for(a, folder, settings=None, root=None, protect=(), short_names=None, 
     added = name_template.fixed_length(template)
     fixed = len(prefix) + added + len('.pdf')
     # Harte Grenze bleibt der Windows-Pfad (inkl. Reserve fuer _002 und .pdf)
-    budget = WINDOWS_MAX - len(str(folder)) - 1 - len(prefix) - added - 9
+    budget = name_template.path_limit(root) - len(str(folder)) - 1 - len(prefix) - added - 9
     if budget < 15:
         raise ValueError('Path budget exceeded')
     abbreviations = load_abbreviations(root) if settings.get('abkuerzungen') and root else None

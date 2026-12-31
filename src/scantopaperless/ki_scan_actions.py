@@ -17,6 +17,7 @@ from pathlib import Path
 import pymupdf
 import archive_routing as archive
 import document_types
+import name_template
 import pdf_fields
 import sender_folders
 import ki_scan_base as base
@@ -97,11 +98,14 @@ def review_documents(root):
         data = base.read_json(side, {}) if side else {}
         data = data if isinstance(data, dict) else {}
         code = data.get('grund_code') or 'UNBEKANNT'
+        reason = REASON_TEXT.get(code, data.get('grund') or code)
+        if code == 'TECHNISCHER_FEHLER' and data.get('grund'):
+            reason += f": {data['grund']}"
         felder = data.get('felder') or {}
         proposal = (data.get('freigabe_hindernis') or {})
         pending = next((r['status'] for r in requests(root, ('angefordert', 'ergebnis_bereit')) if r['quelle'] == str(pdf)), '')
         out.append({'pdf': pdf, 'sidecar': side, 'daten': data, 'grund_code': code, 'erneute_analyse': pending,
-                    'grund': REASON_TEXT.get(code, data.get('grund') or code),
+                    'grund': reason,
                     'werte': {k: (felder.get(k) or {}).get('wert', '') for k in ('absender', 'dokumentart', 'betreff', 'datum')},
                     'kategorie': felder.get('kategorie') or {}, 'hindernis': proposal,
                     'datum_vorschlag': data.get('datum_vorschlag') if isinstance(data.get('datum_vorschlag'), dict) else {},
@@ -201,7 +205,7 @@ def preview_review(root, item, values, config, settings):
         raise ActionError('Dateiname: nur Buchstaben, Ziffern und Bindestriche, Teile durch _ getrennt')
     if naming.name_date(stem) != arc.full_date(a.get('name_date')):     # the user chose another date for the name
         a.update(name_date='', betreff=subject)
-    if len(str(folder)) + len(stem) + 5 > naming.WINDOWS_MAX:
+    if len(str(folder)) + len(stem) + 5 > name_template.path_limit(root):
         raise ActionError('Pfad zu lang')
     collision = (folder / (stem + '.pdf')).exists()
     # K15 (B02): tatsaechlicher Ablagename (Kollisionsnummer) und Ausnahmen der Namensbildung

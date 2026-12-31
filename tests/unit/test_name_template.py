@@ -10,6 +10,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_sender_folders as folders  # noqa: E402 - found through the path added above
@@ -82,6 +83,38 @@ class TemplateTest(folders.Pipeline):
         self.assertEqual(self.scan.read_xmp(pdf)['fileNameSubject'], 'Girokonto-Kontoauszug')
         self.assertNotIn('NAME_XMP_ABWEICHEND', self.findings())
 
+    def test_path_limit(self) -> None:
+        folder = 'x' * 130
+        index = {**INDEX, 'betreff': 'Nebenkosten Wohnung Musterstrasse Hinterhaus Zusammenstellung'}
+        normal = self.naming.stem_for(index, folder, {}, self.root)[0]
+        self.template.save_path_limit(self.root, '200')
+        short = self.naming.stem_for(index, folder, {}, self.root)[0]
+        self.assertLess(len(short), len(normal))
+        self.assertLessEqual(len(f'{folder}/{short}_002.pdf'), 200)
+        with self.assertRaisesRegex(ValueError, 'Path budget'):
+            self.naming.stem_for(INDEX, 'x' * 200, {}, self.root)
+        for text in ('', '119', '241', '-200', '2e2', '\u0661\u0662\u0660'):
+            with self.subTest(text), self.assertRaisesRegex(ValueError, '120 bis 240'):
+                self.template.save_path_limit(self.root, text)
+        self.file.write_text('{"path_limit": true}', encoding='utf-8')
+        self.assertEqual(self.template.path_limit(self.root), 240)
+
+    def test_path_limit_holds_for_typed_names_and_moves(self) -> None:
+        pdf = self.process(folders.STATEMENT)
+        rel = self.archive.rel_of(self.root, pdf)
+        self.template.save_path_limit(self.root, '120')
+        long_name = '2026-03-31_Muster_' + '-'.join(['Wort'] * 20)
+        sender = folders.SENDER.replace(' ', '_')
+        self.short_names(**{sender: 'Neuer langer Ordnername fuer diesen einen Aussteller'})
+        typed = self.archive.plan(self.root, [rel], {'dateiname': long_name}, *self.options)
+        _, moved = self.move.plan_sender(self.root, folders.SENDER, *self.options)
+        for [item] in (typed, moved):
+            self.assertEqual((item['ausgeschlossen'], item['grund']), ('pfad_zu_lang', 'Pfad laenger als 120 Zeichen'))
+        with patch.object(self.template, 'SHORTEST_LIMIT', 10):     # a path that is already too long may stay
+            self.template.save_path_limit(self.root, '50')
+            [item] = self.archive.plan(self.root, [rel], {'tags': 'Neu'}, *self.options)
+        self.assertEqual(item['ausgeschlossen'], '')
+
 
 class RowTest(folders.Base):
 
@@ -96,6 +129,7 @@ class RowTest(folders.Base):
         row = importlib.import_module('name_template_gui').NameTemplateRow()
         row.ROOT, row.error = self.root, errors.append
         row.build_name_template(window)
+        row.build_path_limit(window)
         self.assertIn('Muster_Rechnung-Strom-2026.pdf', row.template_preview.get())
         row.name_template.set('{Betreff}-{Art}')
         self.assertIn('Muster_Strom-2026-Rechnung.pdf', row.template_preview.get())
@@ -105,6 +139,11 @@ class RowTest(folders.Base):
         self.assertIn('muss', row.template_preview.get())
         row.save_name_template()
         self.assertEqual(len(errors), 1)
+        for text, limit in (('200', '200'), ('999', '200')):
+            row.path_limit.set(text)
+            row.save_path_limit()
+            self.assertEqual(row.path_limit.get(), limit)
+        self.assertEqual(len(errors), 2)
 
 
 if __name__ == '__main__':

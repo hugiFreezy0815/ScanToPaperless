@@ -206,11 +206,11 @@ class NameTest(unittest.TestCase):
             naming.clean('../', 90)
 
     def test_name_check_refuses_long_paths_and_empty_parts(self) -> None:
-        self.assertIsNone(naming.check_name(INDEX, 'x' * 100))
+        self.assertIsNone(naming.check_name(INDEX, 'x' * 100, None))
         with self.assertRaisesRegex(ValueError, 'Path budget exceeded'):
-            naming.check_name(INDEX, 'x' * naming.WINDOWS_MAX)
+            naming.check_name(INDEX, 'x' * 240, None)
         with self.assertRaisesRegex(ValueError, 'Empty filename field'):
-            naming.check_name({**INDEX, 'absender': '---'}, 'x')
+            naming.check_name({**INDEX, 'absender': '---'}, 'x', None)
 
 
 class DailyLogTest(FolderCase):
