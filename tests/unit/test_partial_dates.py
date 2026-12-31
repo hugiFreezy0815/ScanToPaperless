@@ -75,6 +75,8 @@ class PartialDatesTest(unittest.TestCase):
         xmp = self.scan.read_xmp(pdf)
         self.assertEqual((xmp['documentdate'], xmp['documentDatePrecision']), ('2026-03', 'month'))
         self.assertEqual(self.recorded_date(pdf)[:3], ('confirmed', '2026-03', 'month'))
+        details = importlib.import_module('ki_scan_bestand').document_details(self.root, pdf)
+        self.assertEqual(dict(details)['Datum'], '2026-03 (nur Monat)')
         self.assertEqual(self.actions.supplement_list(self.root), [])
 
     def test_without_the_list_names_stay_as_they_were(self) -> None:
@@ -124,6 +126,25 @@ class PartialDatesTest(unittest.TestCase):
         [document] = (self.root / '01_Fertig').rglob('*.pdf')
         self.assertTrue(document.name.startswith('2026-03_Mustertel_'), document.name)
         self.assertEqual(self.scan.read_xmp(document)['documentdate'], '2026-03')
+
+    def test_implausible_date_is_only_taken_over_one_by_one(self) -> None:
+        reanalysis = importlib.import_module('ki_scan_bestand')
+        lines = ['Musterkasse Beispielstadt', 'Beispielstadt, 31. Januar 2026', 'Kontoauszug April 2026',
+                 'Datum 30.04.2026', 'Musterkasse Beispielstadt, Anstalt']
+        pdf = self.process(DATED, pages=[lines], date='2026-04-30', subject='Kontoauszug Girokonto')
+        settings = self.scan.load_settings(self.root)
+        config = self.scan.runtime_config(self.root, settings)
+        reanalysis.request(self.root, [self.archive.rel_of(self.root, pdf)], schutz=False)
+        model = {**DATED['model'], 'date': '2026-01-31', 'subject': 'Kontoauszug Privatkonto'}
+        self.assertEqual(self.scan.reanalyse_pending(self.root, reference_run.simulated_model(self.mods, model)), 1)
+        [request] = reanalysis.records(self.root)
+        self.assertEqual(request['neu']['grund_code'], 'DATUM_UNPLAUSIBEL')
+        for fields, changed, held in ((None, 0, {request['id']: ['datum']}), (['datum'], 1, {})):
+            result = reanalysis.accept(self.root, config, settings, {request['id']: {'felder': fields}})
+            self.assertEqual((result['geaendert'], result['zurueckgehalten']), (changed, held))
+            self.assertEqual(pdf.exists(), not changed)
+        [document] = (self.root / '01_Fertig').rglob('*.pdf')
+        self.assertTrue(document.name.startswith('2026-01-31_'), document.name)
 
     def test_date_in_the_future_is_not_used(self) -> None:
         date = f'{dt.date.today().year + 1}-03-31'
