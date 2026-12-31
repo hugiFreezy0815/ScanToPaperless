@@ -102,6 +102,26 @@ class CheckerTest(Base):
         self.assertEqual(log.read_text().split(),
                          ['hang.pdf'] * 2 + ['crash.pdf'] * 2 + ['once.pdf'] * 2 + ['good.pdf'])
 
+    def with_content(self, name: str, content: bytes, **variant: object) -> Path:
+        """A readable PDF with extra page content, for which MuPDF prints messages."""
+        path = self.written(name, **variant)
+        with pymupdf.open(path) as doc:
+            number = doc.get_new_xref()
+            doc.update_object(number, '<<>>')
+            doc.update_stream(number, content)
+            streams = ' '.join(f'{x} 0 R' for x in (number, *doc[0].get_contents()))
+            doc.xref_set_key(doc[0].xref, 'Contents', f'[{streams}]')
+            doc.saveIncr()
+        return path
+
+    def test_text_of_the_file_in_messages_is_no_answer(self) -> None:
+        for content in (b'/A#0Adone#20REVIEW_X Do\n', b'/A#0Adone#20 Do\n', b'/Gr#FCn gs /CS#FC cs\n'):
+            with self.subTest(content):
+                self.checker.stop()     # no answers left from the case before
+                self.assertEqual(self.checker.check(self.with_content('a.pdf', content)), '')
+                # An answer too many would be taken for the answer to the next file.
+                self.assertEqual(self.checker.check(self.written('b.pdf', repeat_pages=501)), 'REVIEW_PAGE_LIMIT')
+
     def test_process_ends_with_the_program(self) -> None:
         self.checker.check(self.written('a.pdf'))
         self.checker.process.stdin.close()      # what the system does when the program ends or is killed
@@ -154,6 +174,21 @@ class PipelineTest(Base):
             self.assertTrue(self.scan.process_group(files, self.root, self.model))
         self.assertEqual([r['grund_code'] for r in self.actions.review_documents(self.root)], ['PDF_ZEITLIMIT'])
         self.assertEqual(len(list((self.root / '01_Fertig').rglob('*.pdf'))), 1)
+
+    def test_reanalysis_checks_the_file_first(self) -> None:
+        path = self.written('a.pdf').rename(self.root / '00_Eingang' / 'a.pdf')
+        self.assertTrue(self.scan.process(path, self.root, self.model))
+        [filed] = (self.root / '01_Fertig').rglob('*.pdf')
+        for status, result in (('REVIEW_IMAGE_LIMIT', 'fehlgeschlagen'), ('', 'ergebnis_bereit')):
+            with self.subTest(status):
+                request = self.actions.request_reanalysis(self.root, filed)
+                with (patch.object(self.checker, 'check', return_value=status) as check,
+                      patch.object(self.scan, 'prepare_batch', wraps=self.scan.prepare_batch) as prepare):
+                    self.scan.reanalyse_pending(self.root, self.model)
+                check.assert_called_once()
+                self.assertEqual(prepare.called, not status)
+                [state] = [r['status'] for r in self.actions.requests(self.root) if r['id'] == request]
+                self.assertEqual(state, result)
 
     def test_preview_does_not_open_it(self) -> None:
         try:

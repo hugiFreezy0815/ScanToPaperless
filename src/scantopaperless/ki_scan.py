@@ -65,6 +65,7 @@ REASON_CODES = {'REVIEW': 'IDENTITAET_UNGEKLAERT', 'REVIEW_SENDER': 'ABSENDER_BE
                 'REVIEW_IMAGE_LIMIT': 'PDF_BILD_ZU_GROSS', 'REVIEW_PDF_TIME': 'PDF_ZEITLIMIT', 'REVIEW_PDF_CRASH': 'PDF_ABSTURZ',
                 'REVIEW_TIME_LIMIT': 'ANALYSE_ZEITLIMIT'}
 UNSAFE = ('REVIEW_PDF_TIME', 'REVIEW_PDF_CRASH')     # never open these files again, only move them
+TOO_LARGE = ('REVIEW_FILE_LIMIT', 'REVIEW_PAGE_LIMIT', 'REVIEW_IMAGE_LIMIT')     # can be filed by hand, but not analysed
 # Why a file was not split into documents; shown as the reason in the review tab.
 UNREADABLE = {
     'REVIEW_ENCRYPTED': 'PDF ist verschluesselt oder mit einem Passwort geschuetzt - ohne Schutz speichern und neu in den Eingang legen',
@@ -77,6 +78,10 @@ UNREADABLE = {
                           'Aufloesung scannen oder von Hand ablegen',
     'REVIEW_PDF_TIME': 'PDF laesst sich nicht in vertretbarer Zeit lesen - neu herunterladen oder neu scannen',
     'REVIEW_PDF_CRASH': 'PDF bringt das Lesen zum Absturz - neu herunterladen oder neu scannen'}
+
+
+class PdfLimitError(Exception):
+    """The check of the PDF does not allow an analysis; the review status is the argument."""
 
 
 class DailyLog(logging.Handler):
@@ -861,10 +866,15 @@ def tag_part(src, dest, token, part_id):
     return dest
 
 
+def review_status(pdf):
+    """Status in the review file of a PDF, '' if there is none."""
+    record = base.read_json(Path(pdf).with_suffix(REVIEW_SUFFIX), {})
+    return record.get('status', '') if isinstance(record, dict) else ''
+
+
 def unsafe_to_open(pdf):
     """True for a file in review that made the check of the PDF hang or crash."""
-    record = base.read_json(Path(pdf).with_suffix(REVIEW_SUFFIX), {})
-    return isinstance(record, dict) and record.get('status') in UNSAFE
+    return review_status(pdf) in UNSAFE
 
 
 def whole_file_id(pdf):
@@ -1445,6 +1455,8 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
             with tempfile.TemporaryDirectory(prefix='wiederholung-', dir=root / '05_Temp') as tmp:
                 copy = Path(tmp) / 'dokument.pdf'
                 copy.write_bytes(pdf.read_bytes())
+                if status := pdf_check.CHECKER.check(copy):
+                    raise PdfLimitError(status)
                 items = prepare_batch([copy], Path(tmp), settings, root, token, reporter, timer, registry, config, [rec['id']])
                 if rec.get('felder') == ['datum']:
                     analyse_date_only(items, rec, config, call, settings, reporter)

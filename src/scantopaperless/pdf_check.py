@@ -76,17 +76,28 @@ def try_out(path, page_done):
 
 
 def serve():
-    """The checking process: one path per line on standard input; 'page' and 'done STATUS' on standard output."""
-    print('ready', flush=True)
+    """The checking process: one path per line on standard input; 'page' and 'done STATUS' on standard output.
+
+    MuPDF prints messages with text from the file to standard output, too. They must not reach the program, because they
+    could look like an answer. So the answers get their own handle, and standard output goes where the errors go.
+    """
+    answers = os.fdopen(os.dup(sys.stdout.fileno()), 'w', encoding='ascii')
+    os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
+    sys.stdout.reconfigure(errors='replace')
+
+    def answer(text):
+        print(text, file=answers, flush=True)
+
+    answer('ready')
     for line in sys.stdin:
         # Ends this process even during a hang in native code, in case the program itself is gone by then.
         faulthandler.dump_traceback_later(FILE_LIMIT_S + PAGE_LIMIT_S, exit=True)
         try:
-            status = try_out(json.loads(line), lambda: print('page', flush=True))
+            status = try_out(json.loads(line), lambda: answer('page'))
         except Exception:  # noqa: BLE001 - the pipeline meets the same error and names the reason
             status = ''
         faulthandler.cancel_dump_traceback_later()
-        print('done ' + status, flush=True)
+        answer('done ' + status)
 
 
 class Checker:
