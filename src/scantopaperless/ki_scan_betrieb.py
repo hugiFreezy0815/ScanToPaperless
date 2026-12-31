@@ -272,6 +272,8 @@ def vollsicherung(root, ziel, fortschritt=None):
         target.mkdir(parents=True, exist_ok=False)
         manifest = {'build': base.BUILD, 'zeit': dt.datetime.now().astimezone().isoformat(timespec='seconds'), 'dateien': {},
                     'datenbank': '', 'vollstaendig': False}
+        if archive_location.is_separate(root):
+            manifest['archivordner'] = str(arc.fertig(root))       # where the documents under 01_Fertig came from
         for n, (f, rel) in enumerate(files, 1):
             out = target / rel
             os.makedirs(base.lang(out.parent), exist_ok=True)
