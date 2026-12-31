@@ -99,6 +99,7 @@ class ListTest(Base):
                 ('Lohnabrechnung', 'Lohn', ['Bern, 25. April 2026'], ('ohne_periode', None, None)),
                 ('Kontoauszug', 'Privatkonto', [month], ('angewendet', '2026-04', 'Privatkonto April 2026')),
                 ('Kontoauszug', 'Konto April', [month], ('angewendet', '2026-04', 'Konto April 2026')),
+                ('Kontoauszug', 'Auszug Mai', [month], ('angewendet', '2026-04', 'Auszug Mai')),
                 ('Kontoauszug', 'Nr. 4/2026', [month], ('angewendet', '2026-04', 'Nr. 4/2026')),
                 ('Kontoauszug', 'Konto', ['Kontoauszug April 2026', 'Kontoauszug Mai 2026'],
                  ('mehrdeutig', None, None)),
@@ -193,13 +194,33 @@ class PipelineTest(Base):
         self.assertEqual((request['neu']['dokumentart'], request['neu']['betreff']),
                          ('Lohnabrechnung', 'Lohnabrechnung April 2026'))
 
+    def test_changes_in_the_archive_use_the_list(self) -> None:
+        archive, reanalysis = (importlib.import_module(f'ki_scan_{name}') for name in ('archive', 'bestand'))
+        pdf = self.process(STATEMENT, enabled=False)
+        self.types.data['enabled'] = True
+        self.module.save(self.root, self.types, 'on')
+        settings = self.scan.load_settings(self.root)
+        config = self.scan.runtime_config(self.root, settings)
+        rel = archive.rel_of(self.root, pdf)
+        model = {**STATEMENT['model'], 'doctype': 'Auszugsblatt Privat'}
+        reanalysis.request(self.root, [rel], schutz=False)
+        self.assertEqual(self.scan.reanalyse_pending(self.root, reference_run.simulated_model(self.mods, model)), 1)
+        [request] = reanalysis.records(self.root)
+        result = reanalysis.accept(self.root, config, settings, {request['id']: {'felder': None}})
+        self.assertEqual((result['geaendert'], result['ausgeschlossen']), (0, {request['id']: 'dokumentart_unbekannt'}))
+        self.assertTrue(pdf.exists())
+        [item] = archive.plan(self.root, [rel], {'dokumentart': 'Facture'}, config, settings)
+        self.assertEqual((item['ausgeschlossen'], item['neu']['dokumentart']), ('', 'Rechnung'))
+        [item] = archive.plan(self.root, [rel], {'betreff': 'Privatkonto'}, config, settings)
+        self.assertEqual(item['ausgeschlossen'], '')
+
     def test_damaged_list_stops_the_run_and_keeps_the_scan(self) -> None:
         reference_run._prepare(self.mods, self.root, STATEMENT)
         path = self.root / '00_Eingang' / 'a.pdf'
         reference_run.write_pdf(path, STATEMENT['pages'])
         for text in ('{', '{"version": 1}', '[]'):
             self.file.write_text(text, encoding='utf-8')
-            with self.subTest(text), self.assertRaises(self.module.DocumentTypesError):
+            with self.subTest(text), self.assertRaisesRegex(self.module.DocumentTypesError, 'aus einer Sicherung'):
                 self.scan.process(path, self.root, None)
             self.assertTrue(path.exists())
             self.assertFalse(list((self.root / '01_Fertig').rglob('*.pdf')))
