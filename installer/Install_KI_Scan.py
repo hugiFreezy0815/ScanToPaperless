@@ -1110,6 +1110,9 @@ def _install(root, log, require_models, fail_after_switch, run_selftests, archiv
         if not (prog / 'kategorien.json').exists():
             shutil.copy2(HERE / 'kategorien.json', prog / 'kategorien.json')
         location().write(root, archive)
+        import document_types       # found through the path that location() added
+        types = document_types.read(root).data
+        (prog / document_types.FILE).write_text(json.dumps({**types, 'enabled': True}, ensure_ascii=False, indent=1), encoding='utf-8')
         if ollama:
             (prog / SETTINGS_FILE).write_text(json.dumps({'ollama_ordner': str(ollama)}, ensure_ascii=False), encoding='utf-8')
         log(f'Neuinstallation: Ordnerstruktur und Kategorien angelegt. Abgelegte Dokumente kommen nach {archive}.')

@@ -41,7 +41,7 @@ jobs:
         shell: powershell
         run: |
           python -m venv C:\kitest\venv
-          C:\kitest\venv\Scripts\python.exe -m pip install -q pymupdf==1.28.2 pillow zxing-cpp jsonschema qrcode
+          C:\kitest\venv\Scripts\python.exe -m pip install -q pymupdf==1.28.2 pillow zxing-cpp jsonschema qrcode pyhanko==0.38.2
           C:\kitest\venv\Scripts\python.exe -c "import sys, pymupdf, tkinter; print(sys.version)"
       - name: Golden results of the K23 pipeline (real Windows publishing)
         shell: powershell

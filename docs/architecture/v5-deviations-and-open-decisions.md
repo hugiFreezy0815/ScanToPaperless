@@ -300,6 +300,6 @@ documents are archived newly with it.
 - The behaviour of K23 is no longer a goal in itself. Tests compare with the correct result of a document (#3).
 - The checks that protect originals and prevent the loss of data stay.
 
-**Carried out so far:** a new installation always has its own archive folder, with sender folders and the filing rules
-of #13. **Proposed next:** remove the category folders in `01_Fertig` and the upgrades from old versions, together with
+**Carried out so far:** a new installation always has its own archive folder, with sender folders, the filing rules
+of #13 and the list of document types turned on. `ci/new_installation.py` tests its whole life on Windows. **Proposed next:** remove the category folders in `01_Fertig` and the upgrades from old versions, together with
 the tests that only describe them.

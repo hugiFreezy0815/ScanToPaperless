@@ -21,7 +21,7 @@ EARLIER_VERSIONS = {
 
 
 def materialize(target: Path) -> None:
-    """Create <target>/{ci,v473,k14,k22,k23,k24}; an existing target is replaced."""
+    """Create <target>/{ci,tests,v473,k14,k22,k23,k24}; an existing target is replaced."""
     shutil.rmtree(target, ignore_errors=True)
     target.mkdir(parents=True)
     for folder, commit in EARLIER_VERSIONS.items():
@@ -34,7 +34,8 @@ def materialize(target: Path) -> None:
 
     assemble_package.assemble(target / 'k24')
     ignore = shutil.ignore_patterns('__pycache__', '*.pyc')
-    shutil.copytree(REPOSITORY / 'ci', target / 'ci', ignore=ignore)
+    for folder in ('ci', 'tests'):
+        shutil.copytree(REPOSITORY / folder, target / folder, ignore=ignore)
 
 
 if __name__ == '__main__':

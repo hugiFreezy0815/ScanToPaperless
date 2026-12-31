@@ -2,7 +2,7 @@
 .SYNOPSIS
   K24 acceptance test under Windows PowerShell 5.1, using synthetic data only.
 .DESCRIPTION
-  Exercises the delivered control script KI-Scan.ps1 (finding F05) and the upgrade paths (W10).
+  Exercises the delivered control script KI-Scan.ps1 (finding F05), the upgrade paths (W10) and a new installation (W11).
   Run it from a tree created by materialize_versions.py.
   Exit code 0 = all cases passed, 1 = at least one case failed.
 #>
@@ -285,8 +285,17 @@ foreach ($case in @(@('k14', 'full'), @('k22', 'full'), @('k22', 'selftest-failu
     Add-Result "W10 upgrade path $name" ($code -eq 0) ((Get-Content -LiteralPath $outputFile -Tail 6) -join ' | ')
 }
 
+# ---------------------------------------------------------------- W11: new installation with its own archive folder
+$outputFile = Join-Path $reportDirectory 'new-installation.txt'
+$previous = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+& $Python -B (Join-Path $ciDirectory 'new_installation.py') (Join-Path $treeDirectory 'k24') (Join-Path $WorkDirectory 'new') 'full' 2>&1 | ForEach-Object { [string]$_ } | Out-File -LiteralPath $outputFile -Encoding utf8
+$code = $LASTEXITCODE
+$ErrorActionPreference = $previous
+Add-Result 'W11 new installation, documents, update, rollback, backup' ($code -eq 0) ((Get-Content -LiteralPath $outputFile -Tail 6) -join ' | ')
+
 # ---------------------------------------------------------------- Report
-if ($script:Failures -eq 0) { $verdict = 'F05 and W10: all cases passed. K22-W27 (restart of the computer) stays open: overall result remains INCOMPLETE.' }
+if ($script:Failures -eq 0) { $verdict = 'F05, W10 and W11: all cases passed. K22-W27 (restart of the computer) stays open: overall result remains INCOMPLETE.' }
 else { $verdict = "$($script:Failures) case(s) FAILED." }
 $report = @('KI-Scan K24 - Windows acceptance test, ' + (Get-Date -Format 'yyyy-MM-dd HH:mm'),
             'PowerShell ' + $PSVersionTable.PSVersion + ', ' + [Environment]::OSVersion.VersionString, '') + @($script:Results.ToArray()) + @('', $verdict)
