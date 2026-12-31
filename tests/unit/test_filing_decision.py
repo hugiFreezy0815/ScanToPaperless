@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pymupdf
 
@@ -37,6 +38,8 @@ class RulesTest(unittest.TestCase):
                 ({'problem': 'ABSENDER_BESTAETIGEN'}, ('ABSENDER_BESTAETIGEN',), ()),
                 ({'problem': 'PDF_VERSCHLUESSELT'}, ('PDF_VERSCHLUESSELT',), ()),
                 ({'text_visible': False}, ('TEXT_VERBORGEN',), ()),
+                ({'text_visible': None}, ('TEXT_VERBORGEN',), ()),
+                ({'text_visible': None, 'problem': 'TECHNISCHER_FEHLER'}, ('TECHNISCHER_FEHLER',), ()),
                 ({'sender_confirmed': False}, ('ABSENDER_NEU',), ()),
                 ({'type_in_doubt': True}, ('DOKUMENTART_NICHT_BELEGT',), ()),
                 ({'name_has_date': False}, ('DATUM_OFFEN',), ()),
@@ -195,6 +198,72 @@ class PipelineTest(folders.Pipeline):
         self.assertEqual((self.decision(second)['file'], self.decision(second)['reasons']), (True, []))
         self.base.CorrectionJournal(self.root).undo(correction)
         self.assertEqual(self.sender_status(), 'automatisch')
+
+    def test_review_can_be_undone_after_the_sender_was_renamed(self) -> None:
+        first = self.process({**STATEMENT, 'setup': {}})
+        _filed, correction = self.finish()
+        registry = self.mods['names'].Registry.load(self.root / 'Programm' / self.scan.NAMES_FILE)
+        registry.rename_sender(SENDER, 'Musterkasse Neu')
+        registry.save()
+        journal = self.base.CorrectionJournal(self.root)
+        self.assertEqual(journal.preview_undo(correction)['probleme'], [])
+        journal.undo(correction)
+        self.assertEqual(self.pdfs(), [first])
+
+    def test_confirmation_ends_with_the_last_review(self) -> None:
+        for order in ((0, 1), (1, 0)):
+            with self.subTest(order):
+                self.setUp()
+                self.process({**STATEMENT, 'setup': {}})
+                april = [line.replace('31. Maerz', '30. April').replace('Maerz', 'April')
+                         for line in STATEMENT['pages'][0]]
+                self.process({**STATEMENT, 'setup': {}, 'pages': [april]}, date='2026-04-30',
+                             subject='Kontoauszug Girokonto April 2026')
+                corrections = []
+                for _ in order:
+                    item = self.actions.review_documents(self.root)[0]
+                    category = {k: item['kategorie'][k] for k in ('route', 'entity')}
+                    values = {**item['werte'], **category, 'dateiname': ''}
+                    corrections.append(self.actions.finalize_review(self.root, item, values, *self.options)[1])
+                for number, status in zip(order, ('bestaetigt', 'automatisch'), strict=True):
+                    self.base.CorrectionJournal(self.root).undo(corrections[number])
+                    self.assertEqual(self.sender_status(), status)
+
+    def test_confirmation_by_the_user_is_not_taken_back(self) -> None:
+        self.process({**STATEMENT, 'setup': {}})
+        registry = self.mods['names'].Registry.load(self.root / 'Programm' / self.scan.NAMES_FILE)
+        registry.senders[SENDER] = {'status': 'bestaetigt', 'varianten': {}, 'dokumentarten': {}}
+        registry.save()
+        _filed, correction = self.finish()
+        self.base.CorrectionJournal(self.root).undo(correction)
+        self.assertEqual(self.sender_status(), 'bestaetigt')
+
+    def test_failed_search_for_hidden_text_sends_the_document_to_review(self) -> None:
+        with patch.object(hidden_text, 'misleads', side_effect=RuntimeError('secret text')):
+            pdf = self.process(STATEMENT)
+        item = self.review()
+        self.assertEqual((pdf.parent.name, item['grund_code']), ('02_Pruefen', 'TECHNISCHER_FEHLER'))
+        self.assertIn('Suche nach verborgenem Text', item['grund'])
+        self.assertNotIn('nicht zu sehen', item['grund'])
+        self.assertNotIn('secret', json.dumps(item['daten']))
+
+    def test_sender_of_a_filed_document_is_not_new(self) -> None:
+        filed = self.process(STATEMENT)
+        path = self.root / 'Programm' / self.scan.NAMES_FILE
+        registry = self.mods['names'].Registry.load(path)
+        registry.senders[SENDER]['status'] = 'automatisch'
+        registry.save()
+        for sender, code in ((SENDER.upper(), ''), ('Ganz Anderer Verein', 'ABSENDER_NEU')):
+            with self.subTest(sender):
+                request = self.actions.request_reanalysis(self.root, filed)
+                record = self.base.read_json(self.actions._request_path(self.root, request))
+                record['alt']['absender'] = sender
+                self.actions._save_request(self.root, record)
+                answer = folders.reference_run.simulated_model(self.mods, STATEMENT['model'])
+                self.scan.reanalyse_pending(self.root, answer)
+                [result] = self.actions.requests(self.root, ('ergebnis_bereit',))
+                self.assertEqual(result['neu']['grund_code'], code)
+                self.actions.reject_reanalysis(self.root, request)
 
     def test_confirmed_type_does_not_hide_another_heading(self) -> None:
         case = {**STATEMENT, 'pages': [[line.replace('Kontoauszug', 'Vertrag') for line in STATEMENT['pages'][0]]]}
