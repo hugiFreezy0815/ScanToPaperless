@@ -8,11 +8,11 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-import Selbsttest_KI_Scan_V480 as fixtures
+import Selbsttest_KI_Scan as fixtures
 if 'KI_SCAN_ROOT' not in os.environ:
     fixtures.testwurzel_isolieren()   # K19: nie mit einer vorhandenen Installation
-import ki_scan_gui_v480 as gui
-import ki_scan_v480 as scan
+import ki_scan_gui as gui
+import ki_scan as scan
 
 SRC = 'Finanzen/Sonstiges/Muster-AG'
 DST = 'Finanzen/Bank/Muster-AG'

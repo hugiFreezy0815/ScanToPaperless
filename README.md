@@ -17,7 +17,7 @@ not in productive use** (product owner, 2026-12-29). Work on V5.0 has started; s
 |---|---|
 | `src/scantopaperless/` | Product modules and the default configuration `kategorien.json` |
 | `tests/regression/` | Self-tests of the build (also shipped and run by the installer) and their test data |
-| `tools/measurement/` | Measurement and check scripts (`Messlauf_K23.py`, `Dauerlauf_W26.py`, `Pruefskript_K23.py`) |
+| `tools/measurement/` | Measurement and check scripts (`Messlauf.py`, `Dauerlauf.py`, `Pruefskript.py`) |
 | `tools/assemble_package.py` | Assembles the flat program folder from the four folders above |
 | `installer/` | Installer and Windows control script |
 | `ci/` | Windows acceptance test and its helpers |
@@ -50,8 +50,8 @@ Requirements: Python 3.15, Tesseract 5 with the `deu` language model,
 ```text
 python -B tools/assemble_package.py build/k24                     # flat program folder; delete build/k24 before repeating
 cd build/k24
-python -B Selbsttest_KI_Scan_V480.py --portable kategorien.json   # regression tests
-python -B Pruefskript_K23.py --ausgabe <empty-folder>            # full technical check
+python -B Selbsttest_KI_Scan.py --portable kategorien.json   # regression tests
+python -B Pruefskript.py --ausgabe <empty-folder>            # full technical check
 cd ../..
 python -B tests/characterisation/k23_golden.py --check            # golden results (assembles its own folder)
 python -B -m unittest discover -s tests/unit                      # unit tests

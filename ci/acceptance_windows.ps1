@@ -2,7 +2,7 @@
 .SYNOPSIS
   K24 acceptance test under Windows PowerShell 5.1, using synthetic data only.
 .DESCRIPTION
-  Exercises the delivered control script KI-Scan-K24.ps1 (finding F05) and the upgrade paths (W10).
+  Exercises the delivered control script KI-Scan.ps1 (finding F05) and the upgrade paths (W10).
   Run it from a tree created by materialize_versions.py.
   Exit code 0 = all cases passed, 1 = at least one case failed.
 #>
@@ -35,7 +35,10 @@ function Add-Result([string]$Name, [bool]$Passed, [string]$Actual) {
 }
 
 function Get-InstalledBuild([string]$Root) {
-    $t = Select-String -LiteralPath (Join-Path $Root 'Programm\ki_scan_base_v480.py') -Pattern "^BUILD = '([^']+)'" | Select-Object -First 1
+    # Builds up to K23 have the version in the file name. Finding both files is an error of the update.
+    $files = @(Get-ChildItem -Path (Join-Path $Root 'Programm\*') -Include 'ki_scan_base.py', 'ki_scan_base_v480.py')
+    if ($files.Count -ne 1) { return ('unclear: ' + $files.Count + ' base modules') }
+    $t = Select-String -LiteralPath $files[0].FullName -Pattern "^BUILD = '([^']+)'" | Select-Object -First 1
     if ($null -eq $t) { return '' }
     return $t.Matches[0].Groups[1].Value
 }
@@ -53,7 +56,7 @@ function Get-CommonArguments([string]$Target) {
 }
 
 function Get-ScriptArguments([string]$Action, [string[]]$Extra) {
-    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $packageDirectory 'KI-Scan-K24.ps1'), '-Aktion', $Action)
+    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $packageDirectory 'KI-Scan.ps1'), '-Aktion', $Action)
     return $arguments + $Extra
 }
 

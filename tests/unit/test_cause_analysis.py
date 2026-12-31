@@ -1,4 +1,4 @@
-"""Tests of the root-cause analysis tool (ki_scan_ursache_v480) and of the module list after removing old layers (#3).
+"""Tests of the root-cause analysis tool (ki_scan_ursache) and of the module list after removing old layers (#3).
 
 No regression test runs this tool. Usage (from the repository root): python -B -m unittest discover -s tests/unit
 """
@@ -31,7 +31,7 @@ class CauseAnalysis(unittest.TestCase):
         assemble_package.assemble(cls.package)
         sys.path.insert(0, str(cls.package))
         cls.addClassCleanup(sys.path.remove, str(cls.package))
-        cls.tool = importlib.import_module('ki_scan_ursache_v480')
+        cls.tool = importlib.import_module('ki_scan_ursache')
 
     def run_main(self, *arguments: str) -> tuple[list[tuple], str]:
         """Calls of the analysis and the console output of one start; Ollama and documents are not touched."""
@@ -59,7 +59,7 @@ class CauseAnalysis(unittest.TestCase):
         self.assertEqual(self.run_main('--ohne-ki', 'eval'), ([('without AI', Path('eval'))], ''))
 
     def test_new_start_files_do_not_use_the_old_switch(self) -> None:
-        self.assertNotIn('--mit-v473', (self.package / 'Install_KI_Scan_V480.py').read_text(encoding='utf-8'))
+        self.assertNotIn('--mit-v473', (self.package / 'Install_KI_Scan.py').read_text(encoding='utf-8'))
 
 
 class ModuleList(unittest.TestCase):
@@ -75,13 +75,13 @@ class ModuleList(unittest.TestCase):
                     imported |= {alias.name for alias in node.names}
                 elif isinstance(node, ast.ImportFrom) and node.module:
                     imported.add(node.module)
-            product = {m for m in imported if m.startswith(('ki_scan_', 'archive_v4', 'analysis_'))}
+            product = {m for m in imported if m.startswith(('ki_scan_', 'archive_routing', 'analysis_'))}
             missing = {m for m in product if f'{m}.py' not in files}
             self.assertEqual(missing, set(), name)
 
     def test_installer_lists_existing_files(self) -> None:
         files = assemble_package.package_files()
-        text = files['Install_KI_Scan_V480.py'].read_text(encoding='utf-8-sig')
+        text = files['Install_KI_Scan.py'].read_text(encoding='utf-8-sig')
         for block in re.findall(r'^(?:NEW|BASE)_FILES = \[(.*?)\]', text, re.MULTILINE | re.DOTALL):
             for name in re.findall(r"'([^']+)'", block):
                 self.assertIn(name, files)

@@ -10,7 +10,7 @@ from pathlib import Path
 
 TREE = Path(__file__).resolve().parent.parent
 PACKAGES = {'k24': 'KI-Scan-V480-K24.zip', 'k22': 'KI-Scan-V480-K22.zip'}
-CONTROL_SCRIPT = 'KI-Scan-K24.ps1'
+CONTROL_SCRIPT = 'KI-Scan.ps1'
 HASH_PLACEHOLDER = b'@@PAKET_SHA256@@'
 
 

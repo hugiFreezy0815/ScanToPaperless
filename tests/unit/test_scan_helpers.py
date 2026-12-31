@@ -1,4 +1,4 @@
-"""Tests of the helpers that moved from ki_scan_v473 to ki_scan_v480 (refactoring step 3b, item 1).
+"""Tests of the helpers that moved from ki_scan_v473 to ki_scan (refactoring step 3b, item 1).
 
 They cover the branches the regression suite does not reach. Usage (from the repository root):
 python -B -m unittest discover -s tests/unit
@@ -24,7 +24,7 @@ unittest.addModuleCleanup(_isolation.cleanup)
 sys.path.insert(0, str(REPOSITORY / 'src' / 'scantopaperless'))
 # The product reads its root folder on import. It must never find a real installation here.
 with patch.dict(os.environ, KI_SCAN_ROOT=_isolation.name):
-    scan = importlib.import_module('ki_scan_v480')
+    scan = importlib.import_module('ki_scan')
 
 
 def _add_separator(document: pymupdf.Document, text: str) -> None:

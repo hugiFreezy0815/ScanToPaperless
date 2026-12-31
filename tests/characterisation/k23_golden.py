@@ -1,7 +1,7 @@
 """Golden results of the K23 pipeline on a fixed synthetic corpus (K24 refactoring step 1, issue #3).
 
 Every case writes one synthetic PDF into the inbox of a fresh, isolated test root, runs the unchanged K23
-pipeline (`ki_scan_v480.process`) with a simulated local model, and records what K23 produced: target folder,
+pipeline (`ki_scan.process`) with a simulated local model, and records what K23 produced: target folder,
 relative path and file name, selected XMP fields, the review reason, the archive database rows, and the state K23
 keeps for later (names register, observations and rules, supplement list, inbox). Volatile values (times, run IDs,
 hashes of generated files) are removed, so two runs of the same code give the same result.
@@ -195,17 +195,17 @@ def _program_folder() -> Path:
 def _import_product() -> dict[str, Any]:
     """Import the unchanged K23 modules and the test helpers from the assembled program folder."""
     sys.path.insert(0, str(_program_folder()))
-    import Selbsttest_KI_Scan_V480 as fx  # noqa: N813
+    import Selbsttest_KI_Scan as fx  # noqa: N813
 
     fx.testwurzel_isolieren()  # never touch an installation, even when started from a program folder
-    import ki_scan_base_v480 as base
-    import ki_scan_db_v480 as kdb
-    import ki_scan_learning_v480 as learning
-    import ki_scan_model_v480 as model
-    import ki_scan_names_v472 as names
-    import ki_scan_naming_v480 as naming
-    import ki_scan_v480 as scan
-    import Selbsttest_K22_V480 as k22  # noqa: N813
+    import ki_scan as scan
+    import ki_scan_base as base
+    import ki_scan_db as kdb
+    import ki_scan_learning as learning
+    import ki_scan_model as model
+    import ki_scan_names as names
+    import ki_scan_naming as naming
+    import Selbsttest_K22 as k22  # noqa: N813
 
     return {'fx': fx, 'base': base, 'kdb': kdb, 'learning': learning, 'model': model, 'names': names,
             'naming': naming, 'scan': scan, 'k22': k22}
