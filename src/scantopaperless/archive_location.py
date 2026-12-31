@@ -63,6 +63,9 @@ def problem(root):
             return f'Der Archivordner {archive} ist nicht erreichbar. Laufwerk pruefen oder den Ordner anlegen.'
         if archive.stat().st_dev != Path(root).stat().st_dev:
             return f'Der Archivordner {archive} muss auf demselben Laufwerk liegen wie die Installation.'
+        if any((Path(root) / DEFAULT).rglob('*.[pP][dD][fF]')):      # no search, check or backup would see them
+            return (f'Im Ordner {DEFAULT} der Installation liegen noch Dokumente, das Archiv ist aber {archive}. '
+                    'Diese Dokumente zuerst in denselben Unterordner des Archivs verschieben.')
     except (ArchiveLocationError, OSError) as exc:
         return str(exc)
     return ''
