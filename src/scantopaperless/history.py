@@ -502,8 +502,9 @@ def describe(runs):
     lines = []
     for run in runs:
         where = f" -> {run['path']}" if run['path'] else ''
+        kind = 'Zurueckgelegt' if run['status'] == 'set_aside' else KIND_NAMES[run['kind']]
         lines.append(
-            f"{run['created_at'][:16].replace('T', ' ')} {KIND_NAMES[run['kind']]}{where}"
+            f"{run['created_at'][:16].replace('T', ' ')} {kind}{where}"
             + (f" ({run['reason']})" if run['reason'] else '')
         )
         lines += [f'  {_describe_value(v)}' for v in run['values'] if v['status'] != 'not_applicable']

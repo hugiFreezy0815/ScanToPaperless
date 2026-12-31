@@ -31,7 +31,7 @@ def run(root, item, reason):
         raise actions.ActionError('Bitte einen Grund angeben')
     if pdf.parent != root / '02_Pruefen' or not pdf.is_file():
         raise actions.ActionError('Das Dokument liegt nicht mehr in 02_Pruefen')
-    details = {'document_id': data.get('part_id', ''), 'reason': reason}
+    details = {'document_id': data.get('part_id', ''), 'batch': data.get('processingId', ''), 'reason': reason}
     with base.CorrectionJournal(root).transaction(KIND, f'{pdf.name}: {reason}', set_aside=details) as tx:
         tx.keep_file(pdf)
         tx.remove(pdf)
@@ -42,4 +42,5 @@ def run(root, item, reason):
                       'abgeschlossen': dt.datetime.now().astimezone().isoformat(timespec='seconds')}
             tx.json_file(closed, lambda: base.atomic_json(closed, record))
             tx.json_remove_file(item['sidecar'])
+        actions.drop_requests(root, pdf, tx)
         return tx.id
