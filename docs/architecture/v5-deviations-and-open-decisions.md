@@ -22,6 +22,7 @@ decision already taken, so that the implementation follows it.
 | D-10 | K24 plan keeps German category folders | decided | Update the K24 plan: no new category folders |
 | D-11 | Collision suffix | decided | Keep K23 `_002`, `_003` … |
 | D-12 | Freedom of the file name template | decided | Order and fixed words after date and sender; date and sender stay in front |
+| D-13 | Filing decision only for a separate archive | decided | New rules for a separate archive only; `01_Fertig` keeps the K23 rules |
 
 ---
 
@@ -255,12 +256,12 @@ The longest path (`path_limit`, 120 to 240 characters, default 240) is stored in
 possible: many Windows programs fail above 260, and a backup adds its own folder. It also holds for names that the user
 types and for moves to another folder; such a document is left out of the correction with a message.
 
-## D-13 · Filing decision only for a separate archive (proposed)
+## D-13 · Filing decision only for a separate archive (decided)
 
 **Finding.** #13 wants one function that decides between filing and review, and the first document of a new sender
 always in review. K23 files new senders automatically; the golden results and the users of `01_Fertig` rely on that.
 
-**Proposal, implemented (#13).** `filing_decision.decide` decides for a separate archive (D-06) only; `01_Fertig` keeps
+**Decision, implemented (#13).** `filing_decision.decide` decides for a separate archive (D-06) only; `01_Fertig` keeps
 the K23 rules. A document is filed if the analysis found no problem, the PDF has no hidden text, the user has confirmed
 the sender once, the heading does not contradict the document type, the name has a date (day, month, year or period),
 and a folder and name are possible. The category never blocks. Every decision is stored in the history with its facts,

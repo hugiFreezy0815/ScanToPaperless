@@ -318,6 +318,8 @@ def finalize_review(root, item, values, config, settings, kind='pruefung_abgesch
                 tx.json_file(target, lambda: base.atomic_json(target, closed))
                 tx.json_remove_file(item['sidecar'])
                 _fault('pruefdatei')
+                if kind == 'pruefung_abgeschlossen':    # otherwise the request itself is being accepted
+                    drop_requests(root, item['pdf'], tx)
             if learn and values.get('route'):
                 # K15 (Nachtrag 1): Zustand 2 - manuell bestaetigtes Einzeldokument je Dokument-ID; die fruehere
                 # Beobachtung desselben Dokuments wird ersetzt bzw. unter altem Aussteller/alter Art zurueckgenommen
@@ -959,6 +961,14 @@ def _request_path(root, rid):
 
 def _save_request(root, record):
     base.atomic_json(_request_path(root, record['id']), record)
+
+
+def drop_requests(root, pdf, tx):
+    """Reject the open requests for a document that leaves the review, as part of its correction."""
+    for rec in requests(root, ('angefordert', 'ergebnis_bereit')):
+        if rec['quelle'] == str(pdf):
+            closed = dict(rec, status='verworfen', beendet=dt.datetime.now().astimezone().isoformat(timespec='seconds'))
+            tx.json_file(_request_path(root, rec['id']), lambda closed=closed: _save_request(root, closed))
 
 
 def reject_reanalysis(root, rid):

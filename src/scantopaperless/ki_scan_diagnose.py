@@ -113,7 +113,7 @@ VEHICLE_ART = {'wortfolge', 'bestandteile', 'feld', 'tabelle'}
 KAT_QUELLE = {'ki', 'gedaechtnis_manuell', 'gedaechtnis_automatisch', 'manuell', ''}
 STEP_NAMES = set(kbase.STEPS) | {'textebene', 'duplikatpruefung'}
 JOURNAL_STATES = {'laufend', 'abgeschlossen', 'abgebrochen', 'manuell_geklaert'}
-CORR_TYPES = {'pruefung_abgeschlossen', 'datum', 'datum_bewusst_unbekannt', 'dateiname', 'register', 'ordner_zusammenfuehren', 'manueller_split',
+CORR_TYPES = {'pruefung_abgeschlossen', 'dokument_zurueckgelegt', 'datum', 'datum_bewusst_unbekannt', 'dateiname', 'register', 'ordner_zusammenfuehren', 'manueller_split',
               'einstellungen', 'erneute_analyse_angefordert', 'erneute_analyse_uebernommen',
               # K15
               'archivkorrektur', 'sammelkorrektur', 'ordner_je_aussteller', 'jahresordner', 'explorer_abgleich', 'nachtraegliche_ocr', 'kategorie_neu', 'kategorie_umbenannt',

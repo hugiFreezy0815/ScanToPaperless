@@ -793,6 +793,7 @@ def review_record(dest, row, token, batch_hash, part_hash):
         'ocr_hinweis': row.get('ocr_hinweis', ''),
         'pruefprotokoll': row.get('pruefprotokoll', []),
         'part_id': row.get('part_id', ''),
+        'duplicate_of': row.get('duplicate_of', ''),
         'signatur': pdf_update.signature_status(dest),
         'herkunft': row.get('herkunft') or {},
         'eskalation': row.get('eskalation', []),
@@ -1157,11 +1158,14 @@ def review_unreadable(root, journal, original, token, sha256, status, error=''):
     """Send a file that cannot or must not be split to review as an unchanged copy, so that it never blocks the other scans.
 
     The file cannot carry a part ID in its metadata. An existing copy (the same file scanned again, or a run that was
-    interrupted after publishing) is therefore recognised by its content. Returns False if there was one already.
+    interrupted after publishing) is therefore recognised by its content. Returns False if there was one already, or if
+    the user has set it aside since the interruption.
     """
     folder = root / '02_Pruefen'
     part_id = digest_text(f'{sha256}:unreadable')
     size = original.stat().st_size
+    if part_id in base.CorrectionJournal(root).set_aside_parts(token):
+        return False
     known = next((p for p in folder.glob('*.pdf') if p.stat().st_size == size and digest(p) == sha256), None)
     if known:
         event(token, 'Part completed', part=1, ergaenzt=complete_part(root, journal, token, part_id, known))
@@ -1374,6 +1378,8 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
             with base.write_lock(root, PIPE_LOCK_S):  # R13.1: Vervollstaendigung unter der Schreibsperre
                 with timer.step('duplikatpruefung'):
                     index = published_index(root)
+                if resume_journal:      # the user is done with these, although they are in no folder any more
+                    skip |= base.CorrectionJournal(root).set_aside_parts(token)
                 for x in split_parts:
                     if x[1] in index and (x[1] not in skip or not part_complete(root, token, x[1], index[x[1]])):
                         notes = complete_part(root, journal, token, x[1], index[x[1]])
@@ -1460,7 +1466,7 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                             best, stem, index.values(), naming.date_value(row['index']),
                             lambda other: read_xmp(other).get('documentdate', ''))
                         if twin:
-                            row.update(status='REVIEW_DUPLICATE', reason='Moeglicherweise schon abgelegt: '
+                            row.update(status='REVIEW_DUPLICATE', duplicate_of=str(twin), reason='Moeglicherweise schon abgelegt: '
                                        + archive_location.short_path(root, twin))
                             raise core.Review('Possible duplicate')
                         output = work / f'indexed-{n}.pdf'
