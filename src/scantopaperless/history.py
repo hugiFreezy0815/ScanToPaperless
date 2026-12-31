@@ -307,6 +307,10 @@ def _category(row):
 # ---------------------------------------------------------------- corrections
 def correction(entry, root, read_xmp):
     """The runs of a completed correction: one for each document it changed or moved."""
+    if 'set_aside' in entry:        # taken out of review; its PDF may be one that must not be opened
+        document, reason = entry['set_aside']['document_id'], entry['set_aside']['reason']
+        run = {**_run(f"{entry['id']}:{document[:16]}", document, 'correction'), 'action': entry['art'], 'values': []}
+        return [{**run, 'status': 'set_aside', 'reason': reason}] if document else []
     before, runs = {}, []
     for step in entry['schritte']:
         if step['art'] == 'sicherung' and step['pfad'].lower().endswith('.pdf'):

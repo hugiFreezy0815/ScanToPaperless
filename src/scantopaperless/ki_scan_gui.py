@@ -16,6 +16,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 import pymupdf
 from document_types_gui import DocumentTypesTab
 from sender_folders_gui import SenderFoldersBox
+from set_aside_gui import SetAsideButtons
 from name_template_gui import NameTemplateRow
 import name_template
 import archive_location
@@ -225,7 +226,7 @@ def scroll_x(widget):
             widget.column(c, stretch=False)
 
 
-class App(DocumentTypesTab, NameTemplateRow, SenderFoldersBox, k16.K16Mixin, k15.K15Mixin, tk.Tk):
+class App(DocumentTypesTab, NameTemplateRow, SenderFoldersBox, SetAsideButtons, k16.K16Mixin, k15.K15Mixin, tk.Tk):
     ROOT, PROGRAM = ROOT, PROGRAM
     PagePreviewClass = PagePreview
     split_panes = staticmethod(split)
@@ -506,6 +507,7 @@ class App(DocumentTypesTab, NameTemplateRow, SenderFoldersBox, k16.K16Mixin, k15
         mid.pack(side='left', fill='y')
         self.reason = ttk.Label(mid, text='', foreground='#a00000', wraplength=430)
         self.reason.pack(anchor='w', pady=(0, 6))
+        self.build_set_aside(mid)
         form = ttk.Frame(mid)
         form.pack(fill='x')
         self.fields = {}
@@ -561,7 +563,8 @@ class App(DocumentTypesTab, NameTemplateRow, SenderFoldersBox, k16.K16Mixin, k15
         buttons = ttk.Frame(mid)
         buttons.pack(fill='x', pady=8)
         for text, cmd in (('Vorschau', self.preview), ('Ablegen', self.archive_review), ('Dokument oeffnen', lambda: self.current and open_path(self.current['pdf'])),
-                          ('Pruefinfos', self.show_details), ('Teilen ...', self.split_review), ('Erneut analysieren', self.reanalyse)):
+                          ('Pruefinfos', self.show_details), ('Teilen ...', self.split_review), ('Erneut analysieren', self.reanalyse),
+                          ('Zuruecklegen ...', self.set_aside_review)):
             ttk.Button(buttons, text=text, command=cmd).pack(side='left', padx=2)
         k15.flow(buttons)
         self.review_preview = PagePreview(f)
@@ -593,6 +596,7 @@ class App(DocumentTypesTab, NameTemplateRow, SenderFoldersBox, k16.K16Mixin, k15
         self.unknown_date.set(False)
         self.review_learn.set('keins')
         self.reason.configure(text='')
+        self.show_twin_button()
         self.target_label.configure(text='')
         self.proposal_label.configure(text='')
         self.proposal_button.configure(state='disabled')
@@ -620,6 +624,7 @@ class App(DocumentTypesTab, NameTemplateRow, SenderFoldersBox, k16.K16Mixin, k15
             return
         r = self.current = self.reviews[sel[0]]
         self.reason.configure(text=f"Grund: {r['grund']}")
+        self.show_twin_button()
         for k, var in self.fields.items():
             var.set(r['werte'].get(k, ''))
         if not self.fields['datum'].get():

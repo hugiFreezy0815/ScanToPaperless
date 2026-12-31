@@ -790,6 +790,7 @@ def review_record(dest, row, token, batch_hash, part_hash):
         'ocr_hinweis': row.get('ocr_hinweis', ''),
         'pruefprotokoll': row.get('pruefprotokoll', []),
         'part_id': row.get('part_id', ''),
+        'duplicate_of': row.get('duplicate_of', ''),
         'signatur': pdf_update.signature_status(dest),
         'herkunft': row.get('herkunft') or {},
         'eskalation': row.get('eskalation', []),
@@ -1448,7 +1449,7 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                             best, stem, index.values(), naming.date_value(row['index']),
                             lambda other: read_xmp(other).get('documentdate', ''))
                         if twin:
-                            row.update(status='REVIEW_DUPLICATE', reason='Moeglicherweise schon abgelegt: '
+                            row.update(status='REVIEW_DUPLICATE', duplicate_of=str(twin), reason='Moeglicherweise schon abgelegt: '
                                        + archive_location.short_path(root, twin))
                             raise core.Review('Possible duplicate')
                         output = work / f'indexed-{n}.pdf'
