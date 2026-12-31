@@ -38,7 +38,7 @@ NS = base.NS
 RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#'
 X = 'adobe:ns:meta/'
 DATE_RE = re.compile(r'(\d{4})-(\d{2})-(\d{2})\Z')
-STEM_RE = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}_[A-Za-z0-9\-]+_[A-Za-z0-9\-]+\Z')
+STEM_RE = naming.STEM_RE
 TEXT_LIMIT = 20000
 FIELD_LABELS = {'absender': 'Aussteller', 'dokumentart': 'Dokumentart', 'datum': 'Datum', 'betreff': 'Betreff',
                 'route': 'Kategorie', 'entity': 'Unterordner', 'dateiname': 'Dateiname', 'tags': 'Schlagwoerter',
@@ -368,7 +368,7 @@ def search(entries, cfg=None, registry=None, text='', aussteller='', haupt='', r
             continue
         if dokumentart and naming.fold(x.get('documentType', '')) != naming.fold(dokumentart):
             continue
-        d = x.get('documentdate') or Path(rel).name[:10]
+        d = x.get('documentdate') or naming.name_date(Path(rel).name)
         if von and d < von or bis and d > bis:
             continue
         if tag and naming.fold(tag) not in [naming.fold(s) for s in (x.get('tags') or '').split(',')]:
@@ -434,7 +434,7 @@ def full_date(value):
 def current_values(root, pdf, x):
     rel_folder = Path(rel_of(root, pdf)).parent.as_posix()
     return {'absender': x.get('provider', ''), 'dokumentart': x.get('documentType', ''),
-            'datum': full_date(x.get('documentdate')) if 'documentdate' in x else Path(pdf).name[:10],
+            'datum': full_date(x.get('documentdate')) if 'documentdate' in x else naming.name_date(Path(pdf).name),
             'betreff': x.get('subjectFull') or x.get('subject', ''),
             'route': x.get('archiveRoute', ''), 'entity': x.get('entity', ''), 'dateiname': Path(pdf).stem,
             'tags': x.get('tags', ''), 'ordner': rel_folder, 'manuell_felder': x.get('manualFields', ''),
@@ -581,7 +581,7 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
                 xu['documentDateDecision'] = None
             xu.update(documentdate=naming.date_value({'datum': new['datum'], 'precision': prec}), documentDatePrecision=prec,
                       documentDateSource='manuell',
-                      documentDateStatus='DATE_VALID' if prec == 'day' else 'DATE_PENDING',
+                      documentDateStatus=naming.date_status(prec, root),
                       documentDateRole='issue' if prec != 'unknown' else 'uncertain')
         if new['betreff'] != cur['betreff']:
             xu.update(subject=new['betreff'], subjectFull=new['betreff'])

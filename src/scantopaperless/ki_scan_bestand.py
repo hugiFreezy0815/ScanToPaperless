@@ -135,8 +135,9 @@ def consistency(root, cfg, settings, rels=None):
                 add('DATUM_BEWUSST_UNBEKANNT')
             else:
                 add('DATUM_FEHLT')
-        if xd and xd != '0000-00-00' and len(name) >= 10 and name[:10] != xd and not name.startswith('0000'):
-            add('DATUM_NAME_ABWEICHEND', f'{name[:10]} / {xd}')
+        if xd and xd != '0000-00-00' and len(name) >= 10 and (naming.name_date(name) or name[:10]) != xd \
+                and not name.startswith('0000'):
+            add('DATUM_NAME_ABWEICHEND', f'{naming.name_date(name) or name[:10]} / {xd}')
         if x.get('archivePath') and x['archivePath'] != folder:
             add('PFAD_ABWEICHEND', x['archivePath'])
         route = x.get('archiveRoute') or ''
@@ -161,7 +162,7 @@ def consistency(root, cfg, settings, rels=None):
             add('OCR_TEXT_FEHLT', f"{e['textzeichen']} Zeichen / {e['seiten']} Seiten")
         if x.get('provider') and x.get('documentType') and (x.get('subjectFull') or x.get('subject')):
             try:
-                a = {'datum': xd if xd and xd != '0000-00-00' else name[:10], 'absender': x['provider'],
+                a = {'datum': xd if xd and xd != '0000-00-00' else naming.name_date(name), 'absender': x['provider'],
                      'dokumentart': x['documentType'], 'betreff': x.get('subjectFull') or x['subject']}
                 a['precision'] = actions.date_precision(a['datum'])
                 vehicle = (x['entity'], x['entity']) if x.get('entity') and cfg['routes'].get(route, {}).get('entity') == 'text' else None
@@ -222,7 +223,8 @@ def document_details(root, pdf):
     except Exception as exc:
         return out + [('Lesbarkeit', f'PDF nicht lesbar ({type(exc).__name__})')]
     value = x.get('documentdate', '')
-    state = {'DATE_VALID': 'taggenau', 'DATE_PENDING': 'offen/unvollstaendig'}.get(x.get('documentDateStatus', ''), '')
+    exact = {'month': 'nur Monat', 'year': 'nur Jahr'}.get(x.get('documentDatePrecision', ''), 'taggenau')
+    state = {'DATE_VALID': exact, 'DATE_PENDING': 'offen/unvollstaendig'}.get(x.get('documentDateStatus', ''), '')
     if x.get('documentDateDecision') == actions.UNKNOWN_DECISION:
         state = 'bewusst unbekannt (bestaetigt)'
     out += [('Datum', f'{value or "-"} {("(" + state + ")") if state else ""}'.strip()),
@@ -490,7 +492,8 @@ def compare(rec, cfg):
     """Feldweiser Vergleich: [{feld, bezeichnung, bisher, neu, vorschlag (bool), geschuetzt, moeglich_manuell,
     vorausgewaehlt}]. Kategorie wird als Haupt- und Unterkategorie angezeigt und gemeinsam uebernommen.
     K17: Bei aelteren Dokumenten, deren manuelle Korrektur nicht eindeutig erkennbar ist, sind Vorschlaege als
-    'moeglich_manuell' gekennzeichnet und nicht vorausgewaehlt (keine ungepruefte Sammelueberschreibung)."""
+    'moeglich_manuell' gekennzeichnet und nicht vorausgewaehlt (keine ungepruefte Sammelueberschreibung).
+    Dasselbe gilt fuer ein Datum, das nicht zum Zeitraum des Dokuments passt ('unplausibel')."""
     rows = []
     prot = set(rec.get('geschuetzt') or [])
     unsure = bool(uncertain(rec))
@@ -508,10 +511,12 @@ def compare(rec, cfg):
             m = (cfg.get('_meta') or {}).get(v[0]) or {}
             return f"{m.get('haupt', v[0])} / {m.get('name', v[0])}" + (f' / {v[1]}' if v[1] else '')
         maybe = changed and unsure and f not in prot
+        implausible = changed and f == 'datum' and rec['neu'].get('grund_code') == 'DATUM_UNPLAUSIBEL'
         rows.append({'feld': f, 'bezeichnung': FIELD_LABELS[f], 'bisher': show(old), 'neu': show(new) if new is not None else '',
                      'vorschlag': changed, 'geschuetzt': f in prot, 'moeglich_manuell': maybe,
+                     'unplausibel': implausible,
                      'nicht_geprueft': bool(rec.get('felder')) and f not in rec['felder'],
-                     'vorausgewaehlt': changed and f not in prot and not maybe})
+                     'vorausgewaehlt': changed and f not in prot and not maybe and not implausible})
     return rows
 
 
@@ -628,7 +633,7 @@ def group_counts(recs, cfg):
 def accept(root, cfg, settings, decisions, description='Neuanalyse uebernommen'):
     """decisions: {auftrag_id: {'felder': [...], 'werte': {feld: wert}, 'ueberschreiben_bestaetigt': bool}}.
     'felder' None = alle vorausgewaehlten Felder (Sammeluebernahme): geschuetzte und moeglicherweise manuell
-    korrigierte Felder werden dabei NIE uebernommen, sondern zurueckgehalten und gemeldet. Ausdruecklich genannte
+    korrigierte Felder sowie ein unplausibles Datum werden dabei NIE uebernommen, sondern zurueckgehalten und gemeldet. Ausdruecklich genannte
     geschuetzte bzw. moeglicherweise manuelle Felder nur mit 'ueberschreiben_bestaetigt' (Einzelpruefung in der
     Oberflaeche). Eine Korrektur fuer alle Dokumente (Gruppenruecknahme).
     K22-04: 'uebernommen' wird ein Auftrag nur, wenn sich sein Dokument nachweislich geaendert hat. Leere Auswahl
@@ -659,7 +664,7 @@ def accept(root, cfg, settings, decisions, description='Neuanalyse uebernommen')
         fields = d.get('felder')
         if fields is None:
             fields = [f for f, r in rows.items() if r['vorausgewaehlt']]
-            back = sorted(f for f in sensitive if rows[f]['vorschlag'])
+            back = sorted(f for f, r in rows.items() if r['vorschlag'] and (f in sensitive or r['unplausibel']))
         else:
             fields = [f for f in fields if f in FIELDS]
             back = sorted(f for f in fields if f in sensitive and not d.get('ueberschreiben_bestaetigt'))

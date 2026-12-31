@@ -16,6 +16,7 @@ import sys
 import time
 from pathlib import Path
 import ki_scan_base as base
+import ki_scan_naming as naming
 import ki_scan_ocr as ocr
 
 CONFIGS = [('deu_fast', {'ocr_sprachen': 'deu_gezielt', 'ocr_modelle': 'fast'}),
@@ -164,8 +165,7 @@ def prepare_comparison(folder, out=print):
     rows = []
     for pdf in sorted(folder.glob('*.pdf')):
         x = scan.read_xmp(pdf)
-        m = re.match(r'^(\d{4}-\d{2}-\d{2})_', pdf.name)
-        rows.append({'datei': pdf.name, 'datum': m.group(1) if m else '', 'absender': x.get('provider', ''),
+        rows.append({'datei': pdf.name, 'datum': naming.name_date(pdf.name), 'absender': x.get('provider', ''),
                      'dokumentart': x.get('documentType', ''), 'betreff': x.get('subject', ''), 'archivpfad': x.get('archivePath', '')})
     for name, extra in (('v473_ergebnis.csv', {}), ('erwartet_vorlage.csv', {'visuell_bestaetigt': ''})):
         target = folder / name

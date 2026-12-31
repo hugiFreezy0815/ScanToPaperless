@@ -159,6 +159,7 @@ class PipelineTest(Base):
             pdf = self.process(STATEMENT)
         [item] = self.actions.review_documents(self.root)
         self.assertEqual(item['grund_code'], 'DOKUMENTART_UNBEKANNT')
+        self.assertIn('Kontoauszug', item['grund'])
         run = self.run_of(pdf)
         kind = run['document_type']
         self.assertEqual((kind['status'], kind['recognised'], kind['reason'], run['sender']['status']),

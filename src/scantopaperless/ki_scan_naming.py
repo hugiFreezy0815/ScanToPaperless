@@ -83,6 +83,33 @@ def date_value(a):
     raise ValueError('Date precision mismatch')
 
 
+# File name: date (YYYY-MM-DD; YYYY-MM or YYYY if the document gives no more), sender, document type with subject.
+STEM_RE = re.compile(r'([0-9]{4}(?:-[0-9]{2}){0,2})_[A-Za-z0-9\-]+_[A-Za-z0-9\-]+')
+
+
+def partial_dates(root):
+    """True if a name shows only the known part of a date: 2026-03 instead of 2026-03-00 (D-02)."""
+    import document_types       # uses this module
+    return bool(root) and document_types.in_use(root)
+
+
+def date_prefix(a, root):
+    """The date at the start of a file name. A document whose date the user left open keeps the zeros."""
+    return partial_dates(root) and date_value(a) or a['datum']
+
+
+def name_date(name):
+    """The date at the start of a file name as YYYY-MM-DD, with zeros for unknown parts; '' if there is none."""
+    found = re.match(r'([0-9]{4}(?:-[0-9]{2}){0,2})_', name)
+    return (found[1] + '-00-00')[:10] if found else ''
+
+
+def date_status(precision, root):
+    """Status of a date entered by the user: a month or a year is only complete if names can show it."""
+    complete = precision == 'day' or precision != 'unknown' and partial_dates(root)
+    return 'DATE_VALID' if complete else 'DATE_PENDING'
+
+
 def title(a):
     """Document type and subject; the type is not repeated when the subject already contains it."""
     kind = a['dokumentart'].strip()
@@ -438,7 +465,7 @@ def stem_for(a, folder, settings=None, root=None, protect=(), short_names=None, 
     target = int(settings.get('dateiname_ziellaenge', 60))
     upper = max(target, int(settings.get('dateiname_obergrenze', 80)))
     sender, how = sender_for_name(a['absender'], settings, root, short_names)
-    prefix = a['datum'] + '_' + sender + '_'
+    prefix = date_prefix(a, root) + '_' + sender + '_'
     fixed = len(prefix) + len('.pdf')
     # Harte Grenze bleibt der Windows-Pfad (inkl. Reserve fuer _002 und .pdf)
     budget = WINDOWS_MAX - len(str(folder)) - 1 - len(prefix) - 9

@@ -14,6 +14,7 @@ import shutil
 from pathlib import Path
 import ki_scan_base as base
 import ki_scan_db as kdb
+import ki_scan_naming as naming
 import ki_scan_archive as arc
 
 
@@ -369,7 +370,7 @@ def dokument_pruefen(root, rel, erwartet_id=None):
     if _leer(x.get('archivePath')) and x['archivePath'].strip() != ordner:
         out.append('XMP_PFAD_ABWEICHEND')
     datum = arc.full_date(x.get('documentdate'))
-    if datum and datum != '0000-00-00' and not Path(rel).name.startswith(datum):
+    if datum and datum != '0000-00-00' and naming.name_date(Path(rel).name) != datum:
         out.append('DATEINAME_DATUM_ABWEICHEND')
     wort = next((w for w in kdb.fold_text(Path(rel).stem).split() if len(w) > 3), '')
     if wort and rel not in (kdb.fulltext(root, wort) or set()):

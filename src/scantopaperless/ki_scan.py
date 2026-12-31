@@ -67,7 +67,8 @@ REASON_CODES = {'REVIEW': 'IDENTITAET_UNGEKLAERT', 'REVIEW_SENDER': 'ABSENDER_BE
                 'REVIEW_FILE_LIMIT': 'PDF_DATEI_ZU_GROSS', 'REVIEW_PAGE_LIMIT': 'PDF_ZU_VIELE_SEITEN',
                 'REVIEW_IMAGE_LIMIT': 'PDF_BILD_ZU_GROSS', 'REVIEW_PDF_TIME': 'PDF_ZEITLIMIT', 'REVIEW_PDF_CRASH': 'PDF_ABSTURZ',
                 'REVIEW_TIME_LIMIT': 'ANALYSE_ZEITLIMIT', 'REVIEW_DUPLICATE': 'MOEGLICHES_DUPLIKAT',
-                'REVIEW_DOCUMENT_TYPE': 'DOKUMENTART_UNBEKANNT'}
+                'REVIEW_DOCUMENT_TYPE': 'DOKUMENTART_UNBEKANNT', 'REVIEW_DATE': 'DATUM_OFFEN',
+                'REVIEW_DATE_IMPLAUSIBLE': 'DATUM_UNPLAUSIBEL'}
 UNSAFE = ('REVIEW_PDF_TIME', 'REVIEW_PDF_CRASH')     # never open these files again, only move them
 TOO_LARGE = ('REVIEW_FILE_LIMIT', 'REVIEW_PAGE_LIMIT', 'REVIEW_IMAGE_LIMIT')     # can be filed by hand, but not analysed
 # Why a file was not split into documents; shown as the reason in the review tab.
@@ -632,6 +633,25 @@ def check_document_type(item, types, payroll=False):
                    "bitte eine Dokumentart waehlen oder im Tab Dokumentarten als Synonym ergaenzen")
     elif types or payroll:
         apply_payroll_profile(item, types)
+        if types and row['status'] in core.VALID:
+            check_date(row)
+
+
+def check_date(row):
+    """Send a document to review if it has no usable date, or one that does not fit its period (#6). A month or a year is enough."""
+    index, period = row['index'], row['index'].get('abrechnungsperiode', '')
+    if index.get('date_status') != 'DATE_VALID':
+        row.update(status='REVIEW_DATE', reason='Kein sicheres Dokumentdatum ('
+                   + core.DATE_CODES.get(index.get('date_grund'), 'Grund nicht verfuegbar')
+                   + ') - bitte Datum, Monat oder Jahr eintragen')
+    elif period and _months(period, naming.date_value(index)) > 1:      # an invoice for the coming month is normal
+        row.update(status='REVIEW_DATE_IMPLAUSIBLE', reason=f'Dokumentdatum {naming.date_value(index)} liegt lange vor '
+                   f'dem Zeitraum {period} - bitte pruefen')
+
+
+def _months(period, date):
+    """Months from a date (YYYY, YYYY-MM or YYYY-MM-DD) to a period (YYYY-MM); a year counts up to its last month."""
+    return (int(period[:4]) - int(date[:4])) * 12 + int(period[5:7]) - int(date[5:7] or 12)
 
 
 # ---------------------------------------------------------------- Pruefdatei
@@ -670,7 +690,8 @@ def review_record(dest, row, token, batch_hash, part_hash):
             'dokumentart': field(a.get('dokumentart'), ident, original=a.get('dokumentart_original', a.get('dokumentart', '')),
                                  abgleich=a.get('dokumentart_abgleich', '')),
             'betreff': field(a.get('betreff'), ident),
-            'datum': {'wert': a.get('datum', '0000-00-00'), 'status': 'geprueft' if a.get('date_status') == 'DATE_VALID' else 'offen',
+            'datum': {'wert': a.get('datum', '0000-00-00'), 'status': 'offen' if a.get('date_status') != 'DATE_VALID' else
+                      'konflikt' if row.get('status') == 'REVIEW_DATE_IMPLAUSIBLE' else 'geprueft',
                       'genauigkeit': a.get('precision', 'unknown'), 'rolle': a.get('date_role', ''), 'quelle': a.get('date_source', ''),
                       'original': a.get('date_quote', '')},
             'kategorie': kategorie,

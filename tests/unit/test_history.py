@@ -22,7 +22,7 @@ import reference_run  # noqa: E402
 
 PAYSLIP = case_files.load('R05_*')[0]       # has a document date and a period
 UNCLEAR = case_files.load('R10_*')[0]       # no sender can be confirmed
-MONTH_ONLY = case_files.load('R12_*')[0]    # a date that is not confirmed
+MONTH_ONLY = case_files.load('R12_*')[0]
 
 
 class HistoryCase(unittest.TestCase):
@@ -109,7 +109,8 @@ class AnalysisTest(HistoryCase):
                 self.assertEqual((period['status'], period['value']), expected)
 
     def test_unconfirmed_values_are_never_stored_as_a_value(self) -> None:
-        [run] = self.trace(self.process(MONTH_ONLY))
+        unclear = {**MONTH_ONLY, 'model': {**MONTH_ONLY['model'], 'date': 'none of the dates'}}
+        [run] = self.trace(self.process(unclear))
         date = run['fields']['date']
         self.assertEqual((date['status'], date['value'], date['reason']),
                          ('conflicting', None, 'DATUM_ROLLE_MEHRDEUTIG'))
@@ -119,7 +120,7 @@ class AnalysisTest(HistoryCase):
 
     def test_status_follows_the_reason_for_the_review(self) -> None:
         index = {'absender': 'Muster AG', 'dokumentart': 'Rechnung', 'betreff': 'Strom', 'datum': '2026-03-25',
-                 'date_status': 'DATE_VALID'}
+                 'date_status': 'DATE_VALID', 'precision': 'day'}
         for change, expected in (({'status': 'IDENTITY_VALID'}, 'confirmed'),
                                  ({'status': 'REVIEW_DUPLICATE'}, 'confirmed'),
                                  ({'status': 'REVIEW_TIME_LIMIT'}, 'uncertain'),

@@ -56,6 +56,11 @@ year or month precision is written as `YYYY` or `YYYY-MM`. #1 requires review if
 
 **Decision (product owner, 28 Dec 2026): C.** It matches "never invent a date" and keeps the automation rate.
 
+**Implemented (#6)** together with the list of document types, so only while that list is on: a name starts with
+`2026-03_` or `2026_` if the document gives no more, and a document without a usable date goes to review. K23 writes
+`2026-03-00_`; both forms are read. K23 itself does not know the short form: after a rollback it lists such documents
+as "file name and date differ".
+
 ## D-03 · Uncertain category (decided)
 
 **Finding.** K23 setting `kategorie_unsicher` defaults to `pruefen`: an uncertain category sends the document to

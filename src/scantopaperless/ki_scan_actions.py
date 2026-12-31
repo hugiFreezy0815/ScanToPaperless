@@ -39,7 +39,6 @@ REASON_TEXT = {
     'FAHRZEUG_UNBEKANNT': 'Neue Variante eines bekannten Fahrzeugs - einmal bestaetigen',
     'FAHRZEUG_OCR_WIDERSPRUCH': 'Fahrzeug nur in einer OCR-Lesart belegt - bitte am Bild pruefen',
     'FAHRZEUG_MEHRDEUTIG': 'Mehrere Fahrzeuge bzw. Modelle im Dokument - bitte Fahrzeug bestaetigen',
-    'DOKUMENTART_UNBEKANNT': 'Dokumentart steht nicht in der Liste der Dokumentarten',
     'DOKUMENTART_NICHT_BELEGT': 'Dokumentart nicht belegt oder widerspruechlich - bitte bestaetigen', 'MEHRDEUTIGER_ARCHIVORDNER': 'Mehrdeutiger Archivordner',
     'NAMENSKONFLIKT_ORDNER': 'Aehnlicher Archivordner vorhanden - Alias klaeren', 'PFAD_ZU_LANG': 'Archivpfad zu lang', 'DATEINAME_FEHLER': 'Dateiname nicht bildbar',
     'ANALYSE_ZEITLIMIT': scan.model.TIME_LIMIT_REASON,
@@ -173,7 +172,7 @@ def preview_review(root, item, values, config, settings):
         stem = values['dateiname']
     else:
         stem, info = naming.stem_for(a, folder, settings, root, vehicle=vehicle)
-    if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}_[A-Za-z0-9\-]+_[A-Za-z0-9\-]+', stem):
+    if not naming.STEM_RE.fullmatch(stem):
         raise ActionError('Dateiname: nur Buchstaben, Ziffern und Bindestriche, Teile durch _ getrennt')
     if len(str(folder)) + len(stem) + 5 > naming.WINDOWS_MAX:
         raise ActionError('Pfad zu lang')
@@ -214,7 +213,7 @@ def xmp_item(pdf):
                       'part_sha256': x.get('sourcePartSHA256', ''), 'part_id': x.get('sourcePartId', ''),
                       'model': x.get('aiModel', ''), 'herkunft': herkunft},
             'werte': {'absender': x.get('provider', ''), 'dokumentart': x.get('documentType', ''),
-                      'betreff': x.get('subjectFull') or x.get('subject', ''), 'datum': Path(pdf).name[:10]},
+                      'betreff': x.get('subjectFull') or x.get('subject', ''), 'datum': naming.name_date(Path(pdf).name)},
             'kategorie': {'route': x.get('archiveRoute', ''), 'entity': x.get('entity', '')}, 'hindernis': {}}
 
 
@@ -238,7 +237,7 @@ def finalize_review(root, item, values, config, settings, kind='pruefung_abgesch
             tx.keep_file(item['pdf'])
             _fault('sicherung')
             folder, fields = target_folder(root, values['route'], pv['entity'], config, create=True)
-            a = dict(pv['index'], date_status='DATE_VALID' if pv['index']['precision'] == 'day' else 'DATE_PENDING',
+            a = dict(pv['index'], date_status=naming.date_status(pv['index']['precision'], root),
                      date_source='manuell', date_role='issue' if pv['index']['precision'] != 'unknown' else 'uncertain')
             row = {'model': data.get('model', ''), 'category_model': 'manuell', 'category_source': 'manuell',
                    'herkunft': {k: {'vorschlag_modell': (data.get('herkunft') or {}).get(k, {}).get('vorschlag_modell', ''),
@@ -404,11 +403,10 @@ def supplement_list(root, include_unknown=False):
             continue
         if not x:
             continue
-        name_date = pdf.name[:10]
+        name_date = naming.name_date(pdf.name)
         xmp_date = x.get('documentdate', '')
         precision = x.get('documentDatePrecision', '')
-        expected_prefix = {'day': xmp_date, 'month': xmp_date + '-00', 'year': xmp_date + '-00-00', 'unknown': '0000-00-00'}.get(precision, '')
-        mismatch = bool(expected_prefix) and name_date != expected_prefix[:10]
+        mismatch = bool(xmp_date or precision == 'unknown') and name_date != arc.full_date(xmp_date)
         open_date = x.get('documentDateStatus') != 'DATE_VALID'
         frueher = former.get(os.path.normcase(os.path.abspath(pdf)), [])
         state = date_state(x, pdf.name, data, frueher)
@@ -454,7 +452,9 @@ def set_date(root, pdf, datum, settings, unknown_confirmed=False):
             tmp.unlink(missing_ok=True)
     precision = date_precision(datum)
     value = naming.date_value({'datum': datum, 'precision': precision})
-    new_stem = datum + pdf.stem[10:] if re.match(r'^\d{4}-\d{2}-\d{2}_', pdf.name) else pdf.stem
+    new_stem = pdf.stem
+    if naming.name_date(pdf.name):
+        new_stem = naming.date_prefix({'datum': datum, 'precision': precision}, root) + '_' + pdf.stem.split('_', 1)[1]
     tmp = pdf.with_name('.datum-' + uuid.uuid4().hex + '.pdf')
     try:
         with journal.transaction('datum', f'{pdf.name}: {datum}', quelle=str(pdf)) as tx:
@@ -466,7 +466,7 @@ def set_date(root, pdf, datum, settings, unknown_confirmed=False):
                     _supplement_patch(tx, root, 'bewusst_unbekannt', k, base.MISSING)
             write_xmp_fields(pdf, tmp, {'documentdate': value, 'documentDatePrecision': precision,
                                         **({'documentDateDecision': ''} if x0.get('documentDateDecision') else {}),
-                                        'documentDateStatus': 'DATE_VALID' if precision == 'day' else 'DATE_PENDING',
+                                        'documentDateStatus': naming.date_status(precision, root),
                                         'documentDateSource': 'manuell', 'documentDateRole': 'issue', 'manualCorrection': tx.id,
                                         # K17: manuell bestaetigte Felder eindeutig vermerken
                                         'manualFields': arc.merge_manual(x0.get('manualFields', ''), arc.manual_uncertain_base(x0),
@@ -515,7 +515,7 @@ def rename_proposals(root, pdfs, settings):
         pdf = Path(pdf)
         try:
             x = scan.read_xmp(pdf)
-            a = {'datum': pdf.name[:10] if re.match(r'^\d{4}-\d{2}-\d{2}_', pdf.name) else '0000-00-00',
+            a = {'datum': naming.name_date(pdf.name) or '0000-00-00',
                  'absender': x['provider'], 'dokumentart': x['documentType'], 'betreff': x.get('subjectFull') or x['subject']}
             a['precision'] = date_precision(a['datum'])
             # K11: Vorschlag nach den aktuellen Regeln (Kurzname/Rechtsform, Gesamtlaenge 60/80). Nur Vorschau;
@@ -550,7 +550,7 @@ def apply_renames(root, choices):
     config = cats.load_config(root, settings)
     for pdf, stem in choices:
         pdf = Path(pdf)
-        if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}_[A-Za-z0-9\-]+_[A-Za-z0-9\-]+', stem):
+        if not naming.STEM_RE.fullmatch(stem):
             raise ActionError('Ungueltiger Dateiname')
         ziel = os.path.normcase(str(pdf.parent / (stem + '.pdf')))
         if ziel in ziele or (pdf.parent / (stem + '.pdf')).exists():
@@ -578,7 +578,7 @@ def apply_rename(root, pdf, new_stem):
     werden nachgefuehrt. Pruefdokumente (ausserhalb 01_Fertig) wie bisher."""
     _check(root)
     pdf = Path(pdf)
-    if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}_[A-Za-z0-9\-]+_[A-Za-z0-9\-]+', new_stem):
+    if not naming.STEM_RE.fullmatch(new_stem):
         raise ActionError('Ungueltiger Dateiname')
     if (pdf.parent / (new_stem + '.pdf')).exists():
         raise ActionError('Dateiname bereits vorhanden')

@@ -18,6 +18,9 @@ class DocumentTypesTab:
                                 'Pruefung.', variable=self.types_enabled, command=self.types_toggle).pack(anchor='w')
         ttk.Label(f, text='Gilt ab dem naechsten Stapel, bestehende Dateien bleiben. Die Liste ersetzt dann die '
                           'Einstellung fuer Lohnabrechnungen im Tab Dateinamen.').pack(anchor='w', pady=(0, 6))
+        ttk.Label(f, text='Ist die Liste eingeschaltet, beginnt der Name mit Monat oder Jahr (2026-03_...), wenn das '
+                          'Dokument kein genaues Datum nennt. Ohne Datum geht es zur Pruefung.').pack(
+                              anchor='w', pady=(0, 6))
         form = ttk.Frame(f)
         form.pack(side='bottom', fill='x', pady=(6, 0))
         self.types_tree = ttk.Treeview(f, columns=('name', 'synonyms', 'period', 'active'), show='headings', height=8,
