@@ -1335,7 +1335,9 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                             journal.published(item['part_id'], dup, 'duplikat')
                             event(token, 'Part duplicate', part=n)
                             continue
-                        twin = None if fields['archiveStatus'] == 'pending' else possible_duplicates.find(best, stem, index.values())
+                        twin = None if fields['archiveStatus'] == 'pending' else possible_duplicates.find(
+                            best, stem, index.values(), naming.date_value(row['index']),
+                            lambda other: read_xmp(other).get('documentdate', ''))
                         if twin:
                             row.update(status='REVIEW_DUPLICATE', reason='Moeglicherweise schon abgelegt: '
                                        + Path(twin).relative_to(root).as_posix())
@@ -1538,7 +1540,7 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
                             'betreff': '' if rec.get('felder') == ['datum'] else a.get('betreff', ''),
                             'datum': a.get('datum', '0000-00-00'), 'route': c.get('route') or prop.get('route', ''), 'entity': canonical,
                             'fahrzeug_dokument': literal, 'archivpfad': rel, 'dateiname': stem, 'status': row.get('status', ''),
-                            'automatisch_moeglich': bool(auto),
+                            'name_date': row['index'].get('name_date', ''), 'automatisch_moeglich': bool(auto),
                             'grund_code': REASON_CODES.get(row.get('status'), '') or (row.get('freigabe') or {}).get('code', ''),
                             'grund': str(row.get('reason') or (row.get('freigabe') or {}).get('text', ''))[:400],
                             'konflikte': [{'feld': h.get('feld', ''), 'seite': h.get('seite') or h.get('page')}
