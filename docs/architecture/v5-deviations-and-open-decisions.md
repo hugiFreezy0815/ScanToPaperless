@@ -278,6 +278,9 @@ reasons and the number of the rules.
   printing service. On a picture, for example in the text layer of a scan, it goes to review only if the hidden text
   gives a value that is used for the filing and that nobody can see in the document (#7). With the setting
   `nur_bei_schlechter_qualitaet` such pages are not compared, because their picture is not read.
+  Text in the colour of its background is found over other text, too. Not found is text under an area without a
+  picture, for example a white box, if other text stands on that area. A scan that is shown sideways or upside down
+  can go to review without need, because the text recognition cannot read it.
 - The reason codes are German like all other codes of the review file: `ABSENDER_NEU` (`SENDER_NEW`),
   `ABSENDER_BESTAETIGEN` (`SENDER_AMBIGUOUS`), `DATUM_OFFEN` (`DATE_MISSING`), `DOKUMENTART_NICHT_BELEGT`
   (`DOCTYPE_UNCERTAIN`), `TEXT_VERBORGEN` (`TEXT_LAYER_MISMATCH`), `KATEGORIE_UNBESTAETIGT` (`CATEGORY_UNCONFIRMED`).
