@@ -55,20 +55,20 @@ jobs:
       # The later tests run even if an earlier one fails, so one run shows all failures.
       - name: Regression tests
         id: regression
-        run: python -B Selbsttest_KI_Scan_V480.py --windows
+        run: python -B Selbsttest_KI_Scan.py --windows
       - name: Diagnosis
         if: ${{ !cancelled() && steps.regression.conclusion != 'skipped' }}
-        run: python -B Selbsttest_Diagnose_V480.py
+        run: python -B Selbsttest_Diagnose.py
       - name: Folder preview (K18-T)
         if: ${{ !cancelled() && steps.regression.conclusion != 'skipped' }}
         run: python -B Test_K18_T_Ordnervorschau.py
       # The acceptance test runs it with 110 documents. The short version finds a broken balance much earlier.
       - name: Long-run test, short version
         if: ${{ !cancelled() && steps.regression.conclusion != 'skipped' }}
-        run: python -B Dauerlauf_W26.py --dokumente 40
+        run: python -B Dauerlauf.py --dokumente 40
       - name: Performance comparison script
         if: ${{ !cancelled() && steps.regression.conclusion != 'skipped' }}
-        run: python -B Test_K23_Messvergleich.py
+        run: python -B Test_Messvergleich.py
       - name: Check report script
         if: ${{ !cancelled() && steps.regression.conclusion != 'skipped' }}
-        run: python -B Test_K23_Pruefergebnis.py
+        run: python -B Test_Pruefergebnis.py

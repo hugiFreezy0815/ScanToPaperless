@@ -56,6 +56,11 @@ def install_step(package: Path, action: str, root: Path, expect_failure: bool = 
     return result.stdout + result.stderr
 
 
+def module(program: Path, name: str) -> str:
+    """The name of a program module in this folder: with the version suffix up to K23, without it from K24 on."""
+    return name if (program / f'{name}.py').exists() else f'{name}_v480'
+
+
 def run_python(program: Path, code: str) -> str:
     """Run code in a fresh interpreter that imports from the given program directory."""
     prelude = f'import sys; sys.path.insert(0, {str(program)!r})\nimport json\nfrom pathlib import Path\n'
@@ -75,12 +80,16 @@ def add_documents(root: Path, documents: list) -> None:
                f'for fields in {documents!r}:\n    make_pdf(Path({str(root)!r}), Document(*fields))\n')
 
 
+def v473_modules() -> list[str]:
+    base_files = json.loads(run_python(K14, 'import Install_KI_Scan_V480 as i\nprint(json.dumps(i.BASE_FILES))'))
+    return [*base_files, 'ki_scan_control_v473.py', 'ki_scan_diagnose_v4732.py']
+
+
 def create_k14_installation(root: Path) -> None:
     """A K14 installation with user data: archive, own category route and aliases, settings, learned entries."""
     program = root / 'Programm'
     program.mkdir(parents=True)
-    base_files = json.loads(run_python(K14, 'import Install_KI_Scan_V480 as i\nprint(json.dumps(i.BASE_FILES))'))
-    for name in base_files + ['ki_scan_control_v473.py', 'ki_scan_diagnose_v4732.py']:
+    for name in v473_modules():
         shutil.copy2(V473 / name, program / name)
     shutil.copy2(K14 / 'kategorien.json', program / 'kategorien.json')
     (program / 'ki_scan_v473_einstellungen.json').write_text(
@@ -139,7 +148,7 @@ base.atomic_json(root / 'Programm' / base.SUPPLEMENT_FILE,
 
 
 def learned_rules(root: Path) -> str:
-    return run_python(root / 'Programm', 'import ki_scan_db_v480 as database\n'
+    return run_python(root / 'Programm', f"import {module(root / 'Programm', 'ki_scan_db')} as database\n"
                       f"print(json.dumps(database.learning_data(Path({str(root)!r}))['regeln'], sort_keys=True))")
 
 
@@ -147,7 +156,7 @@ def prove_failing_selftest_changes_nothing(root: Path, archive_before: dict) -> 
     program = root / 'Programm'
     broken = root.parent / 'package-with-failing-test'
     shutil.copytree(TARGET, broken)
-    selftest = broken / 'Selbsttest_KI_Scan_V480.py'
+    selftest = broken / 'Selbsttest_KI_Scan.py'
     source = selftest.read_text(encoding='utf-8')
     marker = 'def k22_tests(base):'
     assert source.count(marker) == 1
@@ -165,6 +174,25 @@ def prove_failing_selftest_changes_nothing(root: Path, archive_before: dict) -> 
     print('OK: failing self-test aborted the installation without changing it')
 
 
+def target_modules() -> set[str]:
+    names = json.loads(run_python(TARGET, 'import Install_KI_Scan as i\nprint(json.dumps(i.NEW_FILES + i.BASE_FILES))'))
+    return {name for name in names if name.endswith('.py')}
+
+
+def prove_interrupted_update_is_undone(root: Path, archive_before: dict) -> None:
+    """The process ends without any clean-up while files are replaced, while old names are removed, and later."""
+    before = program_hashes(root / 'Programm')
+    for phase in ('umschaltung', 'entfernen', 'migration'):
+        os.environ['KI_SCAN_INSTALL_FEHLER'] = phase + ':exit'
+        install_step(TARGET, 'install', root, expect_failure=True)
+        del os.environ['KI_SCAN_INSTALL_FEHLER']
+        assert program_hashes(root / 'Programm') != before, ('the update was not interrupted', phase)
+        install_step(TARGET, 'rollback_latest', root)
+        assert program_hashes(root / 'Programm') == before, ('changed after an interrupted update', phase)
+        assert archive_hashes(root) == archive_before, phase
+    print('OK: update interrupted in three phases and undone completely')
+
+
 class Upgrade:
     """One installation of an earlier build that is upgraded to the target package."""
 
@@ -180,7 +208,7 @@ class Upgrade:
             upgrade_to_k22(self.root)
         if version == 'k23':
             install_step(K23, 'install', self.root)
-        assert self.previous_build in (self.program / 'ki_scan_base_v480.py').read_text()
+        assert self.previous_build in self.installed_build()
         self.modules_before = module_hashes(self.program)
         self.archive_before = archive_hashes(self.root)
         self.user_files = {name: sha256(self.program / name) for name in USER_FILES if (self.program / name).exists()}
@@ -191,7 +219,7 @@ class Upgrade:
         return json.loads(install_step(TARGET, 'plan', self.root).strip().splitlines()[-1])
 
     def installed_build(self) -> str:
-        return (self.program / 'ki_scan_base_v480.py').read_text()
+        return (self.program / (module(self.program, 'ki_scan_base') + '.py')).read_text()
 
     def check_user_data(self, label: str) -> None:
         assert archive_hashes(self.root) == self.archive_before, f'{label}: archive changed'
@@ -210,20 +238,23 @@ class Upgrade:
     def install_twice(self, mode: str) -> None:
         plan = self.plan()
         print(self.version, 'preview: files', len(plan['dateien']), 'migrations', plan['migrationen_offen'])
-        assert 'ki_scan_base_v480.py' in plan['dateien'] and 'archive_v4.py' not in plan['dateien'], plan
+        assert 'ki_scan_base.py' in plan['dateien'] and 'ki_scan_base_v480.py' in plan['entfernt'], plan
         if mode == 'selftest-failure':
             prove_failing_selftest_changes_nothing(self.root, self.archive_before)
+        prove_interrupted_update_is_undone(self.root, self.archive_before)
         output = install_step(TARGET, 'install_full' if mode == 'full' else 'install', self.root)
         assert 'Installation abgeschlossen' in output, output[-3000:]
         assert TARGET_BUILD in self.installed_build()
         self.check_user_data('first installation')
-        assert self.plan() == {'dateien': [], 'migrationen_offen': []}
+        # Only the files of the new package: no module is left under its old name.
+        assert set(module_hashes(self.program)) == target_modules()
+        assert self.plan() == {'dateien': [], 'entfernt': [], 'migrationen_offen': []}
         output = install_step(TARGET, 'install', self.root)
         assert 'Installation abgeschlossen' in output and 'M480-' not in output, output[-2000:]
         self.check_user_data('repeated installation')
 
     def verify_backup(self) -> None:
-        check = json.loads(run_python(self.program, 'import ki_scan_betrieb_v480 as operations\n'
+        check = json.loads(run_python(self.program, 'import ki_scan_betrieb as operations\n'
                                       f'print(json.dumps(operations.startpruefung(Path({str(self.root)!r}))))'))
         assert not check['blockiert'], check
         backups = self.root.parent / 'backup'
@@ -248,15 +279,23 @@ class Upgrade:
         assert not profile.exists()
         assert list(self.root.parent.rglob(profile.name)), 'naming profile was not preserved'
         code = f'print(json.dumps(base.load_settings(Path({str(self.root)!r})), default=str))'
-        settings = json.loads(run_python(self.program, 'import ki_scan_base_v480 as base\n' + code))
+        base_module = module(self.program, 'ki_scan_base')
+        settings = json.loads(run_python(self.program, f'import {base_module} as base\n' + code))
         assert settings['ocr_modelle'] == 'best'
         install_step(TARGET, 'install', self.root)
         assert TARGET_BUILD in self.installed_build()
         assert archive_hashes(self.root) == archive_with_new_document
 
+    def roll_back_to_v473(self) -> None:
+        """The first backup is from the K14 installer, which did not back up every file of V4.7.3."""
+        archive_before = archive_hashes(self.root)
+        install_step(TARGET, 'rollback_before_v48', self.root)
+        assert module_hashes(self.program) == {name: sha256(V473 / name) for name in v473_modules()}
+        assert archive_hashes(self.root) == archive_before
+
 
 def run_installer(*arguments: str) -> str:
-    result = subprocess.run([sys.executable, '-B', str(TARGET / 'Install_KI_Scan_V480.py'), *arguments],
+    result = subprocess.run([sys.executable, '-B', str(TARGET / 'Install_KI_Scan.py'), *arguments],
                             capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-2000:]
     return result.stdout
@@ -267,8 +306,9 @@ def main(version: str, mode: str) -> None:
     upgrade.install_twice(mode)
     upgrade.verify_backup()
     upgrade.roll_back_and_update_again()
+    upgrade.roll_back_to_v473()
     print(f'{version} OK: installed twice, user data and archive unchanged, backup verified, '
-          f'rollback to {upgrade.previous_build} keeps new documents, updated again')
+          f'rollback to {upgrade.previous_build} keeps new documents, updated again, rollback to V4.7.3 complete')
 
 
 if __name__ == '__main__':

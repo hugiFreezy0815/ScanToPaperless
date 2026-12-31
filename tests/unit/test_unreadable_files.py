@@ -66,7 +66,7 @@ class PipelineTest(unittest.TestCase):
         return self.base.open_batches(self.root)
 
     def test_goes_to_review_unchanged_with_the_reason(self) -> None:
-        actions = importlib.import_module('ki_scan_actions_v480')
+        actions = importlib.import_module('ki_scan_actions')
         for code, variant in KINDS.items():
             with self.subTest(code):
                 path = self.scanned(**variant)
@@ -115,7 +115,7 @@ class PipelineTest(unittest.TestCase):
                 self.assertEqual(self.reviews(), [])
 
     def test_unreadable_file_cannot_be_filed_and_stays_unchanged(self) -> None:
-        actions = importlib.import_module('ki_scan_actions_v480')
+        actions = importlib.import_module('ki_scan_actions')
         self.scan.process(self.scanned(encrypt='user'), self.root, self.model)
         [item] = actions.review_documents(self.root)
         content = item['pdf'].read_bytes()
@@ -130,7 +130,7 @@ class PipelineTest(unittest.TestCase):
 
     def test_watcher_continues_with_the_other_scans(self) -> None:
         with patch.dict(sys.modules, {} if os.name == 'nt' else {'msvcrt': types.ModuleType('msvcrt')}):
-            control = importlib.import_module('ki_scan_control_v480')
+            control = importlib.import_module('ki_scan_control')
         program = self.root / 'Programm'
         rounds = []
 
@@ -160,13 +160,13 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(len(list((self.root / '01_Fertig').rglob('*.pdf'))), 1)
 
     def test_reasons_are_known_everywhere(self) -> None:
-        diagnose = importlib.import_module('ki_scan_diagnose_v480')
+        diagnose = importlib.import_module('ki_scan_diagnose')
         self.assertLessEqual(self.scan.UNREADABLE.keys(), diagnose.STATUS)
         self.assertLessEqual({self.scan.REASON_CODES[s] for s in self.scan.UNREADABLE}, diagnose.CODES)
 
     def test_preview_never_keeps_the_previous_document(self) -> None:
         try:
-            gui = importlib.import_module('ki_scan_gui_v480')
+            gui = importlib.import_module('ki_scan_gui')
         except ImportError as exc:
             self.skipTest(f'no graphical interface here: {exc}')
         for variant in KINDS.values():
