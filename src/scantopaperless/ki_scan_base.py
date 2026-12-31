@@ -16,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import threading
 import time
 import uuid
@@ -188,7 +189,28 @@ def unlesbares_bewahren(path, value):
     ziel.write_bytes(raw)
 
 
-def atomic_json(path, value):
+LOCKED_WAIT_S = 10
+
+
+def when_unlocked(operation, path=None, wait_s=None):
+    """Run a file operation; wait a moment if a virus scanner or the Windows search holds the file.
+
+    path: a file that `operation` deletes. Windows refuses that for a read-only file, so the mark is removed first.
+    wait_s: longest wait, LOCKED_WAIT_S by default.
+    """
+    end = time.monotonic() + (LOCKED_WAIT_S if wait_s is None else wait_s)
+    while True:
+        try:
+            return operation()
+        except PermissionError:
+            if time.monotonic() >= end:
+                raise
+            if path is not None:
+                os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+            time.sleep(0.2)
+
+
+def atomic_json(path, value, wait_s=None):
     path = Path(path)
     unlesbares_bewahren(path, value)
     tmp = path.with_name('.' + path.name + '.' + uuid.uuid4().hex[:8] + '.tmp')
@@ -196,7 +218,11 @@ def atomic_json(path, value):
         json.dump(value, f, ensure_ascii=False, indent=1)
         f.flush()
         os.fsync(f.fileno())
-    os.replace(tmp, path)
+    try:
+        when_unlocked(lambda: os.replace(tmp, path), wait_s=wait_s)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def read_json(path, default=None):

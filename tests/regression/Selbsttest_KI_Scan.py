@@ -2099,7 +2099,7 @@ def k11_tests(base, scan, args):
 
         def run(name):
             src = root / '00_Eingang' / (name + '.pdf')
-            make_pdf(src, lines + [name])   # verschiedener Inhalt, gleiche Identitaet
+            make_pdf(src, lines + [f'Betrag CHF {ord(name)}.{ord(name) - 50}'])   # verschiedener Inhalt, gleiche Identitaet
             calls.clear()
             scan.process(src, root, fake)
             return len(calls)

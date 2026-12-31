@@ -385,7 +385,11 @@ def main():
             print('Ein Stapel wurde unterbrochen. Bitte in der Oberflaeche pruefen oder --fortsetzen / --zuruecksetzen verwenden.')
             return 1
         # K22 (W20): vor dem Anlegen von Ordnern - ein fehlendes Laufwerk darf nicht als leeres Archiv erscheinen
-        pruefung = betrieb.startpruefung(ROOT, abweichungen=False)
+        pruefung = betrieb.startpruefung(ROOT, abweichungen=False, processing=False)
+        for b in pruefung['befunde']:
+            if b['code'] == 'RESTE':
+                print(b['text'])
+                scan.event('steuerung', 'Startpruefung', grund=b['code'], anzahl=b['anzahl'])
         if pruefung['blockiert']:
             for b in pruefung['befunde']:
                 if b['stufe'] == 'blockiert':
