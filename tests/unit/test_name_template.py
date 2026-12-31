@@ -10,6 +10,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_sender_folders as folders  # noqa: E402 - found through the path added above
@@ -97,6 +98,22 @@ class TemplateTest(folders.Pipeline):
                 self.template.save_path_limit(self.root, text)
         self.file.write_text('{"path_limit": true}', encoding='utf-8')
         self.assertEqual(self.template.path_limit(self.root), 240)
+
+    def test_path_limit_holds_for_typed_names_and_moves(self) -> None:
+        pdf = self.process(folders.STATEMENT)
+        rel = self.archive.rel_of(self.root, pdf)
+        self.template.save_path_limit(self.root, '120')
+        long_name = '2026-03-31_Muster_' + '-'.join(['Wort'] * 20)
+        sender = folders.SENDER.replace(' ', '_')
+        self.short_names(**{sender: 'Neuer langer Ordnername fuer diesen einen Aussteller'})
+        typed = self.archive.plan(self.root, [rel], {'dateiname': long_name}, *self.options)
+        _, moved = self.move.plan_sender(self.root, folders.SENDER, *self.options)
+        for [item] in (typed, moved):
+            self.assertEqual((item['ausgeschlossen'], item['grund']), ('pfad_zu_lang', 'Pfad laenger als 120 Zeichen'))
+        with patch.object(self.template, 'SHORTEST_LIMIT', 10):     # a path that is already too long may stay
+            self.template.save_path_limit(self.root, '50')
+            [item] = self.archive.plan(self.root, [rel], {'tags': 'Neu'}, *self.options)
+        self.assertEqual(item['ausgeschlossen'], '')
 
 
 class RowTest(folders.Base):

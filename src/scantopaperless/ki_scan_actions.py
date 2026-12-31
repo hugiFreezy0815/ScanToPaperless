@@ -94,6 +94,8 @@ def reason_text(data, code):
     """Everything that keeps the document in review, most important first."""
     others = [c for c in (data.get('decision') or {}).get('reasons', ()) if c != code]
     first = REASON_TEXT.get(code) or data.get('grund') or filing_decision.TEXTS.get(code, code)
+    if code == 'TECHNISCHER_FEHLER' and data.get('grund'):
+        first += f": {data['grund']}"
     return '; '.join([first, *(REASON_TEXT.get(c) or filing_decision.TEXTS.get(c, c) for c in others)])
 
 

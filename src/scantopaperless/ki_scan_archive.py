@@ -25,6 +25,7 @@ import pymupdf
 import archive_location
 import archive_routing as archive
 import document_types
+import name_template
 import pdf_fields
 import sender_folders
 import ki_scan_base as base
@@ -498,7 +499,7 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
     bereits nennt, aber die Datei noch woanders liegt.
     refile (only sender folders): file each document again, into this new folder of its sender or, if '', the present one.
     changes may hold `name_date`: the period that a new name starts with, or '' for the document date."""
-    items = []
+    items, path_limit = [], name_template.path_limit(root)
     for rel in rels:
         pdf = fertig(root) / rel
         it = {'rel': rel, 'pdf': str(pdf), 'felder': [], 'konflikte': [], 'ausgeschlossen': '', 'unveraendert': False,
@@ -533,8 +534,7 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
         new = dict(cur)
         for k, v in ch.items():
             if k in FIELD_LABELS and v is not None and str(v).strip() != '':
-                v = pdf_fields.clean(str(v)) or str(v).strip()
-                new[k] = v if k != 'tags' else ','.join(s.strip() for s in v.split(',') if s.strip())
+                new[k] = pdf_fields.clean(str(v)) if k != 'tags' else pdf_fields.clean_tags(str(v))
         if 'tags' in ch and ch['tags'] == '':
             new['tags'] = ''
         if new['dokumentart'] != cur['dokumentart'] and (types := document_types.load(root)):
@@ -543,6 +543,13 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
                 it['ausgeschlossen'] = 'dokumentart_unbekannt'
                 continue
             new['dokumentart'] = entry['name']
+        if cur['betreff'] and not new['betreff']:      # as in a review: the new subject was only a path
+            new['betreff'] = new['dokumentart']
+        given = [k for k, v in ch.items() if k in FIELD_LABELS and str(v or '').strip()]
+        if unusable := next((k for k in given if not new[k]), None):
+            it['ausgeschlossen'] = 'angabe_unbrauchbar'
+            it['grund'] = f'{FIELD_LABELS[unusable]}: enthaelt keinen verwertbaren Text'
+            continue
         try:
             prec = _precision(new['datum'])
         except (ArchiveOpError, ValueError):
@@ -667,6 +674,8 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
                 it['duplikat_ziel'] = rel_of(root, twin)
                 it['duplikat_ziel_sha'] = base.sha256(twin)
         it.setdefault('ziel_name_vorschau', stem + '.pdf')
+        if not same and not it['ausgeschlossen'] and len(str(target_dir / it['ziel_name_vorschau'])) > path_limit:
+            it['ausgeschlossen'], it['grund'] = 'pfad_zu_lang', f'Pfad laenger als {path_limit} Zeichen'
     return items
 
 

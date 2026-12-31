@@ -53,6 +53,35 @@ class FilingTest(folders.Pipeline):
         self.assertEqual((record['status'], record['grund_code']), ('REVIEW_TECHNICAL', 'TECHNISCHER_FEHLER'))
         self.assertIn('Die Datei heisst wrong_', record['grund'])
 
+        [item] = self.actions.review_documents(self.root)
+        self.assertIn('Technischer Fehler: Die Datei heisst wrong_', item['grund'])
+
+    def test_file_renamed_by_another_program_is_named_in_the_reason(self) -> None:
+        def rename(source: Path, folder: Path, stem: str) -> Path:
+            stored = self.publish(source, folder, stem)
+            if folder.is_relative_to(self.documents):
+                stored.rename(stored.with_name('renamed.pdf'))
+            return stored
+        with patch.object(self.scan, 'publish', rename), self.assertRaises(ValueError):
+            self.process(folders.STATEMENT)     # the helper expects one PDF only
+        [item] = self.actions.review_documents(self.root)
+        self.assertIn('eine Kopie liegt dort als renamed.pdf', item['grund'])
+        self.assertEqual([p.name for p in self.documents.rglob('*.pdf')], ['renamed.pdf'])
+
+    def test_interrupted_run_reports_a_wrong_name(self) -> None:
+        with patch.object(self.scan, 'publish', self.wrong_name), \
+                patch.object(self.scan.stored_file, 'check', side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            self.process(folders.STATEMENT)
+        [journal] = (self.root / 'Programm' / 'Stapel').glob('*.json')
+        with patch.object(self.scan, 'event', wraps=self.scan.event) as event:
+            self.scan.process(None, self.root, None, resume_journal=journal)
+        [notes] = [call.kwargs['ergaenzt'] for call in event.call_args_list if call.args[1] == 'Part completed']
+        self.assertIn('abweichende_ablage', notes)
+        [pdf] = self.documents.rglob('*.pdf')       # kept, because the user may have renamed it after the interruption
+        self.assertTrue(pdf.name.startswith('wrong_'))
+        self.assertIn('NAME_XMP_ABWEICHEND', self.findings())
+
     def test_correction_is_undone(self) -> None:
         pdf = self.process(folders.STATEMENT)
         content = pdf.read_bytes()
