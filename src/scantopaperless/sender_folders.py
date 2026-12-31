@@ -37,6 +37,9 @@ def target(root, sender, date, folder=''):
 def prepare(root, sender, folder, tx=None):
     """Create the folder that `target` named and note it for the sender. `tx`: the correction that it belongs to."""
     parts = folder.split('/')
+    # Something else may have been filed since `target`. A move may also go to the folder for the present short name.
+    if parts[0] != _folder(root, _load(root)['folders'], sender) and parts[0] != present_name(root, sender):
+        raise SenderFolderError(f'Der Ordner fuer "{sender}" hat sich geaendert - bitte erneut versuchen')
     record(root, sender, parts[0], tx)
     archive = current = archive_location.folder(root)
     for part in parts:
@@ -94,6 +97,22 @@ def set_year_folder(root, value):
         tx.json_set(path, ['year_folder'], value)
 
 
+def claim(root, claimed, sender, folder):
+    """False if another sender of the same batch already gets this folder. `claimed` holds what the batch has so far."""
+    identity = _identity(sender, _registry(root))
+    return claimed.setdefault(_key(folder.split('/')[0]), identity) == identity
+
+
+def problem(root):
+    """Why the folder of a sender cannot be found, or ''."""
+    try:
+        if active(root):
+            _load(root)
+    except (OSError, ValueError, archive_location.ArchiveLocationError) as exc:
+        return str(exc)
+    return ''
+
+
 def fits(root, sender, folder):
     """Whether a folder, relative to the archive, is the one of this sender, with or without a year."""
     first, *rest = folder.split('/')
@@ -135,14 +154,15 @@ def _folder(root, folders, sender):
     def new(who):
         return readable(_name(who, settings, short_names))
     name = new(sender)
+    wanted = _identity(sender, registry)
     for other in dict.fromkeys([*folders, *registry.senders]):
-        if _identity(other, registry) == _identity(sender, registry):
-            continue
         try:
-            taken = _own(folders, other, registry) or new(other)
+            if _key(folders.get(other) or new(other)) != _key(name):
+                continue
         except SenderFolderError:
             continue
-        if _key(taken) == _key(name):
+        # Comparing senders is slow, so only those with the same folder name get here.
+        if _identity(other, registry) != wanted and _key(_own(folders, other, registry) or name) == _key(name):
             raise SenderFolderError(f'Der Ordner "{name}" steht auch fuer "{other}". Ist es derselbe Aussteller, die '
                                     'Schreibweisen zusammenfuehren; sonst einen anderen Kurznamen vergeben')
     return name
@@ -161,6 +181,8 @@ def _name(sender, settings, short_names):
 
 
 def _own(folders, sender, registry):
+    if sender in folders:
+        return folders[sender]
     wanted = _identity(sender, registry)
     return next((folder for who, folder in folders.items() if _identity(who, registry) == wanted), None)
 

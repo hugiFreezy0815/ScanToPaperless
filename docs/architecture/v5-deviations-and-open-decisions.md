@@ -49,11 +49,11 @@ form. `Programm\sender_folders.json` holds the folder of each sender and the opt
 ```
 
 A sender keeps its folder when its short name changes. If the folder also stands for another sender, the document goes to
-review; the user then merges the two spellings or sets another short name. A document moves only when its sender is
-corrected or, with year folders, its year. After a new short name, or a change of the year option, the user can move the
-existing documents on the tab for file names: preview of every file, one correction, can be undone. Signed documents
-cannot be changed and stay where they are. Not available: merging the folders of two senders; correct the sender of the
-documents instead.
+review; the user then merges the two spellings or sets another short name. This is checked again when the folder is
+created. The program does not start if the file is damaged. A document moves only when its sender is corrected or, with
+year folders, its year. After a new short name, or a change of the year option, the user can move the existing documents
+on the tab for file names: preview of every file, one correction, can be undone. Signed documents cannot be changed and
+stay where they are. Not available: merging the folders of two senders; correct the sender of the documents instead.
 
 ## D-02 · Document without a date
 
@@ -87,7 +87,8 @@ folder with the category marked unconfirmed and listed for later confirmation (#
 
 **Implemented (#8)** for a separate archive folder (D-06): the metadata field `categoryStatus` says `confirmed` or
 `unconfirmed`; the consistency check lists the unconfirmed ones. A correction of the category changes the metadata only
-and never moves the file. A document type without proof still sends the document to review. A vehicle is metadata, but
+and never moves the file. Accepting all results of a re-analysis holds back a document whose new category is only a
+proposal; the user can choose it for the single document. A document type without proof still sends the document to review. A vehicle is metadata, but
 no folder; without vehicle folders the program knows only the vehicle names from `kategorien.json`.
 
 In a separate archive the standard PDF fields show the same values in every PDF reader: title = subject, author = sender,

@@ -505,7 +505,8 @@ def compare(rec, cfg):
     vorausgewaehlt}]. Kategorie wird als Haupt- und Unterkategorie angezeigt und gemeinsam uebernommen.
     K17: Bei aelteren Dokumenten, deren manuelle Korrektur nicht eindeutig erkennbar ist, sind Vorschlaege als
     'moeglich_manuell' gekennzeichnet und nicht vorausgewaehlt (keine ungepruefte Sammelueberschreibung).
-    Dasselbe gilt fuer ein Datum, das nicht zum Zeitraum des Dokuments passt ('unplausibel')."""
+    Dasselbe gilt fuer ein Datum, das nicht zum Zeitraum des Dokuments passt, und fuer eine Kategorie, die die KI nur
+    vorschlaegt ('unplausibel')."""
     rows = []
     prot = set(rec.get('geschuetzt') or [])
     unsure = bool(uncertain(rec))
@@ -523,7 +524,8 @@ def compare(rec, cfg):
             m = (cfg.get('_meta') or {}).get(v[0]) or {}
             return f"{m.get('haupt', v[0])} / {m.get('name', v[0])}" + (f' / {v[1]}' if v[1] else '')
         maybe = changed and unsure and f not in prot
-        implausible = changed and f == 'datum' and rec['neu'].get('grund_code') == 'DATUM_UNPLAUSIBEL'
+        implausible = changed and (f == 'datum' and rec['neu'].get('grund_code') == 'DATUM_UNPLAUSIBEL' or
+                                   f == 'kategorie' and rec['neu'].get('category_status') == 'unconfirmed')
         rows.append({'feld': f, 'bezeichnung': FIELD_LABELS[f], 'bisher': show(old), 'neu': show(new) if new is not None else '',
                      'vorschlag': changed, 'geschuetzt': f in prot, 'moeglich_manuell': maybe,
                      'unplausibel': implausible,
@@ -648,8 +650,8 @@ def group_counts(recs, cfg):
 def accept(root, cfg, settings, decisions, description='Neuanalyse uebernommen'):
     """decisions: {auftrag_id: {'felder': [...], 'werte': {feld: wert}, 'ueberschreiben_bestaetigt': bool}}.
     'felder' None = alle vorausgewaehlten Felder (Sammeluebernahme): geschuetzte und moeglicherweise manuell
-    korrigierte Felder sowie ein unplausibles Datum werden dabei NIE uebernommen, sondern zurueckgehalten und gemeldet. Ausdruecklich genannte
-    geschuetzte bzw. moeglicherweise manuelle Felder nur mit 'ueberschreiben_bestaetigt' (Einzelpruefung in der
+    korrigierte Felder, ein unplausibles Datum und eine unsichere Kategorie werden dabei NIE uebernommen, sondern
+    zurueckgehalten und gemeldet. Ausdruecklich genannte geschuetzte bzw. moeglicherweise manuelle Felder nur mit 'ueberschreiben_bestaetigt' (Einzelpruefung in der
     Oberflaeche). Eine Korrektur fuer alle Dokumente (Gruppenruecknahme).
     K22-04: 'uebernommen' wird ein Auftrag nur, wenn sich sein Dokument nachweislich geaendert hat. Leere Auswahl
     ('keine_auswahl') und Werte ohne Unterschied ('ohne_unterschied') aendern nichts; der Vorschlag bleibt offen.
@@ -657,7 +659,7 @@ def accept(root, cfg, settings, decisions, description='Neuanalyse uebernommen')
     base.assert_writable(root)
     root = Path(root)
     recs = {r['id']: r for r in records(root)}
-    items, touched, excluded, held, unchanged = [], [], {}, {}, []
+    items, touched, excluded, held, unchanged, claimed = [], [], {}, {}, [], {}
     for rid, d in decisions.items():
         rec = recs.get(rid)
         if not rec or rec['status'] != 'ergebnis_bereit':
@@ -701,6 +703,9 @@ def accept(root, cfg, settings, decisions, description='Neuanalyse uebernommen')
             continue
         if it['unveraendert']:
             unchanged.append(rid)
+            continue
+        if sender_folders.active(root) and not sender_folders.claim(root, claimed, it['neu']['absender'], it['ziel_rel']):
+            excluded[rid] = 'ziel_ungueltig'
             continue
         it['bestaetigt'] = [f for f in fields if f in FIELDS]
         it['auftrag'] = rid
