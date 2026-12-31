@@ -1717,7 +1717,7 @@ def w19_oberflaeche(base, fx):
         shutil.move(str(root), str(ziel))
         archive_location.write(ziel, archiv)     # sie ist jetzt die Installation dieses Archivordners
         for p in (ziel / 'Programm' / 'Wiederholungen').glob('*.json'):
-            text = p.read_text(encoding='utf-8').replace(json.dumps(str(root))[1:-1], json.dumps(str(ziel))[1:-1])
+            text = p.read_text(encoding='utf-8').replace(json.dumps(str(root / 'x'))[1:-2], json.dumps(str(ziel / 'x'))[1:-2])
             p.write_text(text, encoding='utf-8')
         env = dict(os.environ, KI_SCAN_ROOT=str(ziel), PYTHONUTF8='1')
         for groesse in GROESSEN:
