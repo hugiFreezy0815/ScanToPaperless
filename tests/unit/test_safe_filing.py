@@ -166,6 +166,20 @@ class LockedFileTest(FilingCase):
             with self.subTest(type(error)), patch.object(self.base, 'LOCKED_WAIT_S', 0), self.assertRaises(type(error)):
                 self.base.when_unlocked(lambda error=error: (_ for _ in ()).throw(error))
 
+    def test_locked_status_file_is_skipped_without_waiting(self) -> None:
+        """The status is written many times per document; waiting each time would hold up the processing."""
+        replace, status_file = self.base.os.replace, self.root / 'Programm' / self.base.STATUS_FILE
+
+        def locked(source: Path, target: Path) -> None:
+            if Path(target) == status_file:
+                raise PermissionError(13, 'in use')
+            replace(source, target)
+        with patch.object(self.base.os, 'replace', locked), patch.object(self.base.time, 'sleep') as sleep:
+            self.assertTrue(self.scan.process(self.scanned(), self.root, self.model))
+        sleep.assert_not_called()
+        self.assertEqual(len(self.filed()), 1)
+        self.assertEqual(list(status_file.parent.glob(f'.{status_file.name}.*.tmp')), [])
+
     def test_file_locked_in_the_inbox_after_filing(self) -> None:
         path, unlink, refused = self.scanned(), Path.unlink, []
 
@@ -226,6 +240,22 @@ class PossibleDuplicateTest(FilingCase):
         [first] = CASE['pages']
         self.second([[line.replace('49.00', '61.35') for line in first]])
         self.assertEqual((len(self.filed()), self.reviews()), (2, []))
+
+    def test_without_text_the_same_name_counts(self) -> None:
+        """A signed scan gets no text layer, so there is nothing to compare."""
+        duplicates = importlib.import_module('possible_duplicates')
+        for texts, name, found in ((('', ''), 'Rechnung', True), (('', 'Text'), 'Rechnung', True),
+                                   (('Text', ''), 'Rechnung_002', True), (('', ''), 'Mahnung', False),
+                                   (('', ''), 'Rechnung-Mai', False), (('Text', 'Anderes'), 'Rechnung', False)):
+            other = self.root / f'2026-05-01_Muster_{name}.pdf'
+            with self.subTest(texts=texts, name=name), patch.object(duplicates, '_text', side_effect=texts):
+                match = duplicates.find(self.root / 'a.pdf', '2026-05-01_Muster_Rechnung', [other])
+                self.assertEqual(match, other if found else None)
+
+    def test_second_copy_without_text_goes_to_review(self) -> None:
+        with patch.object(importlib.import_module('possible_duplicates'), '_text', return_value=''):
+            self.second(CASE['pages'])
+        self.assertEqual((len(self.filed()), [r['grund_code'] for r in self.reviews()]), (1, ['MOEGLICHES_DUPLIKAT']))
 
     def test_both_scans_in_one_group(self) -> None:
         files = [self.scanned(name='1.pdf'), self.scanned(name='2.pdf')]

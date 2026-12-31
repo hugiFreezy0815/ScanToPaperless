@@ -340,7 +340,7 @@ class Reporter(prog.Reporter):
             if getattr(self, feld, None):
                 data[feld] = getattr(self, feld)
         try:
-            base.atomic_json(self.status_file, data)
+            base.atomic_json(self.status_file, data, wait_s=0)     # the next update follows soon
         except OSError:
             pass  # Statusanzeige ist nie Grund fuer einen Verarbeitungsfehler
 
