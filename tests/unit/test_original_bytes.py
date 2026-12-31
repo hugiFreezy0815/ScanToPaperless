@@ -76,15 +76,37 @@ class PipelineTest(PdfTest):
         return list((self.root / folder).rglob('*.pdf'))
 
     def test_filed_copy_starts_with_the_original_bytes(self) -> None:
-        for variant in ({}, {'signed': True}, {'encrypt': 'owner'}):
+        for variant in ({}, {'signed': True}):
             with self.subTest(variant):
                 before = set(self.pdfs('01_Fertig'))
                 content = self.processed(**variant)
                 [filed] = set(self.pdfs('01_Fertig')) - before
                 self.assertTrue(filed.read_bytes().startswith(content))
-                self.assertEqual(self.scan.read_xmp(filed)['provider'], CASE['model']['sender'])
+                record = self.scan.read_xmp(filed)
+                self.assertEqual(record['provider'], CASE['model']['sender'])
+                self.assertEqual(record.get('signatureStatus'), 'present' if 'signed' in variant else None)
                 if 'signed' in variant:
                     self.assertEqual(risky_pdf.signature_status(filed), INTACT)
+
+    def test_encrypted_file_goes_to_review_unchanged_even_without_a_password(self) -> None:
+        with patch.object(self.scan, 'prepare_batch', side_effect=AssertionError('no analysis')):
+            content = self.processed(encrypt='owner')
+        self.assertEqual(self.pdfs('01_Fertig'), [])
+        [item] = importlib.import_module('ki_scan_actions').review_documents(self.root)
+        self.assertEqual(item['pdf'].read_bytes(), content)
+        self.assertEqual(item['daten']['grund_code'], 'PDF_VERSCHLUESSELT')
+        self.assertEqual(self.archive.write_check(item['pdf']), 'geschuetzt')
+        with self.assertRaises(self.pdf_update.EncryptedError), \
+                self.pdf_update.changed_copy(item['pdf'], self.folder / 'b.pdf'):
+            pass
+        self.assertFalse((self.folder / 'b.pdf').exists())
+
+    def test_locked_signature_field_goes_to_review_unchanged(self) -> None:
+        content = self.processed(signed='field_lock')
+        self.assertEqual(self.pdfs('01_Fertig'), [])
+        [item] = importlib.import_module('ki_scan_actions').review_documents(self.root)
+        self.assertEqual(item['pdf'].read_bytes(), content)
+        self.assertEqual((item['daten']['grund_code'], item['daten']['signatur']), ('PDF_SIGNATUR_SPERRT', 'locked'))
 
     def test_later_correction_keeps_the_signature(self) -> None:
         content = self.processed(signed=True)
@@ -228,6 +250,23 @@ class SignatureTest(PdfTest):
         with pymupdf.open(src) as doc:
             self.assertGreater(doc.get_sigflags(), 0)
         self.assertFalse(self.signed(src))
+
+
+    def test_status_for_the_records(self) -> None:
+        status = self.pdf_update.signature_status
+        for signed, expected in ((None, ''), (True, 'present'), ('no_changes', 'locked'), ('field_lock', 'locked')):
+            with self.subTest(signed):
+                self.assertEqual(status(self.written(self.folder / 'a.pdf', signed=signed)), expected)
+        self.assertEqual(status(self.written(self.folder / 'b.pdf', encrypt='user')), 'unknown')
+        (self.folder / 'c.pdf').write_bytes(b'no PDF')
+        self.assertEqual(status(self.folder / 'c.pdf'), 'unknown')
+
+    def test_status_of_a_part_after_splitting_is_broken(self) -> None:
+        src = self.written(self.folder / 'a.pdf', CASE['pages'] * 2, signed=True)
+        with pymupdf.open(src) as doc, pymupdf.open() as part:
+            part.insert_pdf(doc, from_page=0, to_page=0)
+            part.save(self.folder / 'part.pdf', garbage=3, deflate=True)
+        self.assertEqual(self.pdf_update.signature_status(self.folder / 'part.pdf'), 'broken')
 
 
 class ChangedCopyTest(PdfTest):
