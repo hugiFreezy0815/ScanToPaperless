@@ -164,9 +164,15 @@ it belongs to:
 Without the file, everything stays at `<root>\01_Fertig`. There is no button for it: the migration (#15) writes the
 file. It must only be created while the archive is empty, because existing documents are not moved. The program does not
 start if the file is damaged, belongs to another installation (a copied test installation never writes into the real
-archive), or names a folder that is missing, inside the installation or on another drive. In logs, the history and full
-backups the documents still appear under `01_Fertig`. In a separate archive the documents are filed
-by sender (D-01, D-03); `01_Fertig` keeps its category folders.
+archive), or names a folder that is missing, inside the installation or on another drive. It does not start either while
+PDFs are still in `01_Fertig` of the installation, for example after a rollback to K23: no backup or check would see
+them. In logs, the history and full backups the documents still appear under `01_Fertig`. In a separate archive the
+documents are filed by sender (D-01, D-03); `01_Fertig` keeps its category folders.
+
+A full backup leaves the file out, so that a restored copy works by itself with its documents in `01_Fertig`.
+Corrections from before the backup cannot be undone there, because they name the separate folder. To restore the original
+installation, move the content of `01_Fertig` to the folder that `archivordner` in `manifest.json` names, and create
+`archive_location.json` again. Then undo works too.
 
 ## D-07 · Vehicle in the file name
 
