@@ -23,6 +23,11 @@ def clean(value):
     return text if len(text) <= MAX_LENGTH else text[:MAX_LENGTH + 1].rpartition(' ')[0] or text[:MAX_LENGTH]
 
 
+def clean_tags(value):
+    """Tags separated by commas. Each one is cleaned on its own, so that a long list loses none."""
+    return ','.join(tag for tag in map(clean, value.split(',')) if tag)
+
+
 def clean_identity(index):
     """Clean the values that name a document, in place. A subject that was only a path becomes the document type."""
     for field in ('absender', 'dokumentart', 'betreff'):

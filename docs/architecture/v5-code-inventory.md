@@ -102,13 +102,13 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `history` | 530 | Decision history in the program database: per run and field the value, status, source, candidates, check and correction; restored from the journals if the database is lost | **Reuse** | #5 |
 | `document_types` | 260 | Controlled list of document types with synonyms and the period rule; maps the AI's words to one entry or to review. Off until turned on, because rules of a V4.8 archive use free texts; the migration (#15) turns it on | **Reuse** | #6 |
 | `archive_location` | 87 | Where the filed documents are: `01_Fertig` or a separate folder (D-06), with the checks that protect it | **Reuse** | #8 |
-| `sender_folders` | 247 | One readable folder per sender, optionally per year, and the register that keeps it stable (ADR-0004); category as metadata | **Reuse** | #8 |
+| `sender_folders` | 248 | One readable folder per sender, optionally per year, and the register that keeps it stable (ADR-0004); category as metadata | **Reuse** | #8 |
 | `sender_folder_move` | 61 | Moves filed documents on request after a new short name or a change of the year option | **Reuse** | #8 |
 | `sender_folders_gui` | 87 | Buttons for the sender folders | **Reuse** | #8 |
-| `pdf_fields` | 37 | Cleaned metadata values and the standard PDF fields (title, author, subject, keywords) | **Reuse** | #8, #14 |
+| `pdf_fields` | 42 | Cleaned metadata values and the standard PDF fields (title, author, subject, keywords) | **Reuse** | #8, #14 |
 | `name_template` | 87 | Template for the last part of a file name (document type, subject, fixed words), and the longest path | **Reuse** | #8 |
 | `name_template_gui` | 51 | Template with a preview while typing, and the longest path | **Reuse** | #8 |
-| `stored_file` | 25 | Compares a stored file with the approved folder and name; a difference goes to review or undoes the correction | **Reuse** | #8 |
+| `stored_file` | 25 | Compares a stored file with the approved folder and name; a difference goes to review or undoes the correction; after an interrupted run it is only reported | **Reuse** | #8 |
 | `filing_decision` | 58 | The rules that decide whether a document is filed automatically or goes to review, without side effects; for a separate archive | **Reuse** | #13 |
 | `hidden_text` | 43 | Finds text that the program reads but a person cannot see on the page | **Reuse** | #13, #7 |
 | `document_types_gui` | 113 | Tab to edit the list | **Reuse** | #6 |
