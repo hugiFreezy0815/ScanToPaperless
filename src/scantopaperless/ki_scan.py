@@ -44,6 +44,7 @@ import ki_scan_rules as rules
 import ki_scan_scoring as scoring
 import ki_scan_names as names
 import pdf_check
+import pdf_fields
 import pdf_update
 import possible_duplicates
 import document_types
@@ -430,6 +431,7 @@ def embed(src, dest, a, fields, token, original_hash, part_hash, row, item_ocr, 
               'escalation': ','.join(row.get('eskalation', [])),
               'originalSHA256': original_hash, 'originalHashScope': 'batch', 'sourcePartSHA256': part_hash,
               'reviewSourceSHA256': '', 'processingId': token, **(extra or {}), **fields}
+    record = {k: pdf_fields.printable(str(v)) for k, v in record.items()}
     if signature := pdf_update.signature_status(src):
         record['signatureStatus'] = signature
     x = 'adobe:ns:meta/'
@@ -446,6 +448,8 @@ def embed(src, dest, a, fields, token, original_hash, part_hash, row, item_ocr, 
                                                                      'creationDate', 'modDate', 'trapped'} and v is not None}
         meta.update(title=naming.title(a), author=a['absender'], subject=a['betreff'],
                     keywords=', '.join([value, a['absender'], a['dokumentart']]), creator=VERSION)
+        if record.get('categoryStatus'):      # filed in a separate archive
+            meta.update(pdf_fields.standard(record))
         doc.set_metadata(meta)
         doc.set_xml_metadata(ET.tostring(tree, encoding='unicode'))
     with pymupdf.open(dest) as doc:
@@ -610,6 +614,7 @@ def needs_review(row, root):
 
 
 def destination(root, row, config, settings):
+    pdf_fields.clean_identity(row['index'])
     cfg = core.config_for(row.get('classified'), config)
     if sender_folders.active(root):
         return sender_destination(root, row, cfg, settings)

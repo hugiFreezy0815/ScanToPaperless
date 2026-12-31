@@ -89,6 +89,10 @@ folder with the category marked unconfirmed and listed for later confirmation (#
 and never moves the file. A document type without proof still sends the document to review. A vehicle is metadata, but
 no folder; without vehicle folders the program knows only the vehicle names from `kategorien.json`.
 
+In a separate archive the standard PDF fields show the same values in every PDF reader: title = subject, author = sender,
+subject = document type, keywords = main category, detail category, document type, sender and year. Every correction
+keeps them in step.
+
 ## D-04 · Single-part PDFs are rebuilt on intake
 
 **Finding.** `ki_scan.split()` copies every page into a new PDF (`insert_pdf`), also when a file has no

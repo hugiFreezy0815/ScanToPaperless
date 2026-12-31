@@ -25,6 +25,7 @@ import pymupdf
 import archive_location
 import archive_routing as archive
 import document_types
+import pdf_fields
 import sender_folders
 import ki_scan_base as base
 import ki_scan_temp as tempjobs
@@ -180,6 +181,9 @@ def write_pdf(src, dest, xmp_updates, meta_updates, check_content=True):
     with pdf_update.changed_copy(src, dest) as doc:
         count, fp = len(doc), fingerprint(doc)
         xml = xmp_with_updates(doc.get_xml_metadata(), xmp_updates)
+        fields = xmp_fields(xml)
+        if fields.get('categoryStatus') and any(k in xmp_updates for k in pdf_fields.SHOWN):
+            meta_updates = {**meta_updates, **pdf_fields.standard(fields)}
         if meta_updates:
             meta = {k: v for k, v in (doc.metadata or {}).items() if k in {'title', 'author', 'subject', 'keywords', 'creator',
                                                                          'producer', 'creationDate', 'modDate', 'trapped'} and v is not None}
@@ -529,7 +533,8 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
         new = dict(cur)
         for k, v in ch.items():
             if k in FIELD_LABELS and v is not None and str(v).strip() != '':
-                new[k] = str(v).strip() if k != 'tags' else ','.join(s.strip() for s in str(v).split(',') if s.strip())
+                v = pdf_fields.clean(str(v)) or str(v).strip()
+                new[k] = v if k != 'tags' else ','.join(s.strip() for s in v.split(',') if s.strip())
         if 'tags' in ch and ch['tags'] == '':
             new['tags'] = ''
         if new['dokumentart'] != cur['dokumentart'] and (types := document_types.load(root)):

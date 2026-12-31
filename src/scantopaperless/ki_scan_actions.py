@@ -17,6 +17,7 @@ from pathlib import Path
 import pymupdf
 import archive_routing as archive
 import document_types
+import pdf_fields
 import sender_folders
 import ki_scan_base as base
 import ki_scan_archive as arc
@@ -169,6 +170,7 @@ def preview_review(root, item, values, config, settings):
          'dokumentart': values['dokumentart'].strip(), 'betreff': values['betreff'].strip()}
     if not all(a[k] for k in ('absender', 'dokumentart', 'betreff')):
         raise ActionError('Aussteller, Dokumentart und Betreff sind Pflicht')
+    pdf_fields.clean_identity(a)
     types = document_types.load(root)
     if types:
         entry = types.match(a['dokumentart'])
