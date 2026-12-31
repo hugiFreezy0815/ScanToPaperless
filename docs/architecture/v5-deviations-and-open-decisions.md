@@ -22,6 +22,8 @@ decision already taken, so that the implementation follows it.
 | D-10 | K24 plan keeps German category folders | decided | Update the K24 plan: no new category folders |
 | D-11 | Collision suffix | decided | Keep K23 `_002`, `_003` … |
 | D-12 | Freedom of the file name template | decided | Order and fixed words after date and sender; date and sender stay in front |
+| D-13 | Filing decision only for a separate archive | proposed | New installations always have one, see D-14 |
+| D-14 | Relation to the old releases | decided | V5 stands on its own; all documents are archived newly with it |
 
 ---
 
@@ -173,8 +175,15 @@ it belongs to:
 {"version": 1, "installation": "H:\\ScanToPaperless", "archive": "H:\\DigitalDocuments"}
 ```
 
-Without the file, everything stays at `<root>\01_Fertig`. There is no button for it: the migration (#15) writes the
-file. It must only be created while the archive is empty, because existing documents are not moved. The program does not
+Without the file, everything stays at `<root>\01_Fertig`. The installer writes the file for a new
+installation, which cannot be made without an archive folder. The folder must exist and be empty, and `--ollama` uses the
+AI models that are already there:
+
+```
+python Install_KI_Scan.py --installieren --ziel H:\ScanToPaperless --archiv H:\DigitalDocuments --ollama H:\KI-Scan\Ollama
+```
+
+The file must only be created while the archive is empty, because existing documents are not moved. The program does not
 start if the file is damaged, belongs to another installation (a copied test installation never writes into the real
 archive), or names a folder that is missing, inside the installation or on another drive. It does not start either while
 PDFs are still in `01_Fertig` of the installation, for example after a rollback to K23: no backup or check would see
@@ -281,3 +290,16 @@ reasons and the number of the rules.
   `ABSENDER_BESTAETIGEN` (`SENDER_AMBIGUOUS`), `DATUM_OFFEN` (`DATE_MISSING`), `DOKUMENTART_NICHT_BELEGT`
   (`DOCTYPE_UNCERTAIN`), `TEXT_VERBORGEN` (`TEXT_LAYER_MISMATCH`), `KATEGORIE_UNBESTAETIGT` (`CATEGORY_UNCONFIRMED`).
 - Still decided after this function, because they need the finished file: possible duplicates and signatures.
+
+## D-14 · Relation to the old releases
+
+**Decision (product owner, 31 Dec 2026):** the old releases are only examples. V5 must be better and stable, and all
+documents are archived newly with it.
+
+- No filed document is taken over. The old installation stays unchanged.
+- The behaviour of K23 is no longer a goal in itself. Tests compare with the correct result of a document (#3).
+- The checks that protect originals and prevent the loss of data stay.
+
+**Carried out so far:** a new installation always has its own archive folder, with sender folders and the filing rules
+of #13. **Proposed next:** remove the category folders in `01_Fertig` and the upgrades from old versions, together with
+the tests that only describe them.
