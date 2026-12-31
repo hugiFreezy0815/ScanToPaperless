@@ -41,6 +41,7 @@ import ki_scan_progress as prog
 import ki_scan_rules as rules
 import ki_scan_scoring as scoring
 import ki_scan_names as names
+import pdf_update
 from analysis_basics import SMALL, LARGE
 
 VERSION = base.VERSION
@@ -58,7 +59,7 @@ REASON_CODES = {'REVIEW': 'IDENTITAET_UNGEKLAERT', 'REVIEW_SENDER': 'ABSENDER_BE
                 'REVIEW_VISUAL_OCR': 'OCR_ALTERNATIVE_SICHTPRUEFUNG', 'REVIEW_TECHNICAL': 'TECHNISCHER_FEHLER',
                 'REVIEW_OCR_CONFLICT': 'OCR_WIDERSPRUCH', 'REVIEW_ROLLE': 'ABSENDER_BESTAETIGEN',
                 'REVIEW_ENCRYPTED': 'PDF_VERSCHLUESSELT', 'REVIEW_NOT_A_PDF': 'KEIN_PDF', 'REVIEW_DAMAGED': 'PDF_BESCHAEDIGT',
-                'REVIEW_NO_PAGES': 'PDF_OHNE_SEITEN'}
+                'REVIEW_NO_PAGES': 'PDF_OHNE_SEITEN', 'REVIEW_SIGNATURE': 'PDF_SIGNATUR_SPERRT'}
 # Why a file could not be split into documents; shown as the reason in the review tab.
 UNREADABLE = {
     'REVIEW_ENCRYPTED': 'PDF ist mit einem Passwort geschuetzt - ohne Passwort speichern und neu in den Eingang legen',
@@ -186,6 +187,10 @@ def is_marker(page):
     return False
 
 
+def part_id_of(original_hash, first, last, count):
+    return digest_text(f'{original_hash}:{first}-{last}:{count}')
+
+
 def split(src, work, token, original_hash, drop_blank=False):
     """Wie V4.7.3 (exakter QR-Inhalt, Leerseiten bleiben), zusaetzlich mit stabiler Teil-Kennung
     (Pruefsumme des Originals + Seitenbereich) fuer Wiederaufnahme und Duplikaterkennung (F36, AP5.10)."""
@@ -200,11 +205,18 @@ def split(src, work, token, original_hash, drop_blank=False):
             dest = work / f'part-{len(parts) + 1}.pdf'
             with pymupdf.open() as out:
                 for n in current:
-                    out.insert_pdf(doc, from_page=n, to_page=n)
-                out.save(dest)
-            pid = digest_text(f'{original_hash}:{current[0] + 1}-{current[-1] + 1}:{len(current)}')
+                    out.insert_pdf(doc, from_page=n, to_page=n)     # also raises if content of a page is missing
+                # Nothing to split: keep the bytes and with them a signature. A signed file that had to be repaired stays
+                # as it is, too; nothing can be appended to it, so it goes to review.
+                if len(current) == len(doc) and (signed or pdf_update.can_append(doc)):
+                    shutil.copyfile(src, dest)
+                else:
+                    out.save(dest, garbage=3, deflate=True)
+            pid = part_id_of(original_hash, current[0] + 1, current[-1] + 1, len(current))
             parts.append((dest, pid, (current[0] + 1, current[-1] + 1)))
             current.clear()
+        signed = pdf_update.is_signed(doc)
+        drop_blank = drop_blank and not signed
         for n, page in enumerate(doc):
             if is_marker(page):
                 markers.append(n + 1)
@@ -399,7 +411,7 @@ def embed(src, dest, a, fields, token, original_hash, part_hash, row, item_ocr, 
     desc = ET.SubElement(ET.SubElement(tree, f'{{{rdf}}}RDF'), f'{{{rdf}}}Description', {f'{{{rdf}}}about': ''})
     for k, v in record.items():
         ET.SubElement(desc, f'{{{base.NS}}}{k}').text = str(v)
-    with pymupdf.open(src) as doc:
+    with pdf_update.changed_copy(src, dest) as doc:
         count = len(doc)
         meta = {k: v for k, v in (doc.metadata or {}).items() if k in {'title', 'author', 'subject', 'keywords', 'creator', 'producer',
                                                                      'creationDate', 'modDate', 'trapped'} and v is not None}
@@ -407,7 +419,6 @@ def embed(src, dest, a, fields, token, original_hash, part_hash, row, item_ocr, 
                     keywords=', '.join([value, a['absender'], a['dokumentart']]), creator=VERSION)
         doc.set_metadata(meta)
         doc.set_xml_metadata(ET.tostring(tree, encoding='unicode'))
-        doc.save(dest, garbage=3, deflate=True)
     with pymupdf.open(dest) as doc:
         xml = ET.fromstring(doc.get_xml_metadata())
         if len(doc) != count or any(xml.findtext(f'.//{{{base.NS}}}{k}') != str(v) for k, v in record.items()) or \
@@ -822,13 +833,18 @@ def tag_part(src, dest, token, part_id):
     desc = ET.SubElement(ET.SubElement(tree, f'{{{rdf}}}RDF'), f'{{{rdf}}}Description', {f'{{{rdf}}}about': ''})
     for k, v in (('processingId', token), ('sourcePartId', part_id), ('archiveStatus', 'review'), ('programVersion', VERSION)):
         ET.SubElement(desc, f'{{{base.NS}}}{k}').text = v
-    with pymupdf.open(src) as doc:
+    with pdf_update.changed_copy(src, dest) as doc:
         count = len(doc)
         doc.set_xml_metadata(ET.tostring(tree, encoding='unicode'))
-        doc.save(dest, garbage=3, deflate=True)
     if read_xmp(dest).get('sourcePartId') != part_id or pymupdf.open(dest).page_count != count:
         raise ValueError('Teilkennung nicht lesbar')
     return dest
+
+
+def whole_file_id(pdf):
+    """Part ID of a file that is in review unchanged because its signature allows no metadata."""
+    with pymupdf.open(pdf) as doc:
+        return part_id_of(digest(pdf), 1, len(doc), len(doc))
 
 
 def published_index(root):
@@ -838,7 +854,7 @@ def published_index(root):
         folder = Path(root) / name
         for pdf in folder.rglob('*.pdf') if folder.is_dir() else []:
             try:
-                pid = read_xmp(pdf).get('sourcePartId')
+                pid = read_xmp(pdf).get('sourcePartId') or (whole_file_id(pdf) if name == '02_Pruefen' else None)
             except Exception:
                 continue
             if pid:
@@ -1242,6 +1258,8 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                         if row.get('status') in core.VALID and 'Path budget' in str(exc):
                             # R12: kein verlustbehaftetes Kuerzen - Pruefung mit Grund PFAD_ZU_LANG
                             row['freigabe'] = {'code': 'PFAD_ZU_LANG', 'text': 'Dateiname ohne Informationsverlust zu lang fuer den Pfad'}
+                        elif row.get('status') in core.VALID and isinstance(exc, pdf_update.SignatureLockedError):
+                            row.update(status='REVIEW_SIGNATURE', reason=str(exc))
                         elif row.get('status') in core.VALID:
                             row['status'] = 'REVIEW_TECHNICAL'
                             row['error'] = error_reason(exc)

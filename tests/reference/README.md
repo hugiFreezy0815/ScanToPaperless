@@ -115,7 +115,7 @@ Two further results exist for these cases:
   sends such files to review unchanged.
 - **Signature broken** (`signature_broken`): the output PDF of a signed case no longer carries an intact signature, or its
   content was changed after signing. Only metadata may be added, by an incremental save.
-  K23 rebuilds every file page by page, which breaks it (R26).
+  CI fails on it. Up to K23 every file was rebuilt page by page, which broke it (R26).
 
 For a real signed document, #4 still asks for a check in a standard viewer on the Windows PC.
 

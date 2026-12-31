@@ -83,6 +83,14 @@ database only. This is the only case where goal 3 of #1 cannot be met.
 **Decision (product owner, 28 Dec 2026):** as recommended. If the test shows a signature reported as invalid, the
 signature wins: the archive copy stays unchanged and its metadata is kept in the database only.
 
+**Status (30 Dec 2026):** implemented with `pdf_update`. pyHanko and Poppler (`pdfsig`) report the signature as valid
+after the metadata update and after a later correction. Still open: the check of a real signed document in the usual
+viewer on the Windows PC. A signed file gets no text layer and keeps its blank pages. If the author certified it as
+"no changes allowed", it goes to review unchanged (`PDF_SIGNATUR_SPERRT`); filing it with metadata only in the database
+comes with the V5 database. The same applies to a signed file with internal faults, because nothing can be appended to
+it. A copied file also keeps its scripts and attachments, which the rebuild used to drop; they are never executed or
+extracted.
+
 ## D-05 · Search and text layer (decided)
 
 **Decision (product owner, 28 Dec 2026):** built-in full-text search and writing an OCR text layer are not required.
