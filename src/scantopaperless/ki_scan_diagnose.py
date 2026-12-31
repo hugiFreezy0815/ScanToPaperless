@@ -116,7 +116,7 @@ JOURNAL_STATES = {'laufend', 'abgeschlossen', 'abgebrochen', 'manuell_geklaert'}
 CORR_TYPES = {'pruefung_abgeschlossen', 'datum', 'datum_bewusst_unbekannt', 'dateiname', 'register', 'ordner_zusammenfuehren', 'manueller_split',
               'einstellungen', 'erneute_analyse_angefordert', 'erneute_analyse_uebernommen',
               # K15
-              'archivkorrektur', 'sammelkorrektur', 'explorer_abgleich', 'nachtraegliche_ocr', 'kategorie_neu', 'kategorie_umbenannt',
+              'archivkorrektur', 'sammelkorrektur', 'ordner_je_aussteller', 'jahresordner', 'explorer_abgleich', 'nachtraegliche_ocr', 'kategorie_neu', 'kategorie_umbenannt',
               'kategorie_aktiv', 'kategorie_zusammengefuehrt', 'kategorie_synonyme', 'regel_widerrufen', 'regel_geaendert', 'kurzname',
               'kategorievorschlag_offen', 'kategorievorschlag_erledigt',
               'neuanalyse_angefordert', 'neuanalyse_uebernommen', 'neuanalyse_abgelehnt', 'neuanalyse_geprueft',

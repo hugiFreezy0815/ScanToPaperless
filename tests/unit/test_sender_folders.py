@@ -32,7 +32,7 @@ class Base(unittest.TestCase):
         cls.mods = reference_run.engine._import_product()
         cls.scan = cls.mods['scan']
         for name, module in (('folders', 'sender_folders'), ('actions', 'ki_scan_actions'), ('base', 'ki_scan_base'),
-                             ('archive', 'ki_scan_archive'), ('core', 'ki_scan_core'),
+                             ('archive', 'ki_scan_archive'), ('core', 'ki_scan_core'), ('move', 'sender_folder_move'),
                              ('reanalysis', 'ki_scan_bestand')):
             setattr(cls, name, importlib.import_module(module))
 
@@ -125,7 +125,7 @@ class FolderNameTest(Base):
         self.assertEqual([p.name for p in self.documents.parent.iterdir() if p.name in {'A', 'B'}], [])
 
 
-class PipelineTest(Base):
+class Pipeline(Base):
 
     def process(self, case: dict[str, Any], **model: Any) -> Path:
         if not (self.root / 'Programm' / self.scan.NAMES_FILE).exists() or not self.pdfs():
@@ -155,6 +155,9 @@ class PipelineTest(Base):
     def findings(self) -> dict[str, int]:
         self.reanalysis.index_archive(self.root, full=True)
         return dict(self.reanalysis.consistency(self.root, *self.options)['befunde'])
+
+
+class PipelineTest(Pipeline):
 
     def test_document_with_a_category(self) -> None:
         pdf = self.process(STATEMENT)
@@ -280,6 +283,127 @@ class PipelineTest(Base):
         entries.update([], [pdf])
         self.assertEqual(len(self.archive.search(entries.entries, haupt='Finanzen')), 1)
         self.assertEqual(self.archive.search(entries.entries, haupt=SENDER), [])
+
+
+class MoveTest(Pipeline):
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.pdf = self.process(STATEMENT)
+        self.journal = self.base.CorrectionJournal(self.root)
+
+    def plan(self) -> tuple[str, list[dict[str, Any]]]:
+        return self.move.plan_sender(self.root, SENDER, *self.options)
+
+    def test_new_short_name_moves_the_documents_only_on_request(self) -> None:
+        content = self.pdf.read_bytes()
+        self.short_names(**{SENDER.replace(' ', '_'): 'Kasse Süd'})
+        folder, items = self.plan()
+        self.assertEqual((folder, items[0]['ziel_rel'], self.pdf.exists()), ('Kasse Süd', 'Kasse Süd', True))
+        [result], correction = self.move.run(self.root, items, 'test', SENDER, folder)
+        moved = self.documents / 'Kasse Süd' / self.pdf.name
+        self.assertEqual(Path(result['pfad']), moved)
+        self.assertEqual(self.scan.read_xmp(moved)['archivePath'], 'Kasse Süd')
+        self.assertFalse(self.pdf.parent.exists())
+        self.assertEqual(self.recorded(), {SENDER: 'Kasse Süd'})
+        self.assertNotIn('ORDNER_AUSSTELLER_ABWEICHEND', self.findings())
+        self.assertTrue(self.plan()[1][0]['unveraendert'])
+        self.journal.undo(correction)
+        self.assertEqual((self.pdf.read_bytes(), moved.exists()), (content, False))
+        self.assertEqual(self.recorded(), {SENDER: SENDER})
+
+    def test_sender_without_documents_gets_the_new_folder(self) -> None:
+        self.folders.record(self.root, 'Leer AG', 'Leer')
+        self.short_names(Leer_AG='Neu')
+        folder, items = self.move.plan_sender(self.root, 'Leer AG', *self.options)
+        self.assertEqual((folder, items), ('Neu', []))
+        _, correction = self.move.run(self.root, items, 'test', 'Leer AG', folder)
+        self.assertEqual(self.recorded()['Leer AG'], 'Neu')
+        self.journal.undo(correction)
+        self.assertEqual(self.recorded()['Leer AG'], 'Leer')
+
+    def test_folder_of_another_sender_is_refused(self) -> None:
+        self.folders.record(self.root, 'Andere AG', 'Andere')
+        self.short_names(**{SENDER.replace(' ', '_'): 'ANDERE'})
+        with self.assertRaisesRegex(self.folders.SenderFolderError, 'Andere AG'):
+            self.plan()
+
+    def test_only_another_case_keeps_the_folder(self) -> None:
+        self.short_names(**{SENDER.replace(' ', '_'): SENDER.upper()})
+        folder, items = self.plan()
+        self.assertEqual((folder, items[0]['unveraendert']), (SENDER, True))
+
+    def test_year_folders_for_existing_documents_and_back(self) -> None:
+        for value, folder in ((True, SENDER + '/2026'), (False, SENDER)):
+            with self.subTest(value):
+                self.folders.set_year_folder(self.root, value)
+                items = self.move.plan_years(self.root, *self.options)
+                [result], _ = self.move.run(self.root, items, 'test')
+                self.assertEqual(Path(result['pfad']).parent, self.documents / folder)
+        self.assertEqual([p.name for p in (self.documents / SENDER).iterdir()], [self.pdf.name])
+
+    def test_signed_document_stays_and_is_shown(self) -> None:
+        self.short_names(**{SENDER.replace(' ', '_'): 'Neu'})
+        with patch.object(self.archive, 'write_check', return_value='signiert'):
+            folder, items = self.plan()
+            self.assertEqual(items[0]['ausgeschlossen'], 'signiert')
+            self.move.run(self.root, items, 'test', SENDER, folder)
+        self.assertTrue(self.pdf.exists())
+        self.assertEqual(self.recorded(), {SENDER: 'Neu'})
+
+
+class ButtonsTest(Base):
+
+    def setUp(self) -> None:
+        super().setUp()
+        try:
+            tk = importlib.import_module('tkinter')
+            self.gui = importlib.import_module('sender_folders_gui')
+            tk.Tk().destroy()
+        except (ImportError, RuntimeError) as exc:
+            self.skipTest(f'no window: {exc}')
+        except tk.TclError as exc:
+            self.skipTest(f'no window: {exc}')
+        test, self.errors = self, []
+
+        class Window(self.gui.SenderFoldersBox, tk.Tk):
+            ROOT = test.root
+
+            def __init__(self) -> None:
+                super().__init__()
+                self.short_sender = tk.StringVar(self)
+                self.settings = test.scan.load_settings(test.root)
+                self.config_data = test.scan.runtime_config(test.root, self.settings)
+                self.arc_load = lambda: None
+                self.build_sender_folders(self)
+
+            def error(self, exc: Exception) -> None:
+                test.errors.append(str(exc))
+        self.window_class = Window
+
+    def window(self) -> Any:
+        window = self.window_class()
+        self.addCleanup(window.destroy)
+        return window
+
+    def test_option_and_move(self) -> None:
+        window = self.window()
+        window.year_folder.set(True)
+        window.save_year_folder()
+        self.assertTrue(self.folders.year_folder(self.root))
+        with patch.object(self.gui.messagebox, 'showinfo') as shown:
+            window.apply_sender_folder()
+            window.apply_year_folders()
+            self.assertEqual(shown.call_count, 2)
+            window.short_sender.set('Muster AG')
+            window.apply_sender_folder()
+            window.last_move()
+        self.assertEqual((self.recorded(), self.errors), ({'Muster AG': 'Muster'}, []))
+
+    def test_damaged_file_does_not_stop_the_window(self) -> None:
+        self.file.write_text('{', encoding='utf-8')
+        self.window()
+        self.assertEqual(len(self.errors), 1)
 
 
 if __name__ == '__main__':

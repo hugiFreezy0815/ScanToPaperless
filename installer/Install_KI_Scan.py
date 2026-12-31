@@ -60,7 +60,7 @@ NEW_FILES = ['ki_scan_base.py', 'ki_scan_ocr.py', 'ki_scan_model.py', 'ki_scan_r
              # K24: shared basics of the AI analysis; the other two are V4.7 files whose imports changed
              'analysis_basics.py', 'ki_scan_names.py', 'ki_scan_progress.py', 'pdf_check.py', 'pdf_update.py',
              'possible_duplicates.py', 'history.py', 'document_types.py', 'document_types_gui.py',
-             'archive_location.py', 'sender_folders.py']
+             'archive_location.py', 'sender_folders.py', 'sender_folder_move.py', 'sender_folders_gui.py']
 BASE_FILES = ['archive_routing.py', 'ki_scan_date.py']
 # Names of the program files up to K23. The update backs these files up, installs the new names and then removes the old
 # ones, so that an installation never holds both sets; a rollback brings them back from the backup.

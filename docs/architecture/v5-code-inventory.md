@@ -102,7 +102,9 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `history` | 522 | Decision history in the program database: per run and field the value, status, source, candidates, check and correction; restored from the journals if the database is lost | **Reuse** | #5 |
 | `document_types` | 260 | Controlled list of document types with synonyms and the period rule; maps the AI's words to one entry or to review. Off until turned on, because rules of a V4.8 archive use free texts; the migration (#15) turns it on | **Reuse** | #6 |
 | `archive_location` | 84 | Where the filed documents are: `01_Fertig` or a separate folder (D-06), with the checks that protect it | **Reuse** | #8 |
-| `sender_folders` | 151 | One readable folder per sender, optionally per year, and the register that keeps it stable (ADR-0004); category as metadata | **Reuse** | #8 |
+| `sender_folders` | 188 | One readable folder per sender, optionally per year, and the register that keeps it stable (ADR-0004); category as metadata | **Reuse** | #8 |
+| `sender_folder_move` | 52 | Moves filed documents on request after a new short name or a change of the year option | **Reuse** | #8 |
+| `sender_folders_gui` | 86 | Buttons for the sender folders | **Reuse** | #8 |
 | `document_types_gui` | 113 | Tab to edit the list | **Reuse** | #6 |
 | `ki_scan_text_v46` | 81 | Text windows; moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_date` | 91 | Date evidence recognition | **Reuse** | #6 |

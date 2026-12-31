@@ -49,8 +49,10 @@ form. `Programm\sender_folders.json` holds the folder of each sender and the opt
 
 A sender keeps its folder when its short name changes. If the folder also stands for another sender, the document goes to
 review; the user then merges the two spellings or sets another short name. A document moves only when its sender is
-corrected or, with year folders, its year. Not available yet: an explicit move after a new short name, merging two
-folders, and buttons for the options.
+corrected or, with year folders, its year. After a new short name, or a change of the year option, the user can move the
+existing documents on the tab for file names: preview of every file, one correction, can be undone. Signed documents
+cannot be changed and stay where they are. Not available: merging the folders of two senders; correct the sender of the
+documents instead.
 
 ## D-02 · Document without a date
 

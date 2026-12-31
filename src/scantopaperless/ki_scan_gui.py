@@ -15,6 +15,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 import pymupdf
 from document_types_gui import DocumentTypesTab
+from sender_folders_gui import SenderFoldersBox
 import archive_location
 import ki_scan_actions as actions
 import ki_scan_archive as arc
@@ -222,7 +223,7 @@ def scroll_x(widget):
             widget.column(c, stretch=False)
 
 
-class App(DocumentTypesTab, k16.K16Mixin, k15.K15Mixin, tk.Tk):
+class App(DocumentTypesTab, SenderFoldersBox, k16.K16Mixin, k15.K15Mixin, tk.Tk):
     ROOT, PROGRAM = ROOT, PROGRAM
     PagePreviewClass = PagePreview
     split_panes = staticmethod(split)
@@ -993,6 +994,7 @@ class App(DocumentTypesTab, k16.K16Mixin, k15.K15Mixin, tk.Tk):
         ttk.Button(box, text='Speichern', command=lambda: self.save_short(False)).grid(row=1, column=5, padx=3)
         ttk.Button(box, text='Entfernen', command=lambda: self.save_short(True)).grid(row=1, column=6, padx=3)
         ttk.Label(box, textvariable=self.short_preview).grid(row=2, column=0, columnspan=7, sticky='w', pady=(4, 0))
+        self.build_sender_folders(f)
         self.load_short_names()
 
     def load_short_names(self):

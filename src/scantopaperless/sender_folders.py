@@ -26,25 +26,18 @@ def active(root):
     return archive_location.is_separate(root)
 
 
-def target(root, sender, date):
-    """The folder for a document, relative to the archive. `date` is the one in the file name. Writes nothing."""
+def target(root, sender, date, folder=''):
+    """The folder for a document, relative to the archive. `date` is the one in the file name. Writes nothing.
+    `folder`: a new folder for the sender instead of its present one."""
     data = _load(root)
     year = date[:4] if data['year_folder'] and re.fullmatch(r'[1-9]\d{3}', date[:4]) else ''
-    return '/'.join(part for part in (_folder(root, data['folders'], sender), year) if part)
+    return '/'.join(part for part in (folder or _folder(root, data['folders'], sender), year) if part)
 
 
 def prepare(root, sender, folder, tx=None):
     """Create the folder that `target` named and note it for the sender. `tx`: the correction that it belongs to."""
-    data, parts = _load(root), folder.split('/')
-    if _own(data['folders'], sender, _registry(root)) is None:
-        path = root / 'Programm' / FILE
-        if tx:
-            if not path.exists():
-                base.atomic_json(path, data)
-            tx.json_set(path, ['folders', sender], parts[0])
-        else:
-            data['folders'][sender] = parts[0]
-            base.atomic_json(path, data)
+    parts = folder.split('/')
+    record(root, sender, parts[0], tx)
     archive = current = archive_location.folder(root)
     for part in parts:
         if part != readable(part):
@@ -55,6 +48,50 @@ def prepare(root, sender, folder, tx=None):
         if not current.resolve(strict=True).is_relative_to(archive.resolve(strict=True)):
             raise SenderFolderError('Der Ordner liegt ausserhalb des Archivs')
     return current
+
+
+def recorded(root, sender):
+    """The folder that a sender has now, or None."""
+    return _own(_load(root)['folders'], sender, _registry(root))
+
+
+def record(root, sender, folder, tx=None):
+    """Note the folder of a sender."""
+    data, registry = _load(root), _registry(root)
+    if _own(data['folders'], sender, registry) == folder:
+        return
+    known = next((who for who in data['folders'] if _identity(who, registry) == _identity(sender, registry)), sender)
+    path = root / 'Programm' / FILE
+    if tx:
+        if not path.exists():
+            base.atomic_json(path, data)
+        tx.json_set(path, ['folders', known], folder)
+    else:
+        data['folders'][known] = folder
+        base.atomic_json(path, data)
+
+
+def present_name(root, sender):
+    """The folder that a sender would get today, for example after a new short name. Raises if another sender has it."""
+    folders, registry = _load(root)['folders'], _registry(root)
+    own = _own(folders, sender, registry)
+    others = {who: name for who, name in folders.items() if _identity(who, registry) != _identity(sender, registry)}
+    name = _folder(root, others, sender)
+    return own if own and _key(own) == _key(name) else name      # Windows cannot tell the two apart
+
+
+def year_folder(root):
+    return _load(root)['year_folder']
+
+
+def set_year_folder(root, value):
+    """Change the option for future documents. It can be undone in the tab for corrections."""
+    base.assert_writable(root)
+    data, path = _load(root), root / 'Programm' / FILE
+    with base.CorrectionJournal(root).transaction('jahresordner', 'Jahresordner ' + ('ein' if value else 'aus')) as tx:
+        if not path.exists():
+            base.atomic_json(path, data)
+        tx.json_set(path, ['year_folder'], value)
 
 
 def fits(root, sender, folder):
