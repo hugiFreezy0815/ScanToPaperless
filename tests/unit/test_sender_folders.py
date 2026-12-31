@@ -101,6 +101,27 @@ class FolderNameTest(Base):
         self.short_names(Muster_GmbH='Muster Handel')
         self.assertEqual(self.target('Muster GmbH'), 'Muster Handel')
 
+    def test_folder_is_checked_again_when_it_is_created(self) -> None:
+        planned = [(sender, self.target(sender)) for sender in ('Muster AG', 'Muster GmbH')]
+        self.assertEqual({folder for _, folder in planned}, {'Muster'})
+        self.folders.prepare(self.root, *planned[0])
+        with self.assertRaisesRegex(self.folders.SenderFolderError, 'Muster AG'):
+            self.folders.prepare(self.root, *planned[1])
+        with self.assertRaisesRegex(self.folders.SenderFolderError, 'geaendert'):
+            self.folders.prepare(self.root, 'Muster AG', 'Anders')
+        self.assertEqual(self.recorded(), {'Muster AG': 'Muster'})
+
+    def test_new_sender_is_compared_only_with_senders_of_the_same_folder(self) -> None:
+        registry = self.mods['names'].Registry.load(self.root / 'Programm' / self.scan.NAMES_FILE)
+        for number in range(50):
+            registry.senders[f'Muster {number} AG'] = {'status': 'automatisch', 'varianten': {}, 'dokumentarten': {}}
+        registry.save()
+        self.configure(folders={f'Muster {number} AG': f'Muster {number}' for number in range(50)})
+        with patch.object(self.mods['names'].Registry, 'match_sender', autospec=True,
+                          side_effect=self.mods['names'].Registry.match_sender) as match:
+            self.assertEqual(self.target('Neuer Aussteller'), 'Neuer Aussteller')
+        self.assertLess(match.call_count, 5)
+
     def test_other_spelling_of_the_same_sender_uses_its_folder(self) -> None:
         names = self.mods['names']
         registry = names.Registry.load(self.root / 'Programm' / self.scan.NAMES_FILE)
@@ -117,6 +138,8 @@ class FolderNameTest(Base):
                 self.configure(**changes)
                 with self.assertRaises(self.folders.SenderFolderError):
                     self.target('Muster')
+                result = importlib.import_module('ki_scan_betrieb').startpruefung(self.root)
+                self.assertEqual((result['blockiert'], result['befunde'][0]['code']), (True, 'AUSSTELLER_ORDNER'))
 
     def test_prepare_stays_inside_the_archive(self) -> None:
         for folder in ('..', 'A/../..', 'A//B', '/tmp'):
@@ -213,6 +236,49 @@ class PipelineTest(Pipeline):
         self.correct(pdf, route=ROUTE)
         xmp = self.scan.read_xmp(pdf)
         self.assertEqual((xmp['categoryStatus'], xmp['manualFields']), ('confirmed', 'kategorie'))
+
+    def reanalyse(self, pdf: Path, **model: str) -> dict[str, Any]:
+        self.reanalysis.request(self.root, [self.archive.rel_of(self.root, pdf)], schutz=False)
+        answer = reference_run.simulated_model(self.mods, {**STATEMENT['model'], **model})
+        self.scan.reanalyse_pending(self.root, answer)
+        return next(r for r in self.reanalysis.records(self.root) if r['status'] == 'ergebnis_bereit')
+
+    def test_uncertain_category_is_only_taken_over_one_by_one(self) -> None:
+        pdf = self.process(STATEMENT)
+        config = self.options[0]
+        route = next(k for k, r in config['routes'].items() if r['path'][0] != 'Finanzen' and r.get('entity') != 'text')
+        review = self.core.CategoryReview('KEINE_PASSENDE_KATEGORIE', [], {'route': route})
+        with patch.object(self.core, 'category', side_effect=review):
+            request = self.reanalyse(pdf)
+        result = self.reanalysis.accept(self.root, *self.options, {request['id']: {'felder': None}})
+        self.assertEqual((result['geaendert'], result['zurueckgehalten']), (0, {request['id']: ['kategorie']}))
+        self.assertEqual(self.scan.read_xmp(pdf)['category'], 'Finanzen')
+        self.reanalysis.accept(self.root, *self.options, {request['id']: {'felder': ['kategorie']}})
+        xmp = self.scan.read_xmp(pdf)
+        self.assertEqual((xmp['archiveRoute'], xmp['categoryStatus']), (route, 'confirmed'))
+
+    def test_reanalysis_never_puts_two_senders_into_one_folder(self) -> None:
+        pdf = self.process(STATEMENT)
+        copy = pdf.with_name('2026-04-30_Musterkasse-Beispielstadt_Kontoauszug.pdf')
+        copy.write_bytes(pdf.read_bytes())
+        self.reanalysis.request(self.root, [self.archive.rel_of(self.root, p) for p in (pdf, copy)], schutz=False)
+        self.scan.reanalyse_pending(self.root, reference_run.simulated_model(self.mods, STATEMENT['model']))
+        first, second = (r['id'] for r in self.reanalysis.records(self.root))
+        decisions = {first: {'felder': ['absender'], 'werte': {'absender': 'Muster AG'}},
+                     second: {'felder': ['absender'], 'werte': {'absender': 'Muster GmbH'}}}
+        result = self.reanalysis.accept(self.root, *self.options, decisions)
+        self.assertEqual((result['geaendert'], result['ausgeschlossen']), (1, {second: 'ziel_ungueltig'}))
+        self.assertEqual(self.recorded(), {SENDER: SENDER, 'Muster AG': 'Muster'})
+
+    def test_corrections_planned_together_are_undone_together(self) -> None:
+        pdf = self.process(STATEMENT)
+        copy = pdf.with_name('2026-04-30_Musterkasse-Beispielstadt_Kontoauszug.pdf')
+        copy.write_bytes(pdf.read_bytes())
+        items = [self.archive.plan(self.root, [self.archive.rel_of(self.root, p)], {'absender': sender},
+                                   *self.options)[0] for p, sender in ((pdf, 'Muster AG'), (copy, 'Muster GmbH'))]
+        with self.assertRaisesRegex(self.folders.SenderFolderError, 'Muster AG'):
+            self.archive.apply(self.root, items, 'test', 'test')
+        self.assertEqual((pdf.exists(), copy.exists(), self.recorded()), (True, True, {SENDER: SENDER}))
 
     def test_changing_the_sender_moves_the_file_and_back(self) -> None:
         pdf = self.process(STATEMENT)
@@ -327,6 +393,16 @@ class MoveTest(Pipeline):
         self.short_names(**{SENDER.replace(' ', '_'): 'ANDERE'})
         with self.assertRaisesRegex(self.folders.SenderFolderError, 'Andere AG'):
             self.plan()
+
+    def test_short_name_changed_after_the_preview(self) -> None:
+        name = SENDER.replace(' ', '_')
+        self.short_names(**{name: 'Alt'})
+        folder, items = self.plan()
+        self.short_names(**{name: 'Neu'})
+        for planned in (items, []):
+            with self.subTest(len(planned)), self.assertRaisesRegex(Exception, 'geaendert'):
+                self.move.run(self.root, planned, 'test', SENDER, folder)
+        self.assertEqual((self.pdf.exists(), self.recorded()), (True, {SENDER: SENDER}))
 
     def test_only_another_case_keeps_the_folder(self) -> None:
         self.short_names(**{SENDER.replace(' ', '_'): SENDER.upper()})

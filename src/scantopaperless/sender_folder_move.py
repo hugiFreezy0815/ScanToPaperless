@@ -34,6 +34,8 @@ def run(root, items, description, sender='', folder=''):
     results, correction = arc.apply(root, items, KIND, description)
     if correction is None and sender and sender_folders.recorded(root, sender) != folder:
         base.assert_writable(root)
+        if sender_folders.present_name(root, sender) != folder:
+            raise sender_folders.SenderFolderError('Der Kurzname hat sich geaendert - bitte Vorschau neu oeffnen')
         with base.CorrectionJournal(root).transaction(KIND, description) as tx:
             sender_folders.record(root, sender, folder, tx)
             correction = tx.id
