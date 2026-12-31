@@ -21,6 +21,7 @@ decision already taken, so that the implementation follows it.
 | D-09 | Order of V5 and the K24 refactoring | decided | K24 steps 1–3, then V5, then one combined migration |
 | D-10 | K24 plan keeps German category folders | decided | Update the K24 plan: no new category folders |
 | D-11 | Collision suffix | decided | Keep K23 `_002`, `_003` … |
+| D-12 | Freedom of the file name template | proposed | Order and fixed words after date and sender; date and sender stay in front |
 
 ---
 
@@ -92,6 +93,10 @@ and never moves the file. Accepting all results of a re-analysis holds back a do
 proposal; the user can choose it for the single document. A document type without proof still sends the document to
 review. A vehicle is metadata, but no folder; without vehicle folders the program knows only the vehicle names from
 `kategorien.json`.
+
+In a separate archive the standard PDF fields show the same values in every PDF reader: title = subject, author = sender,
+subject = document type, keywords = main category, detail category, document type, sender and year. Every correction
+keeps them in step.
 
 ## D-04 · Single-part PDFs are rebuilt on intake
 
@@ -235,3 +240,13 @@ read-only K14 archive. Category names stay German as user content in the metadat
 
 **Decision.** Keep the K23 behaviour (`naming.free_name`): `_002`, `_003` … appended to the stem, never overwrite.
 Same content (same SHA-256) is a duplicate and gets no second file.
+
+## D-12 · Freedom of the file name template (proposed)
+
+**Finding.** #8 asks for a configurable template. The program reads date and sender from the first two parts of a name:
+to find duplicates, to check names against the metadata, and for manual renames. K23 does the same after a rollback.
+
+**Proposal, implemented (#8).** `YYYY-MM-DD_<sender>_` stays fixed. The rest is free: the order of `{Art}` and
+`{Betreff}`, and up to 20 characters of fixed words, for example `{Betreff}-{Art}` or `Privat-{Art}-{Betreff}`. Both
+placeholders are required, because a name must never lose the document type and names without a subject would collide.
+The template is stored as `name_template` in `namensprofile_v480.json`; K23 ignores it. It applies to future names only.

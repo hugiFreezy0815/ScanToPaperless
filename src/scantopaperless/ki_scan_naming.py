@@ -27,6 +27,7 @@ import re
 import unicodedata
 from pathlib import Path
 import ki_scan_base as base
+import name_template
 from analysis_basics import norm
 
 ABBREV_FILE = 'abkuerzungen_v480.json'
@@ -467,9 +468,11 @@ def stem_for(a, folder, settings=None, root=None, protect=(), short_names=None, 
     upper = max(target, int(settings.get('dateiname_obergrenze', 80)))
     sender, how = sender_for_name(a['absender'], settings, root, short_names)
     prefix = date_prefix(a, root) + '_' + sender + '_'
-    fixed = len(prefix) + len('.pdf')
+    template = name_template.load(root)
+    added = name_template.fixed_length(template)
+    fixed = len(prefix) + added + len('.pdf')
     # Harte Grenze bleibt der Windows-Pfad (inkl. Reserve fuer _002 und .pdf)
-    budget = WINDOWS_MAX - len(str(folder)) - 1 - len(prefix) - 9
+    budget = WINDOWS_MAX - len(str(folder)) - 1 - len(prefix) - added - 9
     if budget < 15:
         raise ValueError('Path budget exceeded')
     abbreviations = load_abbreviations(root) if settings.get('abkuerzungen') and root else None
@@ -480,7 +483,8 @@ def stem_for(a, folder, settings=None, root=None, protect=(), short_names=None, 
     parts, info = subject_part(a['dokumentart'], a['betreff'], a['absender'], target - fixed, budget, abbreviations,
                                upper=upper - fixed, protect=protect, extra_sender=sender.replace('-', ' '), drop=drop)
     info['pfadbedingt'] = budget < upper - fixed
-    subject = clean(' '.join(parts), 10_000)
+    kind = len(words(a['dokumentart']))
+    subject = clean(' '.join(name_template.arrange(template, parts[:kind], parts[kind:])), 10_000)
     info['betreff_laenge'] = len(subject)
     info['absender_art'] = how
     info['dateiname_laenge'] = len(prefix) + len(subject) + len('.pdf')

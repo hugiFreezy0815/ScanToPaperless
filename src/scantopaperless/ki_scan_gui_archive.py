@@ -456,7 +456,8 @@ class K15Mixin:
             tree.column(c, width=w)
         for it in items:
             neu = (it.get('ziel_rel', '') + '/' + it.get('ziel_name_vorschau', '')) if not it['ausgeschlossen'] else '-'
-            hint = it['ausgeschlossen'] or ('unveraendert' if it['unveraendert'] else ', '.join(it['konflikte']))
+            hint = ': '.join(filter(None, (it['ausgeschlossen'], it.get('grund')))) or \
+                ('unveraendert' if it['unveraendert'] else ', '.join(it['konflikte']))
             tree.insert('', 'end', values=(it['rel'], neu, ', '.join(arc.FIELD_LABELS.get(f, f) for f in it['felder']), hint))
         tree.pack(fill='both', expand=True)
         learn = dict(LEARN)[self.arc_learn.get()]

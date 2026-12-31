@@ -51,7 +51,7 @@ import risky_pdf  # noqa: E402
 import scoring  # noqa: E402
 
 SENDER_FOLDERS = 'sender_folders'   # key of a case that is to run with the V5 layout
-SUPPORTED_OPTIONS = {SENDER_FOLDERS: {'year_folder'}}   # name templates do not exist yet
+SUPPORTED_OPTIONS = {SENDER_FOLDERS: {'year_folder'}}   # no case uses a name template yet
 FAIL_ON = ('misfiled', 'severe_misfilings', 'silent_deviations', 'duplicate_entries', 'escapes', 'damaged', 'errors',
            'metadata_path_characters', 'not_processed', 'signature_broken', 'extracted_attachments')
 DEFAULT_TIME_LIMIT_S = 120

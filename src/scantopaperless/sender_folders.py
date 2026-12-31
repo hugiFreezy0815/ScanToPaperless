@@ -15,6 +15,7 @@ import archive_routing
 import ki_scan_base as base
 import ki_scan_names as names
 import ki_scan_naming as naming
+import pdf_fields
 
 FILE = 'sender_folders.json'        # in Programm: {'version': 1, 'year_folder': bool, 'folders': {sender: folder}}
 MAX_LENGTH = 65
@@ -145,7 +146,7 @@ def metadata(config, route, vehicle, confirmed):
     known = config['routes'].get(route)
     path = known['path'] if known else ['']
     return {'category': path[0], 'subcategory': base.template_subcategory(path, path),
-            'entity': vehicle if known and known.get('entity') == 'text' else '',
+            'entity': pdf_fields.clean(vehicle) if known and known.get('entity') == 'text' else '',
             'archiveRoute': route if known else '',
             'categoryStatus': 'confirmed' if known and confirmed else 'unconfirmed'}
 
