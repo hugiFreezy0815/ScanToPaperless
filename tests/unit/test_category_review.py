@@ -78,6 +78,38 @@ class ConfirmTest(Case):
         changed, _correction, left = self.confirm({'weg.pdf': (ROUTE, ''), rel: (ROUTE, '')})
         self.assertEqual((changed, left), ([rel], {'weg.pdf': 'fehlt'}))
 
+    def test_category_confirmed_in_the_meantime_is_kept(self) -> None:
+        pdf = self.unconfirmed()
+        [rel] = self.rels()
+        vehicle = self.route('text')
+        self.confirm({rel: (vehicle, 'Muster Wagen')})
+        changed, correction, left = self.confirm({rel: (ROUTE, '')})
+        self.assertEqual((changed, correction), ([], None))
+        self.assertIn('inzwischen', left[rel])
+        self.assertEqual(self.scan.read_xmp(pdf)['archiveRoute'], vehicle)
+
+    def test_file_that_changes_before_it_is_written(self) -> None:
+        pdf = self.unconfirmed()
+        [rel] = self.rels()
+        plan = self.archive.plan
+        for times, changed in ((1, [rel]), (2, None)):
+            with self.subTest(times=times):
+                left = [b'\n'] * times
+
+                def plan_then_change(*args: Any, left: list[bytes] = left) -> Any:
+                    items = plan(*args)
+                    if left:
+                        pdf.write_bytes(pdf.read_bytes() + left.pop())
+                    return items
+                with patch.object(self.archive, 'plan', plan_then_change):
+                    if changed is None:
+                        with self.assertRaises(self.archive.PlanOutdated):
+                            self.confirm({rel: (ROUTE, '')})
+                    else:
+                        result = self.confirm({rel: (ROUTE, '')})
+                        self.assertEqual((result[0], result[2]), (changed, {}))
+                        self.base.CorrectionJournal(self.root).undo(result[1])
+
     def test_decision_is_remembered_without_a_rule(self) -> None:
         self.unconfirmed()
         [rel] = self.rels()
@@ -145,6 +177,26 @@ class WindowTest(Case):
         window.confirm_proposals()
         self.assertEqual((window.category_tree.get_children(), self.errors), ((), []))
         self.assertIn('1 Dokument(e) bestaetigt. Korrektur', window.category_note.cget('text'))
+
+    def test_window_opens_only_once(self) -> None:
+        window = self.window()
+        window.open_category_review()
+        tree = window.category_tree
+        self.unconfirmed()
+        window.open_category_review()
+        self.assertIs(window.category_tree, tree)
+        self.assertEqual(len(tree.get_children()), 1)
+        window.category_window.destroy()
+        window.open_category_review()
+        self.assertEqual(len(window.category_tree.get_children()), 1)
+
+    def test_long_list_of_reasons_says_how_many_are_missing(self) -> None:
+        self.unconfirmed()
+        window = self.window()
+        window.open_category_review()
+        with patch.object(self.gui.messagebox, 'showwarning') as warned:
+            window.confirm_categories({f'{n}.pdf': (ROUTE, '') for n in range(25)})
+        self.assertIn('... und 5 weitere', warned.call_args.args[1])
 
     def test_errors_are_shown(self) -> None:
         self.unconfirmed()
