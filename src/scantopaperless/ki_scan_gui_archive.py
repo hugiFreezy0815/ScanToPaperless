@@ -14,6 +14,7 @@ import ki_scan_ids as ids
 import ki_scan_betrieb as betrieb
 import ki_scan_learning as learning
 import ki_scan_names as names
+import ki_scan_naming as naming
 
 # ---------------------------------------------------------------- B01: Einstellungen, verstaendlich beschriftet
 # key: (Bereich, Beschriftung, Hilfetext, Einheit, {Wert: Anzeige})
@@ -321,7 +322,7 @@ class K15Mixin:
         t.delete(*t.get_children())
         for e in self.arc_hits:
             x = e.get('xmp') or {}
-            t.insert('', 'end', iid=e['rel'], values=((x.get('documentdate') or Path(e['rel']).name[:10]), x.get('provider', ''),
+            t.insert('', 'end', iid=e['rel'], values=((x.get('documentdate') or naming.name_date(Path(e['rel']).name)), x.get('provider', ''),
                                                       x.get('documentType', ''), x.get('subjectFull') or x.get('subject', ''),
                                                       cats.label(self.config_data, x.get('archiveRoute', '')) if x.get('archiveRoute') else '',
                                                       e['rel'], arc.hit_reason(e, self.arc_registry(), v['text'], v['aussteller'])))

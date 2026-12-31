@@ -83,7 +83,7 @@ def simulated_model(mods: dict[str, Any], model: dict[str, Any]) -> Any:
     def reply(payload: Any, schema: dict[str, Any]) -> dict[str, Any]:
         if 'selection' in schema['properties'] and 'date' in model:
             options = payload.get('options') or [] if isinstance(payload, dict) else []
-            chosen = next((o for o in options if o.get('value') == model['date']), None)
+            chosen = next((o for o in options if o.get('value') == (model['date'] + '-00-00')[:10]), None)
             return {'selection': chosen['id'] if chosen else '', 'role': 'issue' if chosen else 'uncertain'}
         return shared(payload, schema)
 

@@ -1,0 +1,158 @@
+"""Tests for dates without a day, missing and implausible dates (#6, D-02).
+
+Usage (from the repository root): python -B -m unittest discover -s tests/unit
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import importlib
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+REPOSITORY = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPOSITORY / 'tests' / 'reference'))
+import case_files  # noqa: E402 - found through the path added above
+import reference_run  # noqa: E402
+
+MONTH_ONLY = case_files.load('R12_*')[0]
+UNDATED = case_files.load('R11_*')[0]
+DATED = case_files.load('R01_*')[0]
+
+
+class PartialDatesTest(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.mods = reference_run.engine._import_product()
+        cls.scan, cls.naming = cls.mods['scan'], cls.mods['naming']
+        for name, module in (('types', 'document_types'), ('history', 'history'), ('actions', 'ki_scan_actions'),
+                             ('duplicates', 'possible_duplicates'), ('archive', 'ki_scan_archive')):
+            setattr(cls, name, importlib.import_module(module))
+
+    def setUp(self) -> None:
+        for context in (reference_run.engine._quiet_logging(), reference_run.engine._portable(self.mods)):
+            context.__enter__()
+            self.addCleanup(context.__exit__, None, None, None)
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.root = self.mods['k22'].neue_wurzel(Path(folder.name))
+        (self.root / '00_Eingang').mkdir()
+
+    def process(self, case: dict[str, Any], *, enabled: bool = True, pages: Any = None, **model: str) -> Path:
+        reference_run._prepare(self.mods, self.root, case)
+        if not enabled:
+            (self.root / 'Programm' / self.types.FILE).unlink()
+        path = self.root / '00_Eingang' / 'a.pdf'
+        reference_run.write_pdf(path, pages or case['pages'])
+        simulated = reference_run.simulated_model(self.mods, {**case['model'], **model})
+        self.assertTrue(self.scan.process(path, self.root, simulated))
+        [document] = [p for f in ('01_Fertig', '02_Pruefen') for p in (self.root / f).rglob('*.pdf')]
+        return document
+
+    def recorded_date(self, pdf: Path) -> tuple[Any, ...]:
+        run = self.history.trace(self.root, self.history.document_id(self.scan.read_xmp(pdf)))[-1]
+        value = next(v for v in run['values'] if v['field'] == 'date')
+        return value['status'], value['value'], value['precision'], value['reason']
+
+    def finish(self, date: str) -> Path:
+        [item] = self.actions.review_documents(self.root)
+        settings = self.scan.load_settings(self.root)
+        category = item['kategorie']
+        values = {**item['werte'], 'route': category['route'], 'entity': category['entity'], 'dateiname': '',
+                  'datum': date}
+        config = self.scan.runtime_config(self.root, settings)
+        self.actions.finalize_review(self.root, item, values, config, settings)
+        [document] = (self.root / '01_Fertig').rglob('*.pdf')
+        return document
+
+    def test_month_is_enough(self) -> None:
+        pdf = self.process(MONTH_ONLY)
+        self.assertEqual(pdf.name, '2026-03_Mustertel_Monatsrechnung-Maerz-2026.pdf')
+        xmp = self.scan.read_xmp(pdf)
+        self.assertEqual((xmp['documentdate'], xmp['documentDatePrecision']), ('2026-03', 'month'))
+        self.assertEqual(self.recorded_date(pdf)[:3], ('confirmed', '2026-03', 'month'))
+        self.assertEqual(self.actions.supplement_list(self.root), [])
+
+    def test_without_the_list_names_stay_as_they_were(self) -> None:
+        pdf = self.process(MONTH_ONLY, enabled=False)
+        self.assertTrue(pdf.name.startswith('2026-03-00_Mustertel_'), pdf.name)
+
+    def test_document_without_a_date_goes_to_review(self) -> None:
+        pdf = self.process(UNDATED)
+        [item] = self.actions.review_documents(self.root)
+        self.assertEqual(item['grund_code'], 'DATUM_OFFEN')
+        self.assertEqual(self.recorded_date(pdf)[:2], ('missing', None))
+        done = self.finish('2026-00-00')
+        self.assertTrue(done.name.startswith('2026_Muster-Versicherung'), done.name)
+        self.assertEqual(self.scan.read_xmp(done)['documentDateStatus'], 'DATE_VALID')
+        self.assertEqual(self.actions.supplement_list(self.root), [])
+
+    def test_without_the_list_an_undated_document_is_filed(self) -> None:
+        pdf = self.process(UNDATED, enabled=False)
+        self.assertTrue(pdf.name.startswith('0000-00-00_'), pdf.name)
+
+    def test_date_changed_later(self) -> None:
+        pdf = self.process(MONTH_ONLY)
+        settings = self.scan.load_settings(self.root)
+        for date, start in (('2026-03-31', '2026-03-31_'), ('2026-00-00', '2026_'), ('2026-04-00', '2026-04_')):
+            pdf, _ = self.actions.set_date(self.root, pdf, date, settings)
+            self.assertTrue(pdf.name.startswith(start + 'Mustertel_Monatsrechnung'), pdf.name)
+            self.assertEqual(self.actions.supplement_list(self.root), [])
+
+    def statement(self, *lines: str, date: str) -> dict[str, Any]:
+        """The review entry of an account statement with these lines."""
+        self.process(DATED, pages=[['Musterkasse Beispielstadt', *lines, 'Musterkasse Beispielstadt, Anstalt']],
+                     date=date, subject='Kontoauszug Girokonto')
+        [item] = self.actions.review_documents(self.root)
+        return item
+
+    def test_date_in_the_future_is_not_used(self) -> None:
+        date = f'{dt.date.today().year + 1}-03-31'
+        item = self.statement('Datum: ' + date, 'Kontoauszug Girokonto', date=date)
+        self.assertEqual(item['grund_code'], 'DATUM_OFFEN')
+        self.assertIn('Zukunft', item['grund'])
+        self.assertEqual(self.recorded_date(item['pdf']), ('uncertain', None, None, 'DATUM_IN_ZUKUNFT'))
+
+    def test_date_long_before_the_period_goes_to_review(self) -> None:
+        item = self.statement('Beispielstadt, 31. Januar 2026', 'Kontoauszug April 2026', date='2026-01-31')
+        self.assertEqual(item['grund_code'], 'DATUM_UNPLAUSIBEL')
+        self.assertIn('2026-04', item['grund'])
+        self.assertEqual(item['werte']['datum'], '2026-01-31')
+        self.assertEqual(self.recorded_date(item['pdf']), ('uncertain', None, 'day', 'DATUM_UNPLAUSIBEL'))
+
+    def test_date_and_period(self) -> None:
+        for date, period, status in (
+                ('2026-03-31', '', 'IDENTITY_VALID'), ('2026-00-00', '2026-01', 'IDENTITY_VALID'),
+                ('2026-00-00', '2027-01', 'IDENTITY_VALID'), ('2026-00-00', '2027-02', 'REVIEW_DATE_IMPLAUSIBLE'),
+                ('2026-03-20', '2026-04', 'IDENTITY_VALID'), ('2025-12-00', '2026-01', 'IDENTITY_VALID'),
+                ('2026-03-20', '2026-05', 'REVIEW_DATE_IMPLAUSIBLE'), ('2026-03-20', '2024-02', 'IDENTITY_VALID')):
+            with self.subTest(date=date, period=period):
+                row = {'status': 'IDENTITY_VALID', 'index': {
+                    'datum': date, 'precision': self.scan.precision_of(date), 'date_status': 'DATE_VALID',
+                    'abrechnungsperiode': period}}
+                self.scan.check_date(row)
+                self.assertEqual(row['status'], status)
+
+    def test_date_in_a_file_name(self) -> None:
+        for name, date in (('2026-03-31_A_B.pdf', '2026-03-31'), ('2026-03_A_B', '2026-03-00'),
+                           ('2026_A_B', '2026-00-00'), ('0000-00-00_A_B', '0000-00-00'), ('Rechnung.pdf', ''),
+                           ('20260331_A', ''), ('2026-3_A', '')):
+            with self.subTest(name):
+                self.assertEqual(self.naming.name_date(name), date)
+        self.assertIsNone(self.naming.STEM_RE.fullmatch('2026-_A_B'))
+
+    def test_duplicate_is_found_under_both_forms_of_the_name(self) -> None:
+        pdf = self.process(MONTH_ONLY)
+        old = pdf.with_name(pdf.name.replace('2026-03_', '2026-03-00_'))
+        pdf.rename(old)
+        self.assertEqual(self.duplicates.find(old, pdf.stem, [old]), old)
+        self.assertTrue(self.duplicates._same_name(pdf.stem, old.with_name(old.stem + '_002.pdf')))
+        self.assertFalse(self.duplicates._same_name(pdf.stem, old.with_name(old.stem + '-A.pdf')))
+
+
+if __name__ == '__main__':
+    unittest.main()

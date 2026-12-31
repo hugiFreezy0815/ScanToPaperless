@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pymupdf
 
+import ki_scan_naming as naming
+
 # Measured with simulated scans of one page (rotation, blur, noise): the same letter again has 0.99 or more of the words
 # and all numbers in common; another invoice of the same sender and day at most 0.93 of the numbers.
 SAME_WORDS = 0.9
@@ -20,10 +22,11 @@ def find(pdf, stem, files):
 
     A signed scan, for example, has no text to compare. Then a file that would get the same name counts as a match.
     """
-    date_and_sender = '_'.join(stem.split('_', 2)[:2]) + '_'
+    sender = stem.split('_', 2)[1]
     text = None
     for other in files:
-        if not Path(other).name.startswith(date_and_sender):
+        name = Path(other).stem
+        if naming.name_date(name) != naming.name_date(stem) or name.split('_', 2)[1] != sender:
             continue
         text = text or _text(pdf)
         try:
@@ -37,7 +40,8 @@ def find(pdf, stem, files):
 
 def _same_name(stem, other):
     """True if `other` has this name, also with the number of a further copy (_002)."""
-    return re.fullmatch(re.escape(stem) + r'(_\d{3})?', Path(other).stem) is not None
+    name, wanted = Path(other).stem.split('_', 1)[1], stem.split('_', 1)[1]
+    return re.fullmatch(re.escape(wanted) + r'(_\d{3})?', name) is not None
 
 
 def is_same(text, other):

@@ -135,8 +135,9 @@ def consistency(root, cfg, settings, rels=None):
                 add('DATUM_BEWUSST_UNBEKANNT')
             else:
                 add('DATUM_FEHLT')
-        if xd and xd != '0000-00-00' and len(name) >= 10 and name[:10] != xd and not name.startswith('0000'):
-            add('DATUM_NAME_ABWEICHEND', f'{name[:10]} / {xd}')
+        if xd and xd != '0000-00-00' and len(name) >= 10 and (naming.name_date(name) or name[:10]) != xd \
+                and not name.startswith('0000'):
+            add('DATUM_NAME_ABWEICHEND', f'{naming.name_date(name) or name[:10]} / {xd}')
         if x.get('archivePath') and x['archivePath'] != folder:
             add('PFAD_ABWEICHEND', x['archivePath'])
         route = x.get('archiveRoute') or ''
@@ -161,7 +162,7 @@ def consistency(root, cfg, settings, rels=None):
             add('OCR_TEXT_FEHLT', f"{e['textzeichen']} Zeichen / {e['seiten']} Seiten")
         if x.get('provider') and x.get('documentType') and (x.get('subjectFull') or x.get('subject')):
             try:
-                a = {'datum': xd if xd and xd != '0000-00-00' else name[:10], 'absender': x['provider'],
+                a = {'datum': xd if xd and xd != '0000-00-00' else naming.name_date(name), 'absender': x['provider'],
                      'dokumentart': x['documentType'], 'betreff': x.get('subjectFull') or x['subject']}
                 a['precision'] = actions.date_precision(a['datum'])
                 vehicle = (x['entity'], x['entity']) if x.get('entity') and cfg['routes'].get(route, {}).get('entity') == 'text' else None

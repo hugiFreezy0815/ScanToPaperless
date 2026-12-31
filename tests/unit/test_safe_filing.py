@@ -54,6 +54,8 @@ class FilingCase(unittest.TestCase):
         self.inbox = self.root / '00_Eingang'
         self.inbox.mkdir()
         reference_run._prepare(self.mods, self.root, case)
+        if case is UNDATED:     # with the list of document types it would go to review
+            (self.root / 'Programm' / 'document_types.json').unlink()
         self.model = reference_run.simulated_model(self.mods, case['model'])
 
     def scanned(self, pages: list[list[Any]] | None = None, name: str = 'a.pdf') -> Path:

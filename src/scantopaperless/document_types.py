@@ -8,6 +8,7 @@ It is off until the user turns it on, because the rules of an existing archive s
 """
 
 import copy
+import functools
 import hashlib
 import json
 import re
@@ -197,6 +198,21 @@ def load(root):
     """The list if it is in use, otherwise None."""
     types = read(root)
     return types if types.data['enabled'] else None
+
+
+def in_use(root):
+    """Like `load`, but only whether the list is in use; quick enough to ask for every file name."""
+    path = Path(root) / 'Programm' / FILE
+    try:
+        state = path.stat()
+    except OSError:
+        return False
+    return _in_use(root, state.st_mtime_ns, state.st_size)
+
+
+@functools.lru_cache(maxsize=8)
+def _in_use(root, _changed, _size):
+    return load(root) is not None
 
 
 def save(root, types, description):

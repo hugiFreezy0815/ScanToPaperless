@@ -18,6 +18,7 @@ from pathlib import Path
 
 import ki_scan_base as base
 import ki_scan_db as kdb
+import ki_scan_naming as naming
 
 VERSION_KEY = 'history_schema'
 PENDING = 'history_pending'      # file in Programm: runs could not be stored and are still to be added
@@ -91,6 +92,8 @@ VALUES_HOLD = (
     'REVIEW_SIGNATURE',
     'REVIEW_TECHNICAL',
     'REVIEW_DOCUMENT_TYPE',
+    'REVIEW_DATE',
+    'REVIEW_DATE_IMPLAUSIBLE',
 )
 CONFLICTING_DATE = ('DATUM_OCR_KONFLIKT', 'DATUM_ROLLE_MEHRDEUTIG')
 # Fields in the XMP metadata of a filed document, and their names in `manualFields`.
@@ -212,14 +215,15 @@ def _date(row):
         for c in index.get('datum_kandidaten') or []
     ]
     if index.get('date_status') == 'DATE_VALID':
-        valid = row.get('status') in VALUES_HOLD and 'date' not in _in_conflict(row)
+        implausible = row.get('status') == 'REVIEW_DATE_IMPLAUSIBLE'
+        valid = row.get('status') in VALUES_HOLD and 'date' not in _in_conflict(row) and not implausible
         page, sources = index.get('date_page'), row.get('ocr_sources') or []
         by_rule = str(index.get('date_source', '')).startswith('regel')
         return _value(
             'date',
             'confirmed' if valid else 'uncertain',
-            value=index['datum'],
-            precision=_precision(index['datum']),
+            value=naming.date_value(index),
+            precision=index['precision'],
             recognised=index.get('date_quote'),
             candidates=candidates,
             method='rule' if by_rule else 'ai',
@@ -228,8 +232,8 @@ def _date(row):
             position=f"line {index['date_line']}" if index.get('date_line') else '',
             text_source=sources[page - 1] if page and page <= len(sources) else '',
             proposed_by=row.get('model'),
-            check_result='passed',
-            reason=index.get('date_role'),
+            check_result='failed' if implausible else 'passed',
+            reason='DATUM_UNPLAUSIBEL' if implausible else index.get('date_role'),
         )
     reason = index.get('date_grund')
     proposal = index.get('datum_vorschlag') or {}
