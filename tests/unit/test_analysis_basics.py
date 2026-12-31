@@ -1,6 +1,7 @@
-"""Tests of the AI basics that moved from the V4.6 analysis modules (refactoring step 3b, item 4).
+"""Tests of the AI basics that moved from the V4.6 analysis modules (refactoring step 3b, items 4 and 5).
 
-They replace the self-test of ki_scan_identity_v46_r26 for the parts V4.8 uses. No AI service is contacted.
+They replace the self-tests of ki_scan_identity_v46_r26 and ki_scan_text_v46 for the parts V4.8 uses.
+No AI service is contacted.
 Usage (from the repository root): python -B -m unittest discover -s tests/unit
 """
 
@@ -67,6 +68,31 @@ class EvidenceTest(unittest.TestCase):
             page, span = key[1:].split(':')
             start, end = map(int, span.split('-'))
             self.assertEqual(pages[int(page) - 1][start - 1:end], text)
+
+
+class WindowsTest(unittest.TestCase):
+    """The excerpts decide what the models see and are named by position in their answers."""
+
+    def test_limits_are_unchanged(self) -> None:
+        """Update a limit only together with a comparison of the results with the real models."""
+        self.assertEqual((basics.WINDOW_LIMIT, basics.WINDOW_OVERLAP, basics.GROUP_LIMIT), (3200, 350, 6900))
+
+    def test_page_is_covered_with_overlap(self) -> None:
+        for text in ('short', 'x' * 7622, 'abc def\n' * 2500, 'y' * basics.WINDOW_LIMIT):
+            spans = list(basics.windows(text))
+            self.assertEqual((spans[0][0], spans[-1][1]), (0, len(text)))
+            self.assertTrue(all(end - start <= basics.WINDOW_LIMIT for start, end in spans))
+            self.assertTrue(all(a[1] - b[0] == basics.WINDOW_OVERLAP for a, b in zip(spans, spans[1:], strict=False)))
+
+    def test_cut_prefers_a_line_break_then_a_space(self) -> None:
+        line_break = 'x' * 2500 + '\n' + 'x' * 300 + ' ' + 'x' * 2000
+        space = 'x' * 2800 + ' ' + 'x' * 2000
+        too_early = 'x' * 1000 + '\n' + 'x' * 4000
+        for text, cut in ((line_break, 2501), (space, 2801), (too_early, basics.WINDOW_LIMIT)):
+            self.assertEqual(next(iter(basics.windows(text))), (0, cut))
+
+    def test_empty_page_gives_nothing(self) -> None:
+        self.assertEqual([list(basics.windows(t)) for t in ('', ' \n ')], [[], []])
 
 
 class ProposalTest(unittest.TestCase):

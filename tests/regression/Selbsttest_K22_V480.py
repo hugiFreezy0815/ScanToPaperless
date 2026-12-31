@@ -1430,9 +1430,7 @@ def w11(base, fx):
 
 
 # Auslieferungsstand der Basisdateien (seit V4.7.3 unveraendert; der Installer bricht bei Abweichung ab)
-BASIS = {'archive_v4.py': 'f332c554a136275d', 'ki_scan_date_v46.py': 'f81b79d0768e3308',
-         'ki_scan_ocr_repair_v46.py': 'baa00b7b7dffe9b8', 'ki_scan_ocr_v46.py': 'cce9262d1f885397',
-         'ki_scan_text_v46.py': 'fcfe9204b0d970dc'}
+BASIS = {'archive_v4.py': 'f332c554a136275d', 'ki_scan_date_v46.py': 'f81b79d0768e3308'}
 
 
 def basisdateien(base, fx):

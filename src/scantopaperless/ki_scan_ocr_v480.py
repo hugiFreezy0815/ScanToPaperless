@@ -32,10 +32,11 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 import pymupdf
-from ki_scan_ocr_v46 import inspect_page
 
 WIN_TESSERACT = Path(r'C:\Program Files\Tesseract-OCR\tesseract.exe')
 DPI = 300
+MIN_ALNUM = 25        # fewer letters and digits than this are weak evidence of text on a page
+BLANK_INK = 0.0005    # share of dark pixels up to which such a page counts as blank
 LANG_DEFAULT = 'deu'
 LANG_ALL = 'deu+eng+fra+ita'
 STOPWORDS = {
@@ -436,13 +437,24 @@ class DocResult:
                                                                                and not (p.scanner_text or '').strip()))]
 
 
-def classify(page):
-    q = inspect_page(page)
-    if q.status == 'NEAR_BLANK':
-        return 'leer'
-    if q.alnum >= 25 and not page.get_images(full=False):
-        return 'digital'
-    return 'scan'
+def alnum_count(page: pymupdf.Page) -> int:
+    """Number of letters and digits in the text of the page."""
+    return sum(c.isalnum() for c in page.get_text())
+
+
+def near_blank(page: pymupdf.Page) -> bool:
+    """Hardly any text and practically no dark pixels. A heuristic, not proof that the page is empty."""
+    if alnum_count(page) >= MIN_ALNUM:
+        return False
+    samples = page.get_pixmap(dpi=100, colorspace=pymupdf.csGRAY, alpha=False).samples
+    return sum(v < 220 for v in samples) / max(1, len(samples)) <= BLANK_INK
+
+
+def classify(page: pymupdf.Page) -> str:
+    """Kind of the page: 'leer' (nearly blank), 'digital' (text without images) or 'scan'."""
+    if alnum_count(page) >= MIN_ALNUM:
+        return 'scan' if page.get_images(full=False) else 'digital'
+    return 'leer' if near_blank(page) else 'scan'
 
 
 REQUIRED_CONFIGS = ('configs/tsv',)

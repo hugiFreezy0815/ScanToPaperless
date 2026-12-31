@@ -36,7 +36,7 @@ every push: start it by hand at the end of the step (see "Test levels" in the [R
      results and the regression suite unchanged. Delete what V4.8 does not use; move only what it does use:
      1. (done) Move the helpers `ki_scan_v480` still took from `ki_scan_v473` into `ki_scan_v480` (`is_marker`,
         `folder_reason`, `note_folder_problem`, `review_record`, `REASON_CODES`, `FIELDS`, `precision_of`;
-        `inspect_page` is now imported directly from `ki_scan_ocr_v46`), then delete `ki_scan_v473` and
+        `inspect_page` was then imported directly from `ki_scan_ocr_v46`), then delete `ki_scan_v473` and
         `ki_scan_scoring_v473`.
      2. (done) Drop the V4.7.3 comparison from `ki_scan_ursache_v480`, then delete `ki_scan_core_v473`. The analysis
         tool stays; its anonymous report has the new format `ursachenanalyse-2`. `tests/unit/test_cause_analysis.py`
@@ -52,7 +52,9 @@ every push: start it by hand at the end of the step (see "Test levels" in the [R
         prompts are unchanged; `tests/unit/test_analysis_basics.py` pins them by hash. `ki_scan_names_v472` and
         `ki_scan_progress_v473` only changed an import, so they are in `NEW_FILES` now. Nothing imports
         `ki_scan_ocr_repair_v46` any more; item 5 removes it.
-     5. `ki_scan_ocr_repair_v46`, `ki_scan_ocr_v46` and `ki_scan_text_v46` into the V4.8 OCR and text code.
+     5. (done) Delete `ki_scan_ocr_repair_v46` (unused), `ki_scan_ocr_v46` and `ki_scan_text_v46`. V4.8 used only the
+        test for nearly blank pages (now `near_blank` in `ki_scan_ocr_v480`) and the division of a page into excerpts
+        (now `windows` in `analysis_basics`). Step 3b is complete.
 
      `ki_scan_date_v46`, `ki_scan_names_v472`, `ki_scan_progress_v473` and `archive_v4` are kept and only renamed in
      step 4.

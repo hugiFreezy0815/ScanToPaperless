@@ -25,7 +25,7 @@ Entry point `ki_scan_v480.process()` (one batch) and `process_group()` (up to 20
 |---|---|---|
 | 1. Secure original | Copy the inbox file to `03_Originale/<token>_Original` with exclusive create, compare SHA-256 of source and copy, open a batch journal | `ki_scan_v480.publish`, `ki_scan_base_v480.BatchJournal` |
 | 2. Split | Split at QR separator sheets (exact QR content). **Every** part, also a PDF without separator, is rebuilt page by page into a new PDF (`insert_pdf`) | `ki_scan_v480.split`, `ki_scan_v473` |
-| 3. OCR stage | Classify each page (blank, digital, scan); OCR scans with Tesseract (TSV, 300 dpi, parallel) before the first AI call | `ki_scan_ocr_v480`, `ki_scan_ocr_v46`, `ki_scan_ocr_repair_v46` |
+| 3. OCR stage | Classify each page (blank, digital, scan); OCR scans with Tesseract (TSV, 300 dpi, parallel) before the first AI call | `ki_scan_ocr_v480` |
 | 4. Pre-analysis without AI | Known senders from the register, headings, document type hints, date candidates, vehicle names. Hints only; never confirm a field | `ki_scan_rules_v480`, `ki_scan_rollen_v480` |
 | 5. AI phase A / B | `qwen3.5:9b` for all documents, `qwen3.5:27b` only for open fields; cross-check with four verdicts (confirmed, neutral, uncertain, contradiction) | `ki_scan_core_v480`, `ki_scan_model_v480`, `analysis_basics` |
 | 6. Sender identity | Register match; only orthographic variants are merged automatically, legal forms never | `ki_scan_names_v472` |
@@ -79,9 +79,9 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
-| `ki_scan_ocr_v480` | 955 | Page classification, Tesseract OCR, OCR conflict check, **writing a text layer** (`embed_text_layer`) | **Change:** keep recognition; remove or disable text-layer writing (out of scope) | #7 |
-| `ki_scan_ocr_v46` | 97 | OCR quality triage | **Replace** (fold into OCR module) | K24-3 |
-| `ki_scan_ocr_repair_v46` | 122 | Targeted OCR for analysis only | **Replace** (fold) | K24-3 |
+| `ki_scan_ocr_v480` | 967 | Page classification, Tesseract OCR, OCR conflict check, **writing a text layer** (`embed_text_layer`) | **Change:** keep recognition; remove or disable text-layer writing (out of scope) | #7 |
+| `ki_scan_ocr_v46` | 97 | OCR quality triage; the test for nearly blank pages moved to `ki_scan_ocr_v480` | **Removed** (step 3b) | K24-3 |
+| `ki_scan_ocr_repair_v46` | 122 | Targeted OCR for analysis only; unused since step 3b item 4 | **Removed** (step 3b) | K24-3 |
 | `ki_scan_rules_v480` | 837 | Rule-based pre-analysis: register hits, headings, `DOC_TYPES` tuple, date candidates, vehicle codes | **Change:** document types from the configurable vocabulary; vehicle becomes an object reference | #6, #7 |
 | `ki_scan_rollen_v480` | 195 | Document roles (letterhead, address field, salutation, signature); flags a "sender" that only appears as recipient | **Reuse** – matches #7 "sender from context" | #7 |
 | `ki_scan_model_v480` | 265 | Ollama client on `127.0.0.1:11434`, proxy bypass, JSON schema output, timeouts, retries, prompt caching | **Reuse**; add model digest pinning and start check | #7, #14 |
@@ -90,8 +90,8 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_identity_v46_r26` | 342 | V4.6 identity-first analysis; prompts and proposal check moved to `ki_scan_core_v480`, bounded requests to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_final_v46` | 180 | V4.6 analysis; the original date text moved to `ki_scan_core_v480` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_quality_v46_r24` | 291 | V4.6 quality trial; text evidence and the Ollama connection moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
-| `analysis_basics` | 120 | Text evidence, bounded requests, Ollama connection; shared by core, model, progress and naming | **Reuse** | – |
-| `ki_scan_text_v46` | 81 | Text windows | **Replace** | K24-3 |
+| `analysis_basics` | 144 | Text evidence, bounded requests, Ollama connection; shared by core, model, progress and naming | **Reuse** | – |
+| `ki_scan_text_v46` | 81 | Text windows; moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_date_v46` | 91 | Date evidence recognition | **Reuse** (rename) | #6 |
 
 ### 3.3 Identity, categories, learning, naming
@@ -174,7 +174,7 @@ installations. The other three were never in that list; diagnostics only count s
 | Language word lists (fillers, salutations, noun endings, low-information words) | `ki_scan_naming_v480.py`, `ki_scan_rules_v480.py` | File-name shortening | Acceptable (linguistic, not sender-specific); move to configuration |
 | Payroll profile ("Lohnabrechnung <Monat> <Jahr>") | `ki_scan_naming_v480.payroll_profile`, `ki_scan_v480.apply_payroll_profile` | Special case per document type | Generalise into date rules per document type (#6) |
 | Vehicle special case (register, base model in file name) | `ki_scan_rules_v480`, `ki_scan_naming_v480`, `ki_scan_core_v480`, `ki_scan_v480` (≈160 references) | Vehicle folders and name part | Object reference in metadata; name part is an open decision (D-07) |
-| Tesseract path `C:\Program Files\Tesseract-OCR\tesseract.exe`; Ghostscript `D:\Program Files\gs\gs10.08.0\bin` | `ki_scan_ocr_v480.py`, `ki_scan_ocr_repair_v46.py`, `ki_scan_control_v480.py` | Fixed tool paths | Configurable with a start check (#14) |
+| Tesseract path `C:\Program Files\Tesseract-OCR\tesseract.exe`; Ghostscript `D:\Program Files\gs\gs10.08.0\bin` | `ki_scan_ocr_v480.py`, `ki_scan_control_v480.py` | Fixed tool paths | Configurable with a start check (#14) |
 | Root `H:\KI-Scan` | `KI-Scan-K23.ps1` defaults | Default paths | Root is already derived from the program folder or `KI_SCAN_ROOT`; keep script defaults as parameters |
 | Organisation and place names (Steueramt Zürich, AXA, Mobiliar, Swisscom, UBS, Sanitas, Bern) | Built-in `selftest()` functions inside `ki_scan_naming_v480`, `ki_scan_names_v472`, `ki_scan_core_v480` | Test fixtures only, **no effect on processing** | Move into the test package during K24-2 |
 
