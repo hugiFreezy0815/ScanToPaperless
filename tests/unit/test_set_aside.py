@@ -59,6 +59,7 @@ class RunTest(SetAsideCase):
         record = json.loads(closed.read_text(encoding='utf-8'))
         self.assertEqual((record['pruefstatus'], record['set_aside_reason']), ('zurueckgelegt', 'Duplikat von X'))
         document = item['daten']['part_id']
+        self.assertIn('Zurueckgelegt (Duplikat von X)', self.history.describe(self.history.trace(self.root, document)))
         run = self.history.trace(self.root, document)[-1]
         self.assertEqual((run['action'], run['status'], run['reason']),
                          (self.set_aside.KIND, 'set_aside', 'Duplikat von X'))
@@ -76,6 +77,37 @@ class RunTest(SetAsideCase):
             self.assertEqual(self.reviews(), [])
             self.base.CorrectionJournal(self.root).undo(correction)
         self.assertTrue(item['pdf'].exists())
+
+    def test_resumed_batch_does_not_bring_it_back(self) -> None:
+        finish = self.base.BatchJournal.finish
+        for prepare in (self.duplicate, self.encrypted):
+            for undone in (False, True):
+                with self.subTest(prepare.__name__, undone=undone):
+                    self.new_root(self.case)
+                    with patch.object(self.base.BatchJournal, 'finish',
+                                      lambda batch, *a: finish(batch, *a) if not self.reviews() else None):
+                        item = prepare()
+                    correction = self.set_aside.run(self.root, item, 'x')
+                    if undone:
+                        self.base.CorrectionJournal(self.root).undo(correction)
+                    [batch] = self.base.open_batches(self.root)
+                    self.assertTrue(self.scan.process(None, self.root, self.model, resume_journal=batch))
+                    self.assertEqual([r['pdf'] for r in self.reviews()], [item['pdf']] if undone else [])
+                    self.assertEqual(self.base.open_batches(self.root), [])
+
+    def test_open_request_for_another_analysis_ends_with_the_review(self) -> None:
+        settings = self.scan.load_settings(self.root)
+        config = self.scan.runtime_config(self.root, settings)
+        item = self.duplicate()
+        values = {**item['werte'], 'route': self.case['model']['route'], 'entity': '', 'dateiname': ''}
+        for close in (lambda: self.set_aside.run(self.root, item, 'x'),
+                      lambda: self.actions.finalize_review(self.root, item, values, config, settings)[1]):
+            request = self.actions.request_reanalysis(self.root, item['pdf'])
+            correction = close()
+            self.assertEqual(self.actions.requests(self.root, ('angefordert',)), [])
+            self.base.CorrectionJournal(self.root).undo(correction)
+            self.assertEqual([r['id'] for r in self.actions.requests(self.root, ('angefordert',))], [request])
+            self.actions.reject_reanalysis(self.root, request)
 
     def test_file_without_review_data(self) -> None:
         pdf = self.root / '02_Pruefen' / 'fremd.pdf'
@@ -156,6 +188,13 @@ class ButtonsTest(SetAsideCase):
             self.window.set_aside_review()
         self.assertIn('Duplikat von 01_Fertig/', asked.call_args.kwargs['initialvalue'])
         self.assertEqual((self.reviews(), shown.call_count, self.window.current), ([], 1, None))
+
+    def test_filed_document_disappears_while_the_review_is_open(self) -> None:
+        self.show(self.duplicate())
+        self.filed()[0].unlink()
+        with patch.object(self.gui.messagebox, 'showinfo') as shown:
+            self.window.open_twin()
+        self.assertEqual((self.opened, shown.call_count, self.window.twin_button.winfo_manager()), ([], 1, ''))
 
     def test_other_documents_have_nothing_to_compare(self) -> None:
         self.show(self.encrypted())
