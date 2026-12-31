@@ -167,6 +167,7 @@ def speicher_und_handles():
 
 
 def lauf(wurzel, anzahl):
+    import archive_location
     import pymupdf
     import ki_scan_base as base
     import ki_scan as scan
@@ -176,16 +177,18 @@ def lauf(wurzel, anzahl):
     import Selbsttest_KI_Scan as fx
 
     root = Path(wurzel)
-    for folder in ('Programm', '00_Eingang', '01_Fertig', '02_Pruefen', '03_Originale', '04_Protokolle', '05_Temp'):
+    for folder in ('Programm', '00_Eingang', '02_Pruefen', '03_Originale', '04_Protokolle', '05_Temp'):
         (root / folder).mkdir(parents=True, exist_ok=True)
     shutil.copy(HIER / 'Selbsttest_Kategorien.json', root / 'Programm' / 'kategorien.json')
+    docs = manifest(anzahl)
+    archiv = fx.eigener_archivordner(root, *sorted({d['absender'] for d in docs}))
+    ergebnisse = lambda: sorted(p.name for o in (archiv, root / '02_Pruefen') for p in o.rglob('*.pdf'))
     einstellungen = base.load_settings(root)
     einstellungen.update(leere_seiten_entfernen=True, _leere_seiten_freigabe=base.BLANK_CONSENT)
     base.atomic_json(root / 'Programm' / base.SETTINGS_FILE, einstellungen)
     assert base.load_settings(root)['leere_seiten_entfernen'] is True
     kdb.startup(root)
 
-    docs = manifest(anzahl)
     modell = Modell(docs)
     stapel = sorted({d['stapel'] for d in docs})
     soll_seiten, originale, messung = {}, {}, []
@@ -220,11 +223,11 @@ def lauf(wurzel, anzahl):
             originale[base.sha256(pfad)] = 'kopie'
             assert verarbeite(pfad, 'Kopie ' + d['id'])
         # Wiedereinlegen eines bereits verarbeiteten Stapels (identische Bytes): keine neuen Dokumente
-        vorher = sorted(p.name for o in ('01_Fertig', '02_Pruefen') for p in (root / o).rglob('*.pdf'))
+        vorher = ergebnisse()
         pfad = root / '00_Eingang' / 'Scan_Stapel_01_erneut.pdf'
         pfad.write_bytes(sicher)
         verarbeite(pfad, '1 erneut')
-        doppelt = sorted(p.name for o in ('01_Fertig', '02_Pruefen') for p in (root / o).rglob('*.pdf'))
+        doppelt = ergebnisse()
         # beschaedigte Eingangsdatei: kontrolliert zurueckgestellt
         kaputt = root / '00_Eingang' / 'defekt.pdf'
         kaputt.write_bytes(b'%PDF-1.7 abgebrochen')
@@ -235,8 +238,8 @@ def lauf(wurzel, anzahl):
     # ---------------- Schlussbilanz (W28)
     arc.ArchiveIndex(root).refresh()
     wo, gruppen = {}, {}
-    for ordner, zustand in (('01_Fertig', 'abgelegt'), ('02_Pruefen', 'pruefung')):
-        for p in (root / ordner).rglob('*.pdf'):
+    for ordner, zustand in ((archiv, 'abgelegt'), (root / '02_Pruefen', 'pruefung')):
+        for p in ordner.rglob('*.pdf'):
             if zustand == 'pruefung' and base.sha256(p) == kaputt_sha:
                 continue                      # nicht lesbar; ihr Verbleib wird unten geprueft
             with pymupdf.open(p) as doc:
@@ -260,7 +263,7 @@ def lauf(wurzel, anzahl):
         if zustaende != erlaubt:
             fehler.append(f"{d['id']}: Endzustand {sorted(zustaende)} statt {sorted(erlaubt)}")
         endzustand[soll] += 1
-        gruppen[d['id']] = sorted(str(p.relative_to(root)) for p in dateien)
+        gruppen[d['id']] = sorted(archive_location.short_path(root, p) for p in dateien)
     fremd = len(wo) - len({h for v in soll_seiten.values() for h in v})
     if fremd:
         fehler.append(f'{fremd} unerwartete Seiteninhalte in der Ablage')
@@ -282,7 +285,7 @@ def lauf(wurzel, anzahl):
     if pr['blockiert']:
         fehler.append('Startpruefung blockiert: ' + ', '.join(b['code'] for b in pr['befunde']))
     index = kdb.documents(root, with_text=False)
-    fertig = sum(1 for _ in (root / '01_Fertig').rglob('*.pdf'))
+    fertig = sum(1 for _ in archiv.rglob('*.pdf'))
     if len(index) != fertig:
         fehler.append(f'Index {len(index)} Eintraege, Archiv {fertig} Dateien')
     ids = [e.get('id') for e in index.values() if e.get('id')]

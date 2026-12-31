@@ -13,6 +13,7 @@ from pathlib import Path
 HIER = Path(__file__).resolve().parent
 sys.path.insert(0, str(HIER))
 
+import Selbsttest_K22 as k22                                                      # noqa: E402
 import Selbsttest_K23 as k23                                                      # noqa: E402
 
 PROFILNAME = 'Alpenblick-Treuhand', 'Seewald-Logistik'
@@ -64,7 +65,7 @@ def vergleichsliste():
         z.append(f'  {nr:02d}  {datum}  {monat + " 2026":<15}  {firma:<21}  Lohnabrechnung   '
                  f'{datum}_{kurz}_Lohnabrechnung-{monat.replace("ä", "ae")}-2026.pdf')
     z += ['  Betreff je Datei: "Lohnabrechnung <Monat> 2026" (ohne Empfaengernamen; im Dateinamen steht "Maerz").',
-          '  Zielordner: nach Ihren Kategorien; Januar bis Oktober derselbe Aussteller-Ordner, November ein anderer.',
+          '  Zielordner: je Aussteller einer; Januar bis Oktober derselbe, November ein anderer.',
           '  Eine Datei in "02_Pruefen" ist zulaessig, wenn dort ein nachvollziehbarer Grund steht (bitte notieren);',
           '  eine falsche Zuordnung in "01_Fertig" ist nicht zulaessig.', '',
           'STICHPROBE 3 - Abbruch, Wiederanlauf, Ruecknahme (Ordner 3_Abbruch, 4 Dateien in 00_Eingang)',
@@ -97,7 +98,7 @@ def main(argv=None):
         if not (root / 'Programm').is_dir():
             print('Keine Installation:', root)
             return 2
-        scan_im_archiv = root / '01_Fertig' / 'Testdaten-K23' / 'Scan_ohne_Textebene.pdf'
+        scan_im_archiv = k22.ablage(root) / 'Testdaten-K23' / 'Scan_ohne_Textebene.pdf'
         if scan_im_archiv.exists():
             print('Bereits vorhanden, nichts wurde geschrieben:', scan_im_archiv)
             return 2

@@ -1742,7 +1742,8 @@ def proposed(root, row, config, settings):
     if sender_folders.active(root):
         try:
             _folder, stem, fields = sender_destination(root, row, cfg, settings)
-        except (ValueError, KeyError):
+        except (ValueError, KeyError) as exc:
+            note_name_problem(row, exc)
             return False, '', ''
         return fields['archiveStatus'] == 'assigned', fields['archivePath'], stem
     try:
@@ -1764,10 +1765,14 @@ def proposed(root, row, config, settings):
     except (ValueError, KeyError) as exc:
         # R16: Kategorie und Archivordner sind bestimmt; nur der Dateiname passt nicht (R12: kein verlustbehaftetes
         # Kuerzen). Als eigener Grund melden, nicht als offene Kategorie; der bestimmte Archivpfad bleibt sichtbar.
-        code = 'PFAD_ZU_LANG' if 'Path budget' in str(exc) else 'DATEINAME_FEHLER'
-        row['freigabe'] = {'code': code, 'text': 'Dateiname ohne Informationsverlust zu lang fuer den Pfad'
-                           if code == 'PFAD_ZU_LANG' else 'Dateiname nicht bildbar'}
+        note_name_problem(row, exc)
         return False, rel, ''
+
+
+def note_name_problem(row, exc):
+    code = 'PFAD_ZU_LANG' if 'Path budget' in str(exc) else 'DATEINAME_FEHLER'
+    row['freigabe'] = {'code': code, 'text': 'Dateiname ohne Informationsverlust zu lang fuer den Pfad'
+                       if code == 'PFAD_ZU_LANG' else 'Dateiname nicht bildbar'}
 
 
 def evaluate(root, folder, call, stop=None, out=print, strategy=None, label='bewertung'):

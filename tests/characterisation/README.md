@@ -1,8 +1,8 @@
 # Characterisation tests (K24 refactoring step 1)
 
-Golden results of the unchanged K23 pipeline on a fixed synthetic corpus. They freeze what K23 does today, so that
-the refactoring (package structure, replacing the V4.6–V4.7.3 modules, English names) and the V5.0 work can prove
-they change only what they intend to change. See [docs/refactoring-plan.md](../../docs/refactoring-plan.md) and
+Golden results of the pipeline on a fixed synthetic corpus. They freeze what the program does today, so that every change
+can prove that it changes only what it intends to change. First recorded with K23; since D-14 every case runs in an
+installation with its own archive folder and confirmed senders, the only kind that V5 supports. See [docs/refactoring-plan.md](../../docs/refactoring-plan.md) and
 [ADR-0009](../../docs/adr/0009-order-of-v5-and-k24-refactoring.md).
 
 ## Run
@@ -26,7 +26,7 @@ For each case, in a fresh test root (the process is isolated with `testwurzel_is
 installation):
 
 - whether `ki_scan.process` succeeded, and the number of secured originals;
-- every new PDF: folder (`01_Fertig` or `02_Pruefen`), relative path and file name, XMP fields;
+- every new PDF: folder (`01_Fertig` for the archive folder, or `02_Pruefen`), relative path and file name, XMP fields;
 - the review record (`grund_code`, `status`, `kategorie_quelle`);
 - the `Part finished` / `Part indexed review` / `Part review` events (release decision, document type verdict,
   provenance);
@@ -34,7 +34,7 @@ installation):
 - `learned`: observations and rules in the database table `kv`;
 - `names_register`: learned senders and document types (`namen_v472.json`);
 - `supplements`: the supplement list for documents with an open date (`ergaenzungen_v480.json`);
-- `inbox_left`: files K23 left in the inbox after each run (expected: none).
+- `inbox_left`: files the program left in the inbox after each run (expected: none).
 
 Removed as volatile: processing IDs and dates, program version and build, hashes and sizes of generated files,
 file times, indexing time, document IDs, stored full text, times and correction IDs in observations and rules. The run
@@ -43,7 +43,7 @@ used, so the results do not change as time passes.
 
 ## Corpus
 
-| Case | Purpose | K23 result today |
+| Case | Purpose | Result today |
 |---|---|---|
 | C01 | Payslip with a clear heading | Filed |
 | C02 | Correct type without heading (**R3**) | Review `DOKUMENTART_NICHT_BELEGT` |
@@ -53,23 +53,24 @@ used, so the results do not change as time passes.
 | C06 | Rule for employer A, document from employer B | Filed under employer B, category from the model |
 | C07 | Telecom invoice | Filed |
 | C08 | Insurance policy | Filed |
-| C09 | No date on the document | Filed as `0000-00-00_…`, date open |
+| C09 | No date on the document | Review `DATUM_OFFEN` (K23 filed it as `0000-00-00_…`) |
 | C10 | Letterhead short form, full name in the footer (**R2**) | Filed; short form stored as sender |
 | C11 | Folder for the same name with another legal form exists (**R4**) | Review `NAMENSKONFLIKT_ORDNER` |
 | C12 | Two documents separated by a QR separator sheet | Two filed parts |
 | C13 | Same file put into the inbox twice | One archive entry |
-| C14 | Date far in the future | Filed as `0000-00-00_…`, date open |
+| C14 | Date far in the future | Review `DATUM_OFFEN` (K23 filed it as `0000-00-00_…`) |
 | C15 | As C05, payroll profile on (**R1**) | Filed; subject `Lohnabrechnung Mai 2026` |
 | C16 | Rule for employer A, document from employer A, model names another category | Filed; category from the rule |
-| C17 | As C03, type confirmed for this sender (**R3**) | **Filed as payslip despite the heading `Arbeitsvertrag`** (known defect) |
+| C17 | As C03, type confirmed for this sender (**R3**) | Review `DOKUMENTART_NICHT_BELEGT` (K23 filed it as payslip despite the heading `Arbeitsvertrag`) |
 | C18 | No sender recognised | Review `IDENTITAET_UNGEKLAERT`, no proposed name |
+| C19 | First document of a sender that is not confirmed | Review `ABSENDER_NEU` |
 
-R1–R4 are the regression tests listed in issue #3. Today's results record the K23 defects on purpose; when V5 fixes
-one, its golden values change in the same pull request.
+R1–R4 are the regression tests listed in issue #3. The results record remaining defects on purpose; when one is
+fixed, its golden values change in the same pull request.
 
-- **R1:** C05 does not show where the subject is lost with the real model. It shows that K23 stores the model's subject
+- **R1:** C05 does not show where the subject is lost with the real model. It shows that the program stores the model's subject
   unchanged while the payroll profile (`namensprofile_v480.json`) is off; C15 shows that the profile corrects it.
-- **R3:** #3 requires that a real counter-heading still blocks when the type is confirmed. K23 does not do this (C17).
+- **R3:** #3 requires that a real counter-heading still blocks when the type is confirmed. V5 does this (C17).
 
 ## Changing the golden file
 
