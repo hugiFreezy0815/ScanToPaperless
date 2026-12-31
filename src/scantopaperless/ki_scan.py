@@ -589,7 +589,7 @@ def decide_filing(row, config):
     status = row.get('status', '')
     decision = filing_decision.decide(filing_decision.Facts(
         problem='' if status in core.VALID else REASON_CODES.get(status, 'UNBEKANNT'),
-        text_visible=bool(row.get('text_visible')),
+        text_visible=row.get('text_visible'),
         sender_confirmed=bool(row.get('sender_confirmed')),
         type_in_doubt=bool(row.get('dokumentart_konflikt')),
         name_has_date=index.get('date_status') == 'DATE_VALID' or bool(index.get('name_date')),
@@ -602,7 +602,10 @@ def decide_filing(row, config):
 def note_filing_facts(row, registry, pdf):
     """Add to a finished analysis what the decision for a separate archive needs to know."""
     index = row.get('index') or {}
-    row['text_visible'] = not hidden_text.page_with_hidden_text(pdf)
+    try:
+        row['text_visible'] = not hidden_text.page_with_hidden_text(pdf)
+    except Exception as exc:    # only this document goes to review, not the whole file
+        row.update(status='REVIEW_TECHNICAL', reason='Suche nach verborgenem Text fehlgeschlagen', error=error_reason(exc))
     known = registry.senders.get(registry.entry_of(index.get('absender', '')) or '') or {}
     row['sender_confirmed'] = known.get('status') == names.CONFIRMED
     proof = row.get('dokumentart_beleg') or {}
@@ -1641,6 +1644,9 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
                     check_document_type(items[0], config['_document_types'])
             row = items[0]['row']
             a = row.get('index') or {}
+            filed_under = (rec.get('alt') or {}).get('absender', '') if rec.get('bereich') == 'archiv' else ''
+            if filed_under and names.fold(a.get('absender', '')) == names.fold(filed_under):
+                row['sender_confirmed'] = True      # the document is filed under this sender already, so it is not a new one
             auto, rel, stem = proposed(root, row, config, settings)
             c = row.get('classified') or {}
             prop = row.get('category_proposal') or {}

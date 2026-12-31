@@ -350,7 +350,8 @@ def finalize_review(root, item, values, config, settings, kind='pruefung_abgesch
 
 def confirm_sender(root, index, tx):
     """Remember the sender of a finished review as confirmed, so that its next documents can be filed automatically (#13).
-    Undoing the review takes back only the confirmation; the entry itself is what every filed document leaves behind."""
+    Undoing the review takes back only the confirmation, unless another finished review confirmed the sender, too. The
+    entry itself is what every filed document leaves behind."""
     path = root / 'Programm' / base.NAMES_FILE
     registry = names.Registry.load(path)
     sender, how, _similar = registry.match_sender(index['absender'])
@@ -360,8 +361,7 @@ def confirm_sender(root, index, tx):
         registry.apply([('sender_new', index['absender']), ('type_new', index['absender'], index['dokumentart'])])
         registry.save(backup=True)
         sender = index['absender']
-    if registry.senders[sender]['status'] != names.CONFIRMED:
-        tx.json_set(path, ['absender', sender, 'status'], names.CONFIRMED)
+    tx.json_confirm(path, ['absender', sender, 'status'], names.CONFIRMED)
 
 
 def scan_doc_key(data, dest):
