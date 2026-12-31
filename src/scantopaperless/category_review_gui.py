@@ -10,15 +10,22 @@ import ki_scan_categories as categories
 import ki_scan_rules as rules
 import sender_folders
 
+MAX_REASONS = 20
+
 
 class CategoryReviewWindow:
+    category_window = None
 
     def build_category_review(self, parent):
         if sender_folders.active(self.ROOT):
             ttk.Button(parent, text='Kategorien bestaetigen ...', command=self.open_category_review).pack(side='left')
 
     def open_category_review(self):
-        window = tk.Toplevel(self)
+        if self.category_window and self.category_window.winfo_exists():
+            self.category_window.lift()
+            self.load_unconfirmed()
+            return
+        window = self.category_window = tk.Toplevel(self)
         window.title('Kategorien bestaetigen')
         ttk.Label(window, text='Abgelegte Dokumente mit unbestaetigter Kategorie. Name und Ordner bleiben unveraendert.'
                   ).pack(anchor='w', padx=6, pady=4)
@@ -75,6 +82,7 @@ class CategoryReviewWindow:
             changed, correction, left = category_review.confirm(self.ROOT, choices, self.config_data, self.settings)
         except Exception as exc:  # noqa: BLE001
             self.error(exc)
+            self.load_unconfirmed()
             return
         self.load_unconfirmed()
         done = f'{len(changed)} Dokument(e) bestaetigt.'
@@ -82,7 +90,9 @@ class CategoryReviewWindow:
             done += f' Korrektur {correction} (rueckgaengig im Reiter Korrekturen).'
         self.category_note.configure(text=done)
         if left:
-            reasons = '\n'.join(f'{rel}: {reason}' for rel, reason in list(left.items())[:20])
+            reasons = '\n'.join(f'{rel}: {reason}' for rel, reason in list(left.items())[:MAX_REASONS])
+            if len(left) > MAX_REASONS:
+                reasons += f'\n... und {len(left) - MAX_REASONS} weitere'
             messagebox.showwarning('Nicht geaendert', reasons, parent=self.category_tree)
 
     def open_unconfirmed(self):
