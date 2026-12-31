@@ -486,12 +486,13 @@ def _folder_for(root, cfg, route, entity, create=False):
     return '/'.join(rel)
 
 
-def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_to=None):
+def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_to=None, refile=None):
     """Vorschau je PDF: alter/neuer Pfad und Name, geaenderte Felder, XMP-Aenderungen, Konflikte, Ausschluesse.
     changes: Felder fuer alle Dokumente; per_type: {Dokumentart: Felder} (getrennte Zielzuordnung je Art; Arten ohne
     Eintrag bleiben unveraendert, wenn per_type angegeben ist).
     K18 move_to: gewaehlter Zielordner (Zusammenfuehren). Er gilt auch dann, wenn das XMP eines Dokuments das Ziel
     bereits nennt, aber die Datei noch woanders liegt.
+    refile (only sender folders): file each document again, into this new folder of its sender or, if '', the present one.
     changes may hold `name_date`: the period that a new name starts with, or '' for the document date."""
     items = []
     for rel in rels:
@@ -578,9 +579,9 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
         old_date = x.get('fileNameDate') or ''
         name_date = ch['name_date'] if 'name_date' in ch else old_date if new['dokumentart'] == cur['dokumentart'] else ''
         front = name_date or new['datum']
-        if by_sender and (new['absender'] != cur['absender'] or front[:4] != (old_date or cur['datum'])[:4]):
+        if by_sender and (refile is not None or new['absender'] != cur['absender'] or front[:4] != (old_date or cur['datum'])[:4]):
             try:
-                target_rel = sender_folders.target(root, new['absender'], front)
+                target_rel = sender_folders.target(root, new['absender'], front, refile or '')
             except sender_folders.SenderFolderError as exc:
                 it['ausgeschlossen'], it['grund'] = 'ziel_ungueltig', str(exc)
                 continue

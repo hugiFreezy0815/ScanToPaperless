@@ -6,6 +6,9 @@ The category is metadata only; it neither names a folder nor keeps a document fr
 
 import re
 import unicodedata
+from pathlib import Path
+
+import pymupdf
 
 import archive_location
 import archive_routing
@@ -26,27 +29,21 @@ def active(root):
     return archive_location.is_separate(root)
 
 
-def target(root, sender, date):
-    """The folder for a document, relative to the archive. `date` is the one in the file name. Writes nothing."""
+def target(root, sender, date, folder=''):
+    """The folder for a document, relative to the archive. `date` is the one in the file name. Writes nothing.
+    `folder`: a new folder for the sender instead of its present one."""
     data = _load(root)
     year = date[:4] if data['year_folder'] and re.fullmatch(r'[1-9]\d{3}', date[:4]) else ''
-    return '/'.join(part for part in (_folder(root, data['folders'], sender), year) if part)
+    return '/'.join(part for part in (folder or _folder(root, data['folders'], sender), year) if part)
 
 
 def prepare(root, sender, folder, tx=None):
     """Create the folder that `target` named and note it for the sender. `tx`: the correction that it belongs to."""
-    data, parts = _load(root), folder.split('/')
-    if _folder(root, data['folders'], sender) != parts[0]:      # something else was filed since `target`
+    parts = folder.split('/')
+    # Something else may have been filed since `target`. A move may also go to the folder for the present short name.
+    if parts[0] != _folder(root, _load(root)['folders'], sender) and parts[0] != present_name(root, sender):
         raise SenderFolderError(f'Der Ordner fuer "{sender}" hat sich geaendert - bitte erneut versuchen')
-    if _own(data['folders'], sender, _registry(root)) is None:
-        path = root / 'Programm' / FILE
-        if tx:
-            if not path.exists():
-                base.atomic_json(path, data)
-            tx.json_set(path, ['folders', sender], parts[0])
-        else:
-            data['folders'][sender] = parts[0]
-            base.atomic_json(path, data)
+    record(root, sender, parts[0], tx)
     archive = current = archive_location.folder(root)
     for part in parts:
         if part != readable(part):
@@ -59,10 +56,68 @@ def prepare(root, sender, folder, tx=None):
     return current
 
 
+def recorded(root, sender):
+    """The folder that a sender has now, or None."""
+    return _own(_load(root)['folders'], sender, _registry(root))
+
+
+def record(root, sender, folder, tx=None):
+    """Note the folder of a sender."""
+    data, registry = _load(root), _registry(root)
+    if _own(data['folders'], sender, registry) == folder:
+        return
+    known = next((who for who in data['folders'] if _identity(who, registry) == _identity(sender, registry)), sender)
+    path = root / 'Programm' / FILE
+    if tx:
+        if not path.exists():
+            base.atomic_json(path, data)
+        tx.json_set(path, ['folders', known], folder)
+    else:
+        data['folders'][known] = folder
+        base.atomic_json(path, data)
+
+
+def present_name(root, sender):
+    """The folder that a sender would get today, for example after a new short name. Raises if another sender has it."""
+    folders, registry = _load(root)['folders'], _registry(root)
+    own = _own(folders, sender, registry)
+    others = {who: name for who, name in folders.items() if _identity(who, registry) != _identity(sender, registry)}
+    name = _folder(root, others, sender)
+    return own if own and _key(own) == _key(name) else name      # Windows cannot tell the two apart
+
+
+def year_folder(root):
+    return _load(root)['year_folder']
+
+
+def set_year_folder(root, value):
+    """Change the option for future documents. It can be undone in the tab for corrections."""
+    base.assert_writable(root)
+    data, path = _load(root), root / 'Programm' / FILE
+    with base.CorrectionJournal(root).transaction('jahresordner', 'Jahresordner ' + ('ein' if value else 'aus')) as tx:
+        if not path.exists():
+            base.atomic_json(path, data)
+        tx.json_set(path, ['year_folder'], value)
+
+
 def claim(root, claimed, sender, folder):
     """False if another sender of the same batch already gets this folder. `claimed` holds what the batch has so far."""
     identity = _identity(sender, _registry(root))
     return claimed.setdefault(_key(folder.split('/')[0]), identity) == identity
+
+
+def undo_conflicts(root, steps):
+    """Why undoing these steps of a correction would give a sender a folder that another one has by now."""
+    path = root / 'Programm' / FILE
+    changes = [step for step in steps if step['art'] == 'json' and Path(step['datei']).name == FILE]
+    back = {step['schluessel'][1]: step['vorher'] for step in changes
+            if step['schluessel'][0] == 'folders' and isinstance(step['vorher'], str)}
+    if not back or not path.exists():
+        return []
+    registry, folders = _registry(root), {**_load(root)['folders'], **back}
+    return [f'Der Ordner "{folder}" gehoert inzwischen "{other}"' for sender, folder in back.items()
+            for other, taken in folders.items()
+            if _key(taken) == _key(folder) and _identity(other, registry) != _identity(sender, registry)]
 
 
 def problem(root):
@@ -127,7 +182,27 @@ def _folder(root, folders, sender):
         if _identity(other, registry) != wanted and _key(_own(folders, other, registry) or name) == _key(name):
             raise SenderFolderError(f'Der Ordner "{name}" steht auch fuer "{other}". Ist es derselbe Aussteller, die '
                                     'Schreibweisen zusammenfuehren; sonst einen anderen Kurznamen vergeben')
+    if other := _occupant(root, name, wanted, registry):
+        raise SenderFolderError(f'Im Ordner "{name}" liegen noch Dokumente von "{other}" - '
+                                'bitte einen anderen Kurznamen vergeben')
     return name
+
+
+def _occupant(root, folder, wanted, registry):
+    """Another sender whose documents are still in this folder, for example signed ones that a move left behind, or ''.
+    Only read when a sender gets a folder, so the files themselves decide and not an index that may be out of date."""
+    import ki_scan_archive as arc  # noqa: PLC0415 - it imports this module
+    checked = {''}
+    for pdf in (archive_location.folder(root) / folder).rglob('*.pdf'):
+        try:
+            with pymupdf.open(pdf) as document:
+                other = arc.xmp_fields(document.get_xml_metadata()).get('provider', '')
+        except (OSError, RuntimeError, ValueError):     # it does not say whose it is
+            continue
+        if other not in checked and _identity(other, registry) != wanted:
+            return other
+        checked.add(other)
+    return ''
 
 
 def _name(sender, settings, short_names):

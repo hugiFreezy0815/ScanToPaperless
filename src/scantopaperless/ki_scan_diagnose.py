@@ -116,7 +116,7 @@ JOURNAL_STATES = {'laufend', 'abgeschlossen', 'abgebrochen', 'manuell_geklaert'}
 CORR_TYPES = {'pruefung_abgeschlossen', 'datum', 'datum_bewusst_unbekannt', 'dateiname', 'register', 'ordner_zusammenfuehren', 'manueller_split',
               'einstellungen', 'erneute_analyse_angefordert', 'erneute_analyse_uebernommen',
               # K15
-              'archivkorrektur', 'sammelkorrektur', 'explorer_abgleich', 'nachtraegliche_ocr', 'kategorie_neu', 'kategorie_umbenannt',
+              'archivkorrektur', 'sammelkorrektur', 'ordner_je_aussteller', 'jahresordner', 'explorer_abgleich', 'nachtraegliche_ocr', 'kategorie_neu', 'kategorie_umbenannt',
               'kategorie_aktiv', 'kategorie_zusammengefuehrt', 'kategorie_synonyme', 'regel_widerrufen', 'regel_geaendert', 'kurzname',
               'kategorievorschlag_offen', 'kategorievorschlag_erledigt',
               'neuanalyse_angefordert', 'neuanalyse_uebernommen', 'neuanalyse_abgelehnt', 'neuanalyse_geprueft',
@@ -659,7 +659,8 @@ def processing_state(root, src):
 
 NEU_STATES = {'angefordert', 'pausiert', 'ergebnis_bereit', 'uebernommen', 'verworfen', 'geprueft', 'quelle_geaendert'}
 BEFUND_CODES = {'OHNE_ID', 'DOPPELTE_ID', 'NICHT_LESBAR', 'NICHT_ZUORDENBAR', 'PFAD_ABWEICHEND', 'ROUTE_FEHLT', 'ROUTE_INAKTIV',
-                'ORDNER_KATEGORIE_ABWEICHEND', 'ORDNER_UNBEKANNT', 'KATEGORIE_UNBESTAETIGT', 'ORDNER_AUSSTELLER_ABWEICHEND', 'AUSSTELLER_FEHLT', 'DOKUMENTART_FEHLT', 'BETREFF_FEHLT',
+                'ORDNER_KATEGORIE_ABWEICHEND', 'ORDNER_UNBEKANNT', 'KATEGORIE_UNBESTAETIGT', 'ORDNER_AUSSTELLER_ABWEICHEND',
+                'ORDNER_SIGNIERT', 'AUSSTELLER_FEHLT', 'DOKUMENTART_FEHLT', 'BETREFF_FEHLT',
                 'DATUM_FEHLT', 'DATUM_NAME_ABWEICHEND', 'NAME_XMP_ABWEICHEND', 'NAME_REGELN_ABWEICHEND', 'ALTE_VERSION',
                 'OCR_TEXT_FEHLT', 'MANUELL_UNKLAR'}
 
