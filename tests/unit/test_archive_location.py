@@ -34,7 +34,8 @@ class Base(unittest.TestCase):
         cls.scan = cls.mods['scan']
         for name, module in (('location', 'archive_location'), ('actions', 'ki_scan_actions'), ('base', 'ki_scan_base'),
                              ('archive', 'ki_scan_archive'), ('operation', 'ki_scan_betrieb'), ('history', 'history'),
-                             ('reanalysis', 'ki_scan_bestand'), ('installer', 'Install_KI_Scan')):
+                             ('reanalysis', 'ki_scan_bestand'), ('installer', 'Install_KI_Scan'),
+                             ('diagnosis', 'ki_scan_diagnose')):
             setattr(cls, name, importlib.import_module(module))
 
     def setUp(self) -> None:
@@ -97,6 +98,27 @@ class LocationTest(Base):
         self.assertTrue(self.operation.startpruefung(self.root)['blockiert'])
         self.base.ensure_dirs(self.root, {'routes': {'a': {'path': ['Finanzen']}}})
         self.assertFalse(self.documents.exists())
+
+    def test_documents_in_the_old_folder_block_everything(self) -> None:
+        old = self.root / '01_Fertig' / 'Finanzen'
+        old.mkdir(parents=True)
+        self.assertEqual(self.location.problem(self.root), '')
+        (old / 'a.PDF').write_bytes(b'x')
+        (self.documents / 'b.pdf').write_bytes(b'x')
+        [finding] = self.operation.startpruefung(self.root)['befunde']
+        self.assertEqual((finding['code'], finding['stufe']), ('ARCHIV_ORT', 'blockiert'))
+        self.assertIn('noch Dokumente', finding['text'])
+        with self.assertRaisesRegex(self.operation.BetriebError, 'noch Dokumente'):
+            self.operation.vollsicherung(self.root, self.folder / 'backup')
+        errors, _, _ = self.installer.preflight(self.root, require_models=False)
+        self.assertTrue([e for e in errors if 'noch Dokumente' in e], errors)
+
+    def test_diagnosis_reports_a_damaged_location(self) -> None:
+        self.assertNotIn('archivort_gestoert', self.diagnosis.build(self.root, 7)['quellen'])
+        self.file.write_text('{', encoding='utf-8')
+        report = self.diagnosis.build(self.root, 7)
+        self.assertEqual(report['quellen']['archivort_gestoert'], 1)
+        self.assertIn('archivort_gestoert=1', self.diagnosis.render(report))
 
     def test_short_path(self) -> None:
         for path, short in ((self.documents / 'A' / 'b.pdf', '01_Fertig/A/b.pdf'), (self.root / 'x.pdf', 'x.pdf')):
@@ -184,6 +206,27 @@ class PipelineTest(Base):
         self.assertTrue(report['ok'], report)
         self.assertEqual(report['dokumente_archiv'], 1)
         self.assertEqual([p.name for p in self.documents.rglob('*.pdf')], [pdf.name])
+
+    def test_restored_installation_can_undo_after_the_documents_are_moved_back(self) -> None:
+        pdf = self.process(STATEMENT)
+        content = pdf.read_bytes()
+        items = self.archive.plan(self.root, [self.archive.rel_of(self.root, pdf)], {'datum': '2026-03-30'},
+                                  *self.options)
+        _, correction = self.archive.apply(self.root, items, 'test', 'test')
+        backup = self.operation.vollsicherung(self.root, self.folder / 'backup')
+        manifest = json.loads((backup / 'manifest.json').read_text(encoding='utf-8'))
+        self.assertEqual(manifest['archivordner'], str(self.documents))
+        shutil.rmtree(self.root)
+        shutil.rmtree(self.documents)
+        shutil.copytree(backup, self.root)
+        journal = self.base.CorrectionJournal(self.root)
+        with self.assertRaises(self.base.FremderPfad):
+            journal.undo(correction)
+        (self.root / '01_Fertig').rename(manifest['archivordner'])
+        self.configure()
+        self.assertFalse(self.operation.startpruefung(self.root)['blockiert'])
+        journal.undo(correction)
+        self.assertEqual(pdf.read_bytes(), content)
 
     @unittest.skipIf(os.name == 'nt', 'symbolic links need special rights on Windows')
     def test_link_into_the_installation_is_refused(self) -> None:
