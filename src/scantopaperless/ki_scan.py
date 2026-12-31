@@ -29,6 +29,7 @@ import jsonschema
 import pymupdf
 import zxingcpp
 from PIL import Image
+import archive_location
 import archive_routing as archive
 import ki_scan_base as base
 import ki_scan_core as core
@@ -499,7 +500,7 @@ def planned_folder(root, row, config):
     if row.get('status') not in core.VALID or 'classified' not in row or '_source' not in row:
         raise ValueError('Identity or category not approved')
     route, entity = archive.selection(row['classified'], row['_source'], config)
-    current = root / '01_Fertig'
+    current = archive_location.folder(root)
     archive.plain_dir(current)
     anchor = current.resolve(strict=True)
     exists = True
@@ -536,7 +537,7 @@ def archive_or_review_folder(root, row, config):
     if 'classified' in row and '_source' in row:
         try:
             expected = planned_folder(root, row, config)
-            folder, fields = archive.destination(root / '01_Fertig', row['classified'], row['_source'], config)
+            folder, fields = archive.destination(archive_location.folder(root), row['classified'], row['_source'], config)
             if folder != expected:
                 raise archive.ArchiveError('Archive changed since plan')
             naming.check_name(row['index'], folder)
@@ -584,7 +585,7 @@ def destination(root, row, config, settings):
         row.setdefault('freigabe', {'code': 'KATEGORIE_OFFEN', 'text': 'Kategorie offen'})
         if settings['kategorie_unsicher'] == 'absender_ordner':
             try:
-                b = root / '01_Fertig'
+                b = archive_location.folder(root)
                 sender = archive.segment(row['index']['absender'])
                 target = b / 'Unsortiert' / sender
                 for p in (b / 'Unsortiert', target):
@@ -933,13 +934,13 @@ def whole_file_id(pdf):
 def published_index(root):
     """R09: Teilkennung -> Datei fuer alle Dokumente in 01_Fertig und 02_Pruefen (auch umbenannt/verschoben/korrigiert)."""
     out = {}
-    for name in ('01_Fertig', '02_Pruefen'):
-        folder = Path(root) / name
+    review = Path(root) / '02_Pruefen'
+    for folder in (archive_location.folder(root), review):
         for pdf in folder.rglob('*.pdf') if folder.is_dir() else []:
-            if name == '02_Pruefen' and unsafe_to_open(pdf):
+            if folder == review and unsafe_to_open(pdf):
                 continue
             try:
-                pid = read_xmp(pdf).get('sourcePartId') or (whole_file_id(pdf) if name == '02_Pruefen' else None)
+                pid = read_xmp(pdf).get('sourcePartId') or (whole_file_id(pdf) if folder == review else None)
             except Exception:
                 continue
             if pid:
@@ -1340,7 +1341,7 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                             lambda other: read_xmp(other).get('documentdate', ''))
                         if twin:
                             row.update(status='REVIEW_DUPLICATE', reason='Moeglicherweise schon abgelegt: '
-                                       + Path(twin).relative_to(root).as_posix())
+                                       + archive_location.short_path(root, twin))
                             raise core.Review('Possible duplicate')
                         output = work / f'indexed-{n}.pdf'
                         info = row.get('dateiname_info') or {}
@@ -1554,7 +1555,7 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
                 document = history.document_id(read_xmp(pdf))
                 if document:
                     rec['history'] = [history.analysis(token, document, row, source_sha256=rec['quelle_sha'], action='reanalysis',
-                                                       reason=rec['neu']['grund_code'], path=pdf.relative_to(root).as_posix())]
+                                                       reason=rec['neu']['grund_code'], path=archive_location.short_path(root, pdf))]
                 actions._save_request(root, rec)
                 history.store(root, rec.get('history', []))
         except Exception as exc:
@@ -1605,7 +1606,7 @@ def precision_of(datum):
 
 
 def proposed(root, row, config, settings):
-    b = root / '01_Fertig'
+    b = archive_location.folder(root)
     if row.get('status') not in core.VALID:
         return False, '', ''
     cfg = core.config_for(row.get('classified'), config)

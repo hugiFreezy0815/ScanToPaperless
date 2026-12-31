@@ -34,6 +34,7 @@ from pathlib import Path
 
 VERSION = 'KI-Scan Diagnose V4.8.0'
 SCHEMA = 'ki-scan-diagnose-v480-1'
+import archive_location
 import ki_scan_base as kbase
 DEFAULT_ROOT = kbase.ROOT
 REPLACED = '[entfernt]'
@@ -240,7 +241,8 @@ ALLOWED_KEYS = {
     'ueber_ziel', 'ueber_80', 'ueber_obergrenze', 'woerter_entfernt', 'kurzname', 'rechtsform', 'dateiname_ziellaenge',
     'dateiname_obergrenze', 'rechtsform_entfernen', 'kurznamen_anzahl', 'fahrzeug_im_dateinamen', 'basismodell', 'vollstaendig', 'gekuerzt', 'pfadbedingt', 'duplikate', 'analysezeit_gemessen_s', 'eskalation_art', 'kategorie_quelle',
     'verarbeitungsstand', 'eingang_wartend', 'stapeljournale', 'korrekturen', 'ergaenzungen_offen', 'bewusst_unbekannt',
-    'aktueller_pruefbestand', 'weitere_programmdateien', 'datensaetze_ungueltig', 'wiederaufnahmen', 'kennzahlen',
+    'aktueller_pruefbestand', 'weitere_programmdateien', 'datensaetze_ungueltig', 'archivort_gestoert',
+    'wiederaufnahmen', 'kennzahlen',
     'dokumente_mit_ki', 'steuerungsereignisse', 'ki_aufrufe_pro_dokument', 'sekunden_pro_dokument', 'quellen_ocr',
     'schema', 'version', 'build', 'erstellt', 'zeitraum_tage', 'hinweis_schutz', 'umgebung', 'python', 'system', 'cpu_logisch', 'programmdateien',
     'einstellungen', 'modell_strategie', 'kategorie_unsicher', 'cpu_threads', 'leere_seiten_entfernen', 'kategorien', 'ebenen', 'entity_art',
@@ -907,7 +909,10 @@ def known_names(root, sidecars):
                     add(v)
         except (OSError, ValueError, AttributeError):
             continue
-    fertig = root / '01_Fertig'
+    try:
+        fertig = archive_location.folder(root)
+    except archive_location.ArchiveLocationError:       # the report counts it as archivort_gestoert
+        fertig = root / archive_location.DEFAULT
     if fertig.is_dir():
         for p in fertig.rglob('*'):
             add(p.stem if p.is_file() else p.name)
@@ -950,6 +955,8 @@ def build(root, days):
     since = today - dt.timedelta(days=days - 1)
     src = Counter()
     src['fehlende_quellen'] = []
+    if archive_location.problem(root):
+        src['archivort_gestoert'] = 1
     settings, routes_cfg, aliases = read_config(root, src)
     route = Routes(routes_cfg.keys())
     events = read_logs(root, since, src)

@@ -13,6 +13,7 @@ import datetime as dt
 import re
 import unicodedata
 from pathlib import Path
+import archive_location
 import ki_scan_base as base
 
 DOC_TYPES = ('rechnung', 'monatsrechnung', 'gutschrift', 'mahnung', 'offerte', 'vertrag', 'police', 'versicherungsschein', 'kontoauszug',
@@ -167,7 +168,7 @@ def known_vehicles(config, root=None):
     """Bestaetigte Fahrzeuge: Alias -> Ordnername (kategorien.json) und vorhandene Autoordner."""
     known = {k: v for k, v in (config.get('shared_auto_aliases') or {}).items()}
     if root:
-        autos = Path(root) / '01_Fertig' / 'Autos'
+        autos = archive_location.folder(root) / 'Autos'
         if autos.is_dir():
             for p in autos.iterdir():
                 if p.is_dir():

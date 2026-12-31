@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 from pathlib import Path
+import archive_location
 import ki_scan_base as base
 import ki_scan_db as kdb
 import ki_scan_naming as naming
@@ -83,8 +84,8 @@ def leftovers(root):
     """
     root = Path(root)
     working = [p for p in (root / '05_Temp').glob('*') if re.match(r'(\d{8}-\d{6}-[0-9a-f]{10}|wiederholung)-', p.name)]
-    copies = [Path(folder) / name for top in ('01_Fertig', '02_Pruefen', '03_Originale')
-              for folder, _dirs, names in os.walk(root / top) for name in names
+    copies = [Path(folder) / name for top in (arc.fertig(root), root / '02_Pruefen', root / '03_Originale')
+              for folder, _dirs, names in os.walk(top) for name in names
               if name.startswith('.ki-scan-') and name.endswith('.tmp')]
     return sorted(working + copies)
 
@@ -98,6 +99,9 @@ def startpruefung(root, abweichungen=True, processing=None):
 
     def add(code, stufe, text, anzahl=1):
         out.append({'code': code, 'stufe': stufe, 'anzahl': anzahl, 'text': text})
+    if text := archive_location.problem(root):      # without the archive, nothing below can be checked
+        add('ARCHIV_ORT', 'blockiert', text)
+        return {'blockiert': True, 'befunde': out}
     db_ok = True
     if kdb.path(root).is_file():
         try:
@@ -140,7 +144,7 @@ def startpruefung(root, abweichungen=True, processing=None):
     rest = leftovers(root) if speicher_ok and not processing and not lage['verwaist'] else []
     if rest:
         add('RESTE', 'warnung', 'Zwischendateien einer unterbrochenen Verarbeitung; sie werden nicht mehr gebraucht und koennen '
-                                'geloescht werden: ' + ', '.join(p.relative_to(root).as_posix() for p in rest[:5])
+                                'geloescht werden: ' + ', '.join(archive_location.short_path(root, p) for p in rest[:5])
             + (' ...' if len(rest) > 5 else ''), len(rest))
     halb = len(base.CorrectionJournal(root).incomplete())
     if halb:
@@ -232,26 +236,29 @@ MANIFEST = 'manifest.json'
 
 
 def _voll_dateien(root):
-    """Alle zu sichernden Dateien; ohne Sperr-, Temp- und Datenbankdateien (die Datenbank kommt ueber die Backup-API)."""
+    """Alle zu sichernden Dateien; ohne Sperr-, Temp- und Datenbankdateien (die Datenbank kommt ueber die Backup-API),
+    je mit ihrem Platz in der Sicherung. Ein eigener Archivordner kommt als 01_Fertig hinein; seine Ortsangabe gilt fuer
+    eine zurueckgespielte Kopie nicht und bleibt deshalb weg."""
     def fehler(exc):
         raise base.StorageUnavailable('Ordner nicht lesbar: ' + type(exc).__name__)
     for name in VOLL_ORDNER:
-        if not (Path(root) / name).is_dir():
+        folder = arc.fertig(root) if name == archive_location.DEFAULT else Path(root) / name
+        if not folder.is_dir():
             continue
-        for wurzel, dirs, namen in os.walk(base.lang(Path(root) / name), onerror=fehler):
+        for wurzel, dirs, namen in os.walk(base.lang(folder), onerror=fehler):
             dirs[:] = [d for d in dirs if not d.startswith('.staging') and d != '__pycache__']
             for n in namen:
-                if n.endswith('.lock') or n.startswith(kdb.path(root).name):
+                if n.endswith('.lock') or n.startswith(kdb.path(root).name) or n == archive_location.FILE:
                     continue
-                yield Path(wurzel) / n
+                yield Path(wurzel) / n, (Path(name) / Path(wurzel).relative_to(base.lang(folder)) / n).as_posix()
 
 
 def vollsicherung(root, ziel, fortschritt=None):
     """Vollstaendige Sicherung des Bestands in einen NEUEN Unterordner von ziel. Jede Kopie wird per SHA-256 geprueft.
     Es wird nichts ueberschrieben. Rueckgabe: Sicherungsordner."""
     root, ziel = Path(root).resolve(), Path(ziel).resolve()
-    if ziel == root or root in ziel.parents:
-        raise BetriebError('Die Sicherung muss ausserhalb der Installation liegen.')
+    if any(ziel.is_relative_to(ordner) for ordner in (root, arc.fertig(root).resolve())):
+        raise BetriebError('Die Sicherung muss ausserhalb der Installation und ihres Archivs liegen.')
     if not (root / 'Programm').is_dir():
         raise BetriebError('Keine Installation: ' + str(root))
     pr = startpruefung(root, abweichungen=False)
@@ -261,12 +268,13 @@ def vollsicherung(root, ziel, fortschritt=None):
     with base.write_lock(root, base.LOCK_TIMEOUT_UI):
         files = list(_voll_dateien(root))
         db = kdb.path(root)
-        base._platz(ziel, sum(f.stat().st_size for f in files) + (db.stat().st_size * 2 if db.is_file() else 0))
+        base._platz(ziel, sum(f.stat().st_size for f, _rel in files) + (db.stat().st_size * 2 if db.is_file() else 0))
         target.mkdir(parents=True, exist_ok=False)
         manifest = {'build': base.BUILD, 'zeit': dt.datetime.now().astimezone().isoformat(timespec='seconds'), 'dateien': {},
                     'datenbank': '', 'vollstaendig': False}
-        for n, f in enumerate(files, 1):
-            rel = f.relative_to(base.lang(root)).as_posix()
+        if archive_location.is_separate(root):
+            manifest['archivordner'] = str(arc.fertig(root))       # where the documents under 01_Fertig came from
+        for n, (f, rel) in enumerate(files, 1):
             out = target / rel
             os.makedirs(base.lang(out.parent), exist_ok=True)
             sha = base.sha256(f)
@@ -313,7 +321,7 @@ def rueckstellprobe(sicherung, arbeitsordner):
             bericht['dateien'] += 1
     for name in VOLL_ORDNER:
         (root / name).mkdir(parents=True, exist_ok=True)
-    pdfs = [p for p in base.walk_pdfs(root / '01_Fertig') if not arc.is_temp(p)]
+    pdfs = [p for p in base.walk_pdfs(arc.fertig(root)) if not arc.is_temp(p)]
     bericht['dokumente_archiv'] = len(pdfs)
     if manifest.get('datenbank'):
         try:

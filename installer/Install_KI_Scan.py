@@ -59,7 +59,8 @@ NEW_FILES = ['ki_scan_base.py', 'ki_scan_ocr.py', 'ki_scan_model.py', 'ki_scan_r
              'Test_K18_T_Ordnervorschau.py', 'Selbsttest_K23.py',
              # K24: shared basics of the AI analysis; the other two are V4.7 files whose imports changed
              'analysis_basics.py', 'ki_scan_names.py', 'ki_scan_progress.py', 'pdf_check.py', 'pdf_update.py',
-             'possible_duplicates.py', 'history.py', 'document_types.py', 'document_types_gui.py']
+             'possible_duplicates.py', 'history.py', 'document_types.py', 'document_types_gui.py',
+             'archive_location.py']
 BASE_FILES = ['archive_routing.py', 'ki_scan_date.py']
 # Names of the program files up to K23. The update backs these files up, installs the new names and then removes the old
 # ones, so that an installation never holds both sets; a rollback brings them back from the backup.
@@ -82,7 +83,7 @@ OLD_FILES = [*RENAMED, *REMOVED]
 V473_CORE_HASH = '8e6cf5f7f44ce1a2aa2fed40bc2dd7fc96090f106ac14824ca6b5fba5e38d733'
 DATA_FILES = ['ki_scan_v473_einstellungen.json', 'ki_scan_v480_einstellungen.json', 'namen_v472.json', 'kategorien.json',
               'kategorie_lernen_v480.json', 'ergaenzungen_v480.json', 'abkuerzungen_v480.json', 'migrationen.json', 'korrekturen_v480.jsonl',
-              'kurznamen_v480.json', 'namensprofile_v480.json', 'document_types.json',
+              'kurznamen_v480.json', 'namensprofile_v480.json', 'document_types.json', 'archive_location.json',
               # K15 (Sicherung/Rueckstellung; der Archivindex ist ein Zwischenspeicher und wird neu aufgebaut)
               'kategorien_benutzer_v480.json', 'ablageregeln_v480.json', 'archivbestand_v480.json', 'abgleich_offen_v480.json']
 OLD_CMDS = ['KI-Scan-V473-starten.cmd', 'KI-Scan-V473-beenden.cmd', 'KI-Scan-V473-Diagnose.cmd', 'KI-Scan-V473-nur-27b.cmd',
@@ -185,10 +186,18 @@ def installed_build(root):
         return ''
 
 
+def location():
+    """The module that knows where the filed documents are."""
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    import archive_location
+    return archive_location
+
+
 def archive_list(root):
     """K15 (T01/T06): relative Pfade und SHA-256 aller PDFs in 01_Fertig, 02_Pruefen, 03_Originale. Nur lesen."""
     root = Path(root)
-    return {p.relative_to(root).as_posix(): sha(p) for p in archive_pdfs(root)}
+    return {location().short_path(root, p): sha(p) for p in archive_pdfs(root)}
 
 
 def inventar(root):
@@ -238,8 +247,7 @@ def archive_compare(before, after):
 
 def archive_pdfs(root):
     out = []
-    for name in ('01_Fertig', '02_Pruefen', '03_Originale'):
-        folder = root / name
+    for folder in (location().folder(root), root / '02_Pruefen', root / '03_Originale'):
         if folder.is_dir():
             out += sorted(p for p in folder.rglob('*.pdf') if p.is_file())
     return out
@@ -350,7 +358,10 @@ def preflight(root, require_models=True):
             src, dst = HERE / f, prog / name
             if dst.exists() and src.exists() and text_hash(src) != text_hash(dst):
                 errors.append(f'{name} weicht vom Auslieferungsstand ab (lokal veraendert?)')
-    info['archiv_pdfs'] = len(archive_pdfs(root))
+    if text := location().problem(root):
+        errors.append(text)
+    else:
+        info['archiv_pdfs'] = len(archive_pdfs(root))
     return errors, notes, info
 
 
@@ -374,7 +385,7 @@ def plan(root):
         pass
     for r in cfg.get('routes', {}).values():
         first = (r.get('path') or [''])[0]
-        if first and first != '{entity}' and not (root / '01_Fertig' / first).exists():
+        if first and first != '{entity}' and not (location().folder(root) / first).exists():
             d = '01_Fertig/' + first
             if d not in dirs:
                 dirs.append(d)
@@ -611,7 +622,7 @@ def write_cmds(root):
 V48_DATA = ['ki_scan_v480_einstellungen.json', 'kategorie_lernen_v480.json', 'ergaenzungen_v480.json', 'abkuerzungen_v480.json',
             'migrationen.json', 'kurznamen_v480.json', 'kategorien_benutzer_v480.json', 'ablageregeln_v480.json',
             'archivbestand_v480.json', 'abgleich_offen_v480.json', 'archivindex_v480.json', 'namensprofile_v480.json',
-            'document_types.json']
+            'document_types.json', 'archive_location.json']
 V48_DIRS = ['Korrekturen', 'Korrektur-Sicherungen', 'Wiederholungen', 'Stapel', 'Pruefabschluss']
 STATE = 'installation.state.json'
 MARKER = 'processing.pending.json'
@@ -1029,8 +1040,8 @@ def probemigration(root, log):
         ziel = kopie / 'Programm'
         ziel.mkdir(parents=True)
         (kopie / PROBE_MARKE).write_text('nur Probe', encoding='ascii')
-        for f in DATA_FILES + V48_DATA:
-            if (prog / f).is_file():
+        for f in DATA_FILES + V48_DATA:     # the copy must not know the real archive
+            if (prog / f).is_file() and f != 'archive_location.json':
                 shutil.copy2(prog / f, ziel / f)
         for d in ('Korrekturen', 'Stapel'):
             if (prog / d).is_dir():

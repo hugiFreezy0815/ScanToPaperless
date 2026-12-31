@@ -1,0 +1,87 @@
+"""Where the filed documents are: the folder 01_Fertig of the installation, or a folder of their own (#8, D-06).
+
+The file archive_location.json names a separate archive folder and the installation that it belongs to. A copy of an
+installation, for example for a test, therefore refuses to work instead of writing into the real archive.
+"""
+
+import functools
+import json
+import os
+from pathlib import Path
+
+FILE = 'archive_location.json'
+DEFAULT = '01_Fertig'
+
+
+class ArchiveLocationError(RuntimeError):
+    """The archive folder is not known for certain. The text is for the user."""
+
+
+def folder(root):
+    """The folder that holds all filed documents. Whether it can be reached is checked at the start of the program."""
+    root = Path(root)
+    path = root / 'Programm' / FILE
+    try:
+        state = path.stat()
+    except FileNotFoundError:
+        return root / DEFAULT
+    except OSError as exc:
+        raise ArchiveLocationError(f'Programm\\{FILE} ist nicht lesbar ({type(exc).__name__})') from exc
+    return _read(root, state.st_mtime_ns, state.st_size)
+
+
+@functools.lru_cache(maxsize=8)
+def _read(root, _changed, _size):
+    try:
+        data = json.loads((root / 'Programm' / FILE).read_text(encoding='utf-8-sig'))
+    except (OSError, ValueError) as exc:
+        raise ArchiveLocationError(f'Programm\\{FILE} ist nicht lesbar ({type(exc).__name__})') from exc
+    if not isinstance(data, dict) or set(data) != {'version', 'installation', 'archive'} or data['version'] != 1 \
+            or not all(isinstance(data[k], str) and Path(data[k]).is_absolute() for k in ('installation', 'archive')):
+        raise ArchiveLocationError(f'Programm\\{FILE} ist ungueltig: noetig sind version 1 und vollstaendige Pfade '
+                                   'fuer installation und archive')
+    if _real(data['installation']) != _real(root):
+        raise ArchiveLocationError(f'Der Archivordner gehoert zu einer anderen Installation ({data["installation"]}). '
+                                   'Es wird nichts veraendert.')
+    archive, installation = _real(data['archive']), _real(root)
+    if archive.parent == archive or archive.is_relative_to(installation) or installation.is_relative_to(archive):
+        raise ArchiveLocationError('Der Archivordner muss ein eigener Ordner ausserhalb der Installation sein')
+    return Path(data['archive'])
+
+
+def is_separate(root):
+    return folder(root) != Path(root) / DEFAULT
+
+
+def problem(root):
+    """Why documents cannot be filed safely in a separate archive folder, or ''."""
+    try:
+        archive = folder(root)
+        if not is_separate(root):
+            return ''
+        if not archive.is_dir():
+            return f'Der Archivordner {archive} ist nicht erreichbar. Laufwerk pruefen oder den Ordner anlegen.'
+        if archive.stat().st_dev != Path(root).stat().st_dev:
+            return f'Der Archivordner {archive} muss auf demselben Laufwerk liegen wie die Installation.'
+        if any((Path(root) / DEFAULT).rglob('*.[pP][dD][fF]')):      # no search, check or backup would see them
+            return (f'Im Ordner {DEFAULT} der Installation liegen noch Dokumente, das Archiv ist aber {archive}. '
+                    'Diese Dokumente zuerst in denselben Unterordner des Archivs verschieben.')
+    except (ArchiveLocationError, OSError) as exc:
+        return str(exc)
+    return ''
+
+
+def short_path(root, path):
+    """A path for logs and the user: relative to the installation; filed documents always start with 01_Fertig."""
+    archive = folder(root)
+    for form in (Path, os.path.realpath):       # as given, then without short names and links
+        found, inside = Path(form(path)), Path(form(archive))
+        if found.is_relative_to(inside):
+            return (Path(DEFAULT) / found.relative_to(inside)).as_posix()
+        if found.is_relative_to(form(root)):
+            return found.relative_to(form(root)).as_posix()
+    raise ValueError(f'{path} belongs neither to the installation nor to its archive')
+
+
+def _real(path):
+    return Path(os.path.normcase(os.path.realpath(path)))

@@ -15,6 +15,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 import pymupdf
 from document_types_gui import DocumentTypesTab
+import archive_location
 import ki_scan_actions as actions
 import ki_scan_archive as arc
 import ki_scan_base as base
@@ -353,7 +354,7 @@ class App(DocumentTypesTab, k16.K16Mixin, k15.K15Mixin, tk.Tk):
         bar = ttk.Frame(f)
         bar.pack(fill='x')
         for text, cmd in (('KI-Scan starten', self.start), ('Kontrolliert beenden', self.stop), ('KI-Anfrage abbrechen', self.abort_model),
-                          ('Eingang oeffnen', lambda: open_path(ROOT / '00_Eingang')), ('Archiv oeffnen', lambda: open_path(ROOT / '01_Fertig')),
+                          ('Eingang oeffnen', lambda: open_path(ROOT / '00_Eingang')), ('Archiv oeffnen', lambda: open_path(archive_location.folder(ROOT))),
                           ('Protokolle oeffnen', lambda: open_path(ROOT / '04_Protokolle')), ('Diagnose erstellen', self.diagnose)):
             ttk.Button(bar, text=text, command=cmd).pack(side='left', padx=3)
         self.status_text = tk.Text(f, height=16, wrap='word', font=('Consolas', 10))
@@ -667,7 +668,7 @@ class App(DocumentTypesTab, k16.K16Mixin, k15.K15Mixin, tk.Tk):
         try:
             v = dict(self.values(), dateiname='')
             pv = actions.preview_review(ROOT, self.current, v, self.config_data, self.settings)
-            self.target_label.configure(text=str(pv['ordner'].relative_to(ROOT))
+            self.target_label.configure(text=archive_location.short_path(ROOT, pv['ordner'])
                                         + (f"  (Name vorhanden - Ablage als {pv['ablage_name']})" if pv['kollision'] else '')
                                         + (f"  [{'; '.join(pv['ausnahmen'])}]" if pv.get('ausnahmen') else ''))
             self.name_var.set(pv['stem'])
@@ -821,7 +822,7 @@ class App(DocumentTypesTab, k16.K16Mixin, k15.K15Mixin, tk.Tk):
             self.req_cmp.insert('', 'end', values=(label + (' *' if changed else ''), a, n or ('(wie Archivpfad)' if key == 'entity' and neu else '')))
 
     def request_archive(self):
-        path = filedialog.askopenfilename(initialdir=str(ROOT / '01_Fertig'), filetypes=[('PDF', '*.pdf')])
+        path = filedialog.askopenfilename(initialdir=str(archive_location.folder(ROOT)), filetypes=[('PDF', '*.pdf')])
         if path:
             try:
                 actions.request_reanalysis(ROOT, Path(path))
@@ -924,7 +925,7 @@ class App(DocumentTypesTab, k16.K16Mixin, k15.K15Mixin, tk.Tk):
         self.sup_cands.delete(0, 'end')
         self.sup_preview.show(None)
         for s in self.sup_items:
-            self.sup_list.insert('end', f"{self.DATE_REASON.get(s['grund'], s['grund']):<32} {s['pdf'].relative_to(ROOT / '01_Fertig')}")
+            self.sup_list.insert('end', f"{self.DATE_REASON.get(s['grund'], s['grund']):<32} {s['pdf'].relative_to(archive_location.folder(ROOT))}")
         n = actions.supplement_unknown_count(ROOT)
         self.sup_note.configure(text=f'Hinweis: {n} Dokument(e) mit bestaetigt unbekanntem Datum (Anzeige ueber "bewusst '
                                      'unbekannte anzeigen")' if n else '')
@@ -1042,7 +1043,7 @@ class App(DocumentTypesTab, k16.K16Mixin, k15.K15Mixin, tk.Tk):
             self.error(exc)
 
     def pick_rename_folder(self):
-        folder = filedialog.askdirectory(initialdir=ROOT / '01_Fertig')
+        folder = filedialog.askdirectory(initialdir=archive_location.folder(ROOT))
         if not folder:
             return
         props = actions.rename_proposals(ROOT, sorted(Path(folder).glob('*.pdf')), self.settings)
@@ -1085,7 +1086,7 @@ class App(DocumentTypesTab, k16.K16Mixin, k15.K15Mixin, tk.Tk):
         for row, (label, var) in enumerate((('Quelle', self.merge_src), ('Ziel', self.merge_dst))):
             ttk.Label(folders, text=label).grid(row=row, column=0)
             ttk.Entry(folders, textvariable=var, width=90).grid(row=row, column=1)
-            ttk.Button(folders, text='...', command=lambda v=var: v.set(filedialog.askdirectory(initialdir=ROOT / '01_Fertig') or v.get())).grid(row=row, column=2)
+            ttk.Button(folders, text='...', command=lambda v=var: v.set(filedialog.askdirectory(initialdir=archive_location.folder(ROOT)) or v.get())).grid(row=row, column=2)
         ttk.Button(folders, text='Vorschau und Zusammenfuehren', command=self.merge).grid(row=0, column=3, rowspan=2, padx=6)
 
     def load_register(self):

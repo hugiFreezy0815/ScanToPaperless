@@ -22,6 +22,8 @@ import time
 import uuid
 from pathlib import Path
 
+import archive_location
+
 VERSION = 'KI-Scan V4.8.0'
 BUILD = 'V480-K24-20261229'  # eindeutige Build-Kennung (Auftrag K5 §8.4); VERSION bleibt fuer XMP/Kompatibilitaet
 SETTINGS_FILE = 'ki_scan_v480_einstellungen.json'
@@ -617,11 +619,13 @@ class FremderPfad(Conflict):
 
 
 def gehoert_zu(root, path):
-    """Liegt path in der Installation root? Lexikalisch oder nach Aufloesung (Kurznamen, Gross-/Kleinschreibung)."""
-    for form in (os.path.abspath, os.path.realpath):
-        base_, p = os.path.normcase(form(root)), os.path.normcase(form(path))
-        if p == base_ or p.startswith(os.path.join(base_, '')):
-            return True
+    """Liegt path in der Installation root oder in ihrem Archivordner? Lexikalisch oder nach Aufloesung (Kurznamen,
+    Gross-/Kleinschreibung)."""
+    for folder in (root, archive_location.folder(root)):
+        for form in (os.path.abspath, os.path.realpath):
+            base_, p = os.path.normcase(form(folder)), os.path.normcase(form(path))
+            if p == base_ or p.startswith(os.path.join(base_, '')):
+                return True
     return False
 
 
@@ -757,7 +761,7 @@ class Transaction:
                     'datenbank': ''}
         for p in paths:
             op = self.keep_file(p)
-            manifest['dateien'].append({'pfad': _relativ(root, p), 'sha256': op['sha'], 'groesse': p.stat().st_size,
+            manifest['dateien'].append({'pfad': archive_location.short_path(root, p), 'sha256': op['sha'], 'groesse': p.stat().st_size,
                                         'sicherung': _relativ(folder, op['sicherung'])})
         for p in regs:
             (folder / 'register').mkdir(exist_ok=True)
@@ -1187,7 +1191,7 @@ class CorrectionJournal:
         for p, folge in files.items():
             rel = Path(p)
             try:
-                rel = rel.relative_to(self.root)
+                rel = Path(archive_location.short_path(self.root, p))
             except ValueError:
                 pass
             if not rel.name.startswith('.'):
@@ -1264,15 +1268,16 @@ def ensure_dirs(root, config=None):
     """Hauptordner und (F61-F64) Hauptkategorieordner aus kategorien.json; nie loeschen oder umbenennen."""
     root = Path(root)
     created = []
+    archive = archive_location.folder(root)       # a separate archive folder is never created: its drive may be missing
     for name in MAIN_DIRS:
         p = root / name
-        if not p.exists():
+        if not p.exists() and (name != archive_location.DEFAULT or p == archive):
             p.mkdir()
             created.append(name)
     if config:
         for first in main_categories(config):
-            p = root / '01_Fertig' / first
-            if not any(x.name.casefold() == first.casefold() for x in (root / '01_Fertig').iterdir() if x.is_dir()):
+            p = archive / first
+            if not any(x.name.casefold() == first.casefold() for x in archive.iterdir() if x.is_dir()):
                 p.mkdir()
                 created.append('01_Fertig/' + first)
     return created
