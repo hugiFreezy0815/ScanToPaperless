@@ -973,6 +973,7 @@ class App(DocumentTypesTab, NameTemplateRow, SenderFoldersBox, k16.K16Mixin, k15
         self.setting_form(form, [k for k, m in k15.SETTING_META.items() if m[0] == 'dateinamen'],
                           'Regeln fuer Dateinamen').pack(side='left')
         ttk.Button(form, text='Speichern', command=self.save_settings).pack(side='left', anchor='s', padx=8)
+        self.build_path_limit(form)
         self.payroll_profile = tk.BooleanVar(value=naming.load_profiles(ROOT)['lohnabrechnung'])
         ttk.Checkbutton(f, text='Einheitliche Namen fuer Lohnabrechnungen: "Lohnabrechnung <Monat> <Jahr>" ohne Empfaengername '
                                 '(nur neue Dokumente; Monat nur, wenn er im Dokument steht)',

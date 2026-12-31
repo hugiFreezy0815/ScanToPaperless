@@ -82,6 +82,22 @@ class TemplateTest(folders.Pipeline):
         self.assertEqual(self.scan.read_xmp(pdf)['fileNameSubject'], 'Girokonto-Kontoauszug')
         self.assertNotIn('NAME_XMP_ABWEICHEND', self.findings())
 
+    def test_path_limit(self) -> None:
+        folder = 'x' * 130
+        index = {**INDEX, 'betreff': 'Nebenkosten Wohnung Musterstrasse Hinterhaus Zusammenstellung'}
+        normal = self.naming.stem_for(index, folder, {}, self.root)[0]
+        self.template.save_path_limit(self.root, '200')
+        short = self.naming.stem_for(index, folder, {}, self.root)[0]
+        self.assertLess(len(short), len(normal))
+        self.assertLessEqual(len(f'{folder}/{short}_002.pdf'), 200)
+        with self.assertRaisesRegex(ValueError, 'Path budget'):
+            self.naming.stem_for(INDEX, 'x' * 200, {}, self.root)
+        for text in ('', '119', '241', '-200', '2e2', '\u0661\u0662\u0660'):
+            with self.subTest(text), self.assertRaisesRegex(ValueError, '120 bis 240'):
+                self.template.save_path_limit(self.root, text)
+        self.file.write_text('{"path_limit": true}', encoding='utf-8')
+        self.assertEqual(self.template.path_limit(self.root), 240)
+
 
 class RowTest(folders.Base):
 
@@ -96,6 +112,7 @@ class RowTest(folders.Base):
         row = importlib.import_module('name_template_gui').NameTemplateRow()
         row.ROOT, row.error = self.root, errors.append
         row.build_name_template(window)
+        row.build_path_limit(window)
         self.assertIn('Muster_Rechnung-Strom-2026.pdf', row.template_preview.get())
         row.name_template.set('{Betreff}-{Art}')
         self.assertIn('Muster_Strom-2026-Rechnung.pdf', row.template_preview.get())
@@ -105,6 +122,11 @@ class RowTest(folders.Base):
         self.assertIn('muss', row.template_preview.get())
         row.save_name_template()
         self.assertEqual(len(errors), 1)
+        for text, limit in (('200', '200'), ('999', '200')):
+            row.path_limit.set(text)
+            row.save_path_limit()
+            self.assertEqual(row.path_limit.get(), limit)
+        self.assertEqual(len(errors), 2)
 
 
 if __name__ == '__main__':

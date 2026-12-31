@@ -17,6 +17,7 @@ from pathlib import Path
 import pymupdf
 import archive_routing as archive
 import document_types
+import name_template
 import pdf_fields
 import sender_folders
 import ki_scan_base as base
@@ -201,7 +202,7 @@ def preview_review(root, item, values, config, settings):
         raise ActionError('Dateiname: nur Buchstaben, Ziffern und Bindestriche, Teile durch _ getrennt')
     if naming.name_date(stem) != arc.full_date(a.get('name_date')):     # the user chose another date for the name
         a.update(name_date='', betreff=subject)
-    if len(str(folder)) + len(stem) + 5 > naming.WINDOWS_MAX:
+    if len(str(folder)) + len(stem) + 5 > name_template.path_limit(root):
         raise ActionError('Pfad zu lang')
     collision = (folder / (stem + '.pdf')).exists()
     # K15 (B02): tatsaechlicher Ablagename (Kollisionsnummer) und Ausnahmen der Namensbildung

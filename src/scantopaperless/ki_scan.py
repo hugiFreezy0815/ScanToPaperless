@@ -32,6 +32,7 @@ from PIL import Image
 import archive_location
 import archive_routing as archive
 import sender_folders
+import stored_file
 import ki_scan_base as base
 import ki_scan_core as core
 import ki_scan_model as model
@@ -531,7 +532,7 @@ def planned_folder(root, row, config):
         else:
             exists = False
         current = child
-    naming.check_name(row['index'], current)
+    naming.check_name(row['index'], current, root)
     return current
 
 
@@ -545,13 +546,13 @@ def archive_or_review_folder(root, row, config):
             folder, fields = archive.destination(archive_location.folder(root), row['classified'], row['_source'], config)
             if folder != expected:
                 raise archive.ArchiveError('Archive changed since plan')
-            naming.check_name(row['index'], folder)
+            naming.check_name(row['index'], folder, root)
             return folder, {**fields, 'archiveStatus': 'assigned'}
         except (ValueError, OSError):
             pass   # the document goes to review; folder_reason names the cause
     folder = root / '02_Pruefen'
     archive.plain_dir(folder)
-    naming.check_name(row['index'], folder)
+    naming.check_name(row['index'], folder, root)
     return folder, pending_fields()
 
 
@@ -1075,6 +1076,12 @@ def publish_part(journal, item, kind, src, folder, stem, record=None, decisions=
     erkennt die Wiederaufnahme die Datei ueber die Teilkennung und vervollstaendigt sie aus dem Journal."""
     journal.intent(item['part_id'], kind, folder, stem, record, decisions)
     dest = publish(src, folder, stem)
+    try:
+        stored_file.check(dest, folder, stem)
+    except stored_file.MismatchError:
+        if dest.is_file() and digest(dest) == digest(src):      # only the copy just written
+            base.when_unlocked(dest.unlink)
+        raise
     _fault('nach_ablage')
     journal.published(item['part_id'], dest, kind)
     if record is not None:
@@ -1338,6 +1345,23 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                         'sekunden', 'quelle', 'ergebnis', 'schatten')})
                     reporter.event(**kw)
                 return progress
+            def to_review(n, item, best):
+                row = item['row']
+                try:
+                    tagged = tag_part(best, work / f'review-{n}.pdf', token, item['part_id'])
+                except Exception:
+                    tagged = best  # Kennzeichnung ist nie Grund fuer Datenverlust
+                row['part_id'] = item['part_id']
+                review = review_record(tagged, row, token, before, item['part_hash'])
+                with timer.step('archivierung'):
+                    dest = publish_part(journal, item, 'pruefung', tagged, root / '02_Pruefen', f'{token}_Dokument-{n:03d}', review,
+                                        history.analysis(f"{token}:{item['part_id'][:16]}", item['part_id'], row, action='intake',
+                                                         source_sha256=before, reason=review['grund_code']))
+                if hasattr(reporter, 'count'):
+                    reporter.count('pruefung')
+                event(token, 'Part review', part=n, status=row['status'], ablauf=row.get('ablauf', ''), grund=REASON_CODES.get(row['status'], ''),
+                      analyse_s=item.get('analyse_s', 0), eskalation=row.get('eskalation', []))
+
             gewartet = False
             for offen in analyse_steps(items, config, call, registry, settings, progress_for, reporter, memory, token):
                 if gruppe is not None:          # K23 (F12): erst die uebrigen Dateien der Gruppe durch das 9b
@@ -1405,32 +1429,25 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                             row['error'] = error_reason(exc)
                         row.setdefault('status', 'REVIEW')
                         row.setdefault('reason', error_reason(exc))
-                        try:
-                            tagged = tag_part(best, work / f'review-{n}.pdf', token, item['part_id'])
-                        except Exception:
-                            tagged = best  # Kennzeichnung ist nie Grund fuer Datenverlust
-                        row['part_id'] = item['part_id']
-                        review = review_record(tagged, row, token, before, item['part_hash'])
-                        with timer.step('archivierung'):
-                            dest = publish_part(journal, item, 'pruefung', tagged, root / '02_Pruefen', f'{token}_Dokument-{n:03d}', review,
-                                                history.analysis(f"{token}:{item['part_id'][:16]}", item['part_id'], row, action='intake',
-                                                                 source_sha256=before, reason=review['grund_code']))
+                        to_review(n, item, best)
                         reviewed += 1
-                        if hasattr(reporter, 'count'):
-                            reporter.count('pruefung')
-                        event(token, 'Part review', part=n, status=row['status'], ablauf=row.get('ablauf', ''), grund=REASON_CODES.get(row['status'], ''),
-                              analyse_s=item.get('analyse_s', 0), eskalation=row.get('eskalation', []))
                         continue
                     pending = fields['archiveStatus'] == 'pending'
                     if not pending and sender_folders.active(root):
                         folder = sender_folders.prepare(root, row['index']['absender'], fields['archivePath'])
                     row['part_id'] = item['part_id']
                     review = review_record(output, row, token, before, item['part_hash']) if pending else None
-                    with timer.step('archivierung'):
-                        dest = publish_part(journal, item, 'pruefung' if pending else 'abgelegt', output, folder, stem, review,
-                                            history.analysis(f"{token}:{item['part_id'][:16]}", item['part_id'], row, stem.split('_', 2)[1],
-                                                             source_sha256=before, reason=review['grund_code'] if review else '',
-                                                             action='intake'))
+                    try:
+                        with timer.step('archivierung'):
+                            dest = publish_part(journal, item, 'pruefung' if pending else 'abgelegt', output, folder, stem, review,
+                                                history.analysis(f"{token}:{item['part_id'][:16]}", item['part_id'], row, stem.split('_', 2)[1],
+                                                                 source_sha256=before, reason=review['grund_code'] if review else '',
+                                                                 action='intake'))
+                    except stored_file.MismatchError as exc:
+                        row.update(status='REVIEW_TECHNICAL', error=error_reason(exc), reason=str(exc))
+                        to_review(n, item, best)
+                        reviewed += 1
+                        continue
                     item['abgelegt'] = not pending
                     if pending:
                         reviewed += 1

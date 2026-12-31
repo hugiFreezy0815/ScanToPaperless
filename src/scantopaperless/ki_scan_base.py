@@ -23,6 +23,7 @@ import uuid
 from pathlib import Path
 
 import archive_location
+import stored_file
 
 VERSION = 'KI-Scan V4.8.0'
 BUILD = 'V480-K24-20261229'  # eindeutige Build-Kennung (Auftrag K5 §8.4); VERSION bleibt fuer XMP/Kompatibilitaet
@@ -784,6 +785,7 @@ class Transaction:
         op = self._plan({'art': 'ablage', 'ordner': str(folder), 'stem': stem})
         dest = fn(folder, stem)
         self._done(op, pfad=str(dest), sha=sha256(dest))
+        stored_file.check(dest, folder, stem)      # a difference undoes the whole correction
         return dest
 
     def remove(self, path):

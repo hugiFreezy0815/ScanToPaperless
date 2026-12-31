@@ -1,4 +1,4 @@
-"""How document type and subject form the last part of a file name (#8).
+"""Settings for file names: how document type and subject form the last part, and how long a path may get (#8).
 
 Date and sender always come first and the parts stay separated by `_`, because the program reads them from the name, for
 example to find duplicates. A change applies to future names only.
@@ -14,6 +14,8 @@ KEY = 'name_template'       # in the file for name profiles, which K23 reads wit
 TYPE, SUBJECT = '{Art}', '{Betreff}'
 DEFAULT = f'{TYPE}-{SUBJECT}'
 MAX_FIXED = 20
+LIMIT_KEY = 'path_limit'
+SHORTEST_LIMIT, LONGEST_LIMIT = 120, 240      # many Windows programs fail above 260, and a backup adds a longer folder
 
 
 def problem(template):
@@ -44,6 +46,19 @@ def save(root, template):
     if text := problem(template):
         raise ValueError(text)
     update(root, {KEY: template}, f'Vorlage fuer Dateinamen: {template}')
+
+
+def path_limit(root):
+    """The longest path of a stored document, in characters."""
+    stored = _read(root).get(LIMIT_KEY) if root else None
+    return stored if type(stored) is int and SHORTEST_LIMIT <= stored <= LONGEST_LIMIT else LONGEST_LIMIT
+
+
+def save_path_limit(root, text):
+    """Set the limit for documents filed from now on. It can be undone like the template."""
+    if not re.fullmatch('[0-9]{1,4}', text) or not SHORTEST_LIMIT <= int(text) <= LONGEST_LIMIT:
+        raise ValueError(f'Pfadlaenge: {SHORTEST_LIMIT} bis {LONGEST_LIMIT} Zeichen.')
+    update(root, {LIMIT_KEY: int(text)}, f'Hoechste Pfadlaenge: {text}')
 
 
 def update(root, values, description):
