@@ -20,7 +20,12 @@ class SetAsideButtons:
             self.twin_button.pack_forget()
 
     def open_twin(self):
-        self.open_path(set_aside.duplicate_of(self.ROOT, self.current))
+        twin = set_aside.duplicate_of(self.ROOT, self.current)
+        if twin:
+            self.open_path(twin)
+        else:       # moved or deleted while the review was open
+            self.show_twin_button()
+            messagebox.showinfo('Vorhandenes Dokument', 'Das abgelegte Dokument liegt nicht mehr an seinem Ort.')
 
     def set_aside_review(self):
         if not self.current:
