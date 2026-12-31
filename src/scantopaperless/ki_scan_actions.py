@@ -161,6 +161,12 @@ def preview_review(root, item, values, config, settings):
         if entry is None:
             raise ActionError(f"Dokumentart \"{a['dokumentart']}\" steht nicht in der Liste (Tab Dokumentarten)")
         a['dokumentart'] = entry['name']
+        if entry.get('period_in_front'):
+            with pymupdf.open(item['pdf']) as doc:
+                a['name_date'] = types.date_in_front(entry['name'], [page.get_text() for page in doc.pages(0, min(2, len(doc)))])
+    subject = a['betreff']
+    if a.get('name_date'):
+        a['betreff'] = document_types.without_month(subject, a['name_date']) or a['dokumentart']
     entity = values.get('entity') or (a['absender'] if config['routes'].get(values.get('route'), {}).get('entity') == 'provider' else '')
     folder, fields = target_folder(root, values.get('route'), entity, config)
     # K11/K12: Fahrzeug im Namen - volle Bezeichnung (aus dem Dokument) und Basis (Fahrzeugordner)
@@ -174,6 +180,8 @@ def preview_review(root, item, values, config, settings):
         stem, info = naming.stem_for(a, folder, settings, root, vehicle=vehicle)
     if not naming.STEM_RE.fullmatch(stem):
         raise ActionError('Dateiname: nur Buchstaben, Ziffern und Bindestriche, Teile durch _ getrennt')
+    if naming.name_date(stem) != arc.full_date(a.get('name_date')):     # the user chose another date for the name
+        a.update(name_date='', betreff=subject)
     if len(str(folder)) + len(stem) + 5 > naming.WINDOWS_MAX:
         raise ActionError('Pfad zu lang')
     collision = (folder / (stem + '.pdf')).exists()
@@ -208,12 +216,13 @@ def xmp_item(pdf):
         herkunft = json.loads(x.get('fieldProvenance') or '{}')
     except ValueError:
         herkunft = {}
-    return {'pdf': Path(pdf), 'sidecar': None, 'grund_code': '', 'grund': '',
+    return {'pdf': Path(pdf), 'sidecar': None, 'grund_code': '', 'grund': '', 'name_date': x.get('fileNameDate', ''),
             'daten': {'processingId': x.get('processingId', ''), 'batch_sha256': x.get('originalSHA256', ''),
                       'part_sha256': x.get('sourcePartSHA256', ''), 'part_id': x.get('sourcePartId', ''),
                       'model': x.get('aiModel', ''), 'herkunft': herkunft},
             'werte': {'absender': x.get('provider', ''), 'dokumentart': x.get('documentType', ''),
-                      'betreff': x.get('subjectFull') or x.get('subject', ''), 'datum': naming.name_date(Path(pdf).name)},
+                      'betreff': x.get('subjectFull') or x.get('subject', ''), 'datum': arc.full_date(x.get('documentdate')) if x.get('fileNameDate')
+                      else naming.name_date(Path(pdf).name)},
             'kategorie': {'route': x.get('archiveRoute', ''), 'entity': x.get('entity', '')}, 'hindernis': {}}
 
 
@@ -247,6 +256,7 @@ def finalize_review(root, item, values, config, settings, kind='pruefung_abgesch
                        data.get('part_sha256', ''), row, False,
                        {'reviewSourceSHA256': base.sha256(item['pdf']), 'fileNameSubject': pv['stem'].split('_', 2)[2],
                         'fileNameProvider': pv['stem'].split('_', 2)[1],
+                        **({'fileNameDate': a.get('name_date', '')} if a.get('name_date') or item.get('name_date') else {}),
                         'manualCorrection': tx.id, 'sourcePartId': data.get('part_id', ''),
                         # K23 (F02): Entscheidung 'bewusst unbekannt' auch im Dokument festhalten
                         **({'documentDateDecision': UNKNOWN_DECISION}
@@ -406,7 +416,7 @@ def supplement_list(root, include_unknown=False):
         name_date = naming.name_date(pdf.name)
         xmp_date = x.get('documentdate', '')
         precision = x.get('documentDatePrecision', '')
-        mismatch = bool(xmp_date or precision == 'unknown') and name_date != arc.full_date(xmp_date)
+        mismatch = bool(xmp_date or precision == 'unknown') and name_date != arc.expected_name_date(x)
         open_date = x.get('documentDateStatus') != 'DATE_VALID'
         frueher = former.get(os.path.normcase(os.path.abspath(pdf)), [])
         state = date_state(x, pdf.name, data, frueher)
@@ -453,7 +463,7 @@ def set_date(root, pdf, datum, settings, unknown_confirmed=False):
     precision = date_precision(datum)
     value = naming.date_value({'datum': datum, 'precision': precision})
     new_stem = pdf.stem
-    if naming.name_date(pdf.name):
+    if naming.name_date(pdf.name) and not scan.read_xmp(pdf).get('fileNameDate'):
         new_stem = naming.date_prefix({'datum': datum, 'precision': precision}, root) + '_' + pdf.stem.split('_', 1)[1]
     tmp = pdf.with_name('.datum-' + uuid.uuid4().hex + '.pdf')
     try:
@@ -515,8 +525,8 @@ def rename_proposals(root, pdfs, settings):
         pdf = Path(pdf)
         try:
             x = scan.read_xmp(pdf)
-            a = {'datum': naming.name_date(pdf.name) or '0000-00-00',
-                 'absender': x['provider'], 'dokumentart': x['documentType'], 'betreff': x.get('subjectFull') or x['subject']}
+            a = {'datum': arc.full_date(x.get('documentdate')) if x.get('fileNameDate') else naming.name_date(pdf.name) or '0000-00-00',
+                 'name_date': x.get('fileNameDate'), 'absender': x['provider'], 'dokumentart': x['documentType'], 'betreff': x.get('subjectFull') or x['subject']}
             a['precision'] = date_precision(a['datum'])
             # K11: Vorschlag nach den aktuellen Regeln (Kurzname/Rechtsform, Gesamtlaenge 60/80). Nur Vorschau;
             # umbenannt wird ausschliesslich, was der Benutzer auswaehlt und bestaetigt. Fahrzeugordner schuetzen die

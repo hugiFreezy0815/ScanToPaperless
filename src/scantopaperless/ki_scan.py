@@ -616,6 +616,8 @@ def apply_payroll_profile(item, types=None):
     if result['status'] == 'angewendet':
         row['index']['betreff'] = result['betreff']
         row['index']['abrechnungsperiode'] = result['periode']
+        if result.get('in_front'):
+            row['index']['name_date'] = result['periode']
     elif result['status'] == 'widerspruch':
         row['status'] = 'REVIEW'
         row['reason'] = ('Das Dokument nennt verschiedene Abrechnungsmonate (' + ', '.join(result['perioden'])
@@ -638,9 +640,12 @@ def check_document_type(item, types, payroll=False):
 
 
 def check_date(row):
-    """Send a document to review if it has no usable date, or one that does not fit its period (#6). A month or a year is enough."""
+    """Send a document to review if it has no usable date, or one that does not fit its period (#6). A month or a year is enough,
+    and a name that starts with the period needs no date."""
     index, period = row['index'], row['index'].get('abrechnungsperiode', '')
     if index.get('date_status') != 'DATE_VALID':
+        if index.get('name_date'):
+            return
         row.update(status='REVIEW_DATE', reason='Kein sicheres Dokumentdatum ('
                    + core.DATE_CODES.get(index.get('date_grund'), 'Grund nicht verfuegbar')
                    + ') - bitte Datum, Monat oder Jahr eintragen')
@@ -1330,7 +1335,9 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                             journal.published(item['part_id'], dup, 'duplikat')
                             event(token, 'Part duplicate', part=n)
                             continue
-                        twin = None if fields['archiveStatus'] == 'pending' else possible_duplicates.find(best, stem, index.values())
+                        twin = None if fields['archiveStatus'] == 'pending' else possible_duplicates.find(
+                            best, stem, index.values(), naming.date_value(row['index']),
+                            lambda other: read_xmp(other).get('documentdate', ''))
                         if twin:
                             row.update(status='REVIEW_DUPLICATE', reason='Moeglicherweise schon abgelegt: '
                                        + Path(twin).relative_to(root).as_posix())
@@ -1341,7 +1348,8 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                             embed(best, output, row['index'], fields, token, before, item['part_hash'], row, item['ocr'],
                                   {'fileNameSubject': stem.split('_', 2)[2], 'fileNameShortened': str(bool(info.get('gekuerzt'))).lower(),
                                    'fileNameProvider': stem.split('_', 2)[1], 'fileNameProviderForm': info.get('absender_art', ''),
-                                   'sourcePartId': item['part_id']})
+                                   'sourcePartId': item['part_id'],
+                                   **({'fileNameDate': row['index']['name_date']} if row['index'].get('name_date') else {})})
                     except Exception as exc:
                         if row.get('status') in core.VALID and 'Path budget' in str(exc):
                             # R12: kein verlustbehaftetes Kuerzen - Pruefung mit Grund PFAD_ZU_LANG
@@ -1532,7 +1540,7 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
                             'betreff': '' if rec.get('felder') == ['datum'] else a.get('betreff', ''),
                             'datum': a.get('datum', '0000-00-00'), 'route': c.get('route') or prop.get('route', ''), 'entity': canonical,
                             'fahrzeug_dokument': literal, 'archivpfad': rel, 'dateiname': stem, 'status': row.get('status', ''),
-                            'automatisch_moeglich': bool(auto),
+                            'name_date': row['index'].get('name_date', ''), 'automatisch_moeglich': bool(auto),
                             'grund_code': REASON_CODES.get(row.get('status'), '') or (row.get('freigabe') or {}).get('code', ''),
                             'grund': str(row.get('reason') or (row.get('freigabe') or {}).get('text', ''))[:400],
                             'konflikte': [{'feld': h.get('feld', ''), 'seite': h.get('seite') or h.get('page')}

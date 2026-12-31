@@ -1,4 +1,4 @@
-"""Tests for dates without a day, missing and implausible dates (#6, D-02).
+"""Tests for the date of a document and in its name: without a day, missing, implausible, period in front (#6).
 
 Usage (from the repository root): python -B -m unittest discover -s tests/unit
 """
@@ -10,6 +10,7 @@ import importlib
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,7 @@ import reference_run  # noqa: E402
 MONTH_ONLY = case_files.load('R12_*')[0]
 UNDATED = case_files.load('R11_*')[0]
 DATED = case_files.load('R01_*')[0]
+PAYSLIP = case_files.load('R05_*')[0]
 
 
 class PartialDatesTest(unittest.TestCase):
@@ -30,7 +32,8 @@ class PartialDatesTest(unittest.TestCase):
         cls.mods = reference_run.engine._import_product()
         cls.scan, cls.naming = cls.mods['scan'], cls.mods['naming']
         for name, module in (('types', 'document_types'), ('history', 'history'), ('actions', 'ki_scan_actions'),
-                             ('duplicates', 'possible_duplicates'), ('archive', 'ki_scan_archive')):
+                             ('duplicates', 'possible_duplicates'), ('archive', 'ki_scan_archive'),
+                             ('reanalysis', 'ki_scan_bestand'), ('operation', 'ki_scan_betrieb')):
             setattr(cls, name, importlib.import_module(module))
 
     def setUp(self) -> None:
@@ -42,10 +45,15 @@ class PartialDatesTest(unittest.TestCase):
         self.root = self.mods['k22'].neue_wurzel(Path(folder.name))
         (self.root / '00_Eingang').mkdir()
 
-    def process(self, case: dict[str, Any], *, enabled: bool = True, pages: Any = None, **model: str) -> Path:
+    def process(self, case: dict[str, Any], *, enabled: bool = True, in_front: bool = False, pages: Any = None,
+                **model: str) -> Path:
         reference_run._prepare(self.mods, self.root, case)
         if not enabled:
             (self.root / 'Programm' / self.types.FILE).unlink()
+        if in_front:
+            types = self.types.read(self.root)
+            types.entry(case['model']['doctype'])['period_in_front'] = True
+            self.types.save(self.root, types, 'period in front')
         path = self.root / '00_Eingang' / 'a.pdf'
         reference_run.write_pdf(path, pages or case['pages'])
         simulated = reference_run.simulated_model(self.mods, {**case['model'], **model})
@@ -113,16 +121,15 @@ class PartialDatesTest(unittest.TestCase):
         return item
 
     def test_reanalysis_without_a_date_keeps_the_date(self) -> None:
-        reanalysis = importlib.import_module('ki_scan_bestand')
         pdf = self.process(MONTH_ONLY)
         settings = self.scan.load_settings(self.root)
         config = self.scan.runtime_config(self.root, settings)
-        reanalysis.request(self.root, [self.archive.rel_of(self.root, pdf)], schutz=False)
+        self.reanalysis.request(self.root, [self.archive.rel_of(self.root, pdf)], schutz=False)
         model = {**MONTH_ONLY['model'], 'date': 'none of the dates', 'subject': 'Monatsrechnung Abo'}
         self.assertEqual(self.scan.reanalyse_pending(self.root, reference_run.simulated_model(self.mods, model)), 1)
-        [request] = reanalysis.records(self.root)
+        [request] = self.reanalysis.records(self.root)
         self.assertEqual(request['neu']['grund_code'], 'DATUM_OFFEN')
-        reanalysis.accept(self.root, config, settings, {request['id']: {'felder': None}})
+        self.reanalysis.accept(self.root, config, settings, {request['id']: {'felder': None}})
         [document] = (self.root / '01_Fertig').rglob('*.pdf')
         self.assertTrue(document.name.startswith('2026-03_Mustertel_'), document.name)
         self.assertEqual(self.scan.read_xmp(document)['documentdate'], '2026-03')
@@ -188,6 +195,133 @@ class PartialDatesTest(unittest.TestCase):
         self.assertEqual(self.duplicates.find(old, pdf.stem, [old]), old)
         self.assertTrue(self.duplicates._same_name(pdf.stem, old.with_name(old.stem + '_002.pdf')))
         self.assertFalse(self.duplicates._same_name(pdf.stem, old.with_name(old.stem + '-A.pdf')))
+
+    # ------------------------------------------------------------ period in front (D-08)
+    def assert_consistent(self, pdf: Path) -> None:
+        """No check of the archive objects to a name that starts with the period."""
+        settings = self.scan.load_settings(self.root)
+        config = self.scan.runtime_config(self.root, settings)
+        self.reanalysis.index_archive(self.root, full=True)
+        rows = self.reanalysis.consistency(self.root, config, settings)['zeilen']
+        self.assertFalse([r for r in rows if r[1].startswith(('DATUM_NAME', 'NAME_'))], rows)
+        found = self.operation.dokument_pruefen(self.root, self.archive.rel_of(self.root, pdf))
+        self.assertNotIn('DATEINAME_DATUM_ABWEICHEND', found)
+        self.assertNotIn('ABWEICHUNG_DATEINAME_XMP', [s['grund'] for s in self.actions.supplement_list(self.root)])
+        [proposal] = self.actions.rename_proposals(self.root, [pdf], settings)
+        self.assertFalse(proposal['aenderung'], proposal)
+
+    def change(self, pdf: Path, **changes: str) -> Path:
+        settings = self.scan.load_settings(self.root)
+        config = self.scan.runtime_config(self.root, settings)
+        items = self.archive.plan(self.root, [self.archive.rel_of(self.root, pdf)], changes, config, settings)
+        [result], _ = self.archive.apply(self.root, items, 'test', 'test')
+        return Path(result['pfad'])
+
+    def test_name_starts_with_the_period(self) -> None:
+        pdf = self.process(PAYSLIP, in_front=True)
+        self.assertEqual(pdf.name, '2026-03_Alpenblick-Treuhand_Lohnabrechnung.pdf')
+        xmp = self.scan.read_xmp(pdf)
+        self.assertEqual((xmp['documentdate'], xmp['fileNameDate']), ('2026-03-25', '2026-03'))
+        self.assertEqual(self.recorded_date(pdf)[:2], ('confirmed', '2026-03-25'))
+        self.assert_consistent(pdf)
+
+    def test_rest_of_the_subject_stays(self) -> None:
+        pdf = self.process(DATED, in_front=True, pages=[[*DATED['pages'][0], 'Zeitraum: Maerz 2026']])
+        self.assertEqual(pdf.name, '2026-03_Musterkasse-Beispielstadt_Kontoauszug-Girokonto.pdf')
+
+    def test_month_is_removed_from_the_subject(self) -> None:
+        for subject, rest in (('Girokonto für März 2026', 'Girokonto'), ('Maerz 2026 - Girokonto', 'Girokonto'),
+                              ('Girokonto 03/2026', 'Girokonto'), ('Girokonto April 2026', 'Girokonto April 2026'),
+                              ('Girokonto 13.2026', 'Girokonto 13.2026'), ('März 2026', ''),
+                              *((s, s) for s in ('Auszug vom 25.03.2026', 'Auszug vom 25. März 2026',
+                                                 'Girokonto 01.03.2026 - 31.03.2026', 'Kontoauszug Nr. 3/2026'))):
+            with self.subTest(subject):
+                self.assertEqual(self.types.without_month(subject, '2026-03'), rest)
+
+    def turn_on(self, in_front: bool) -> None:
+        types = self.types.read(self.root)
+        types.entry('Lohnabrechnung')['period_in_front'] = in_front
+        self.types.save(self.root, types, 'period in front')
+
+    def test_reanalysis_takes_over_the_period(self) -> None:
+        pdf = self.process(PAYSLIP)
+        names = ('2026-03_Alpenblick-Treuhand_Lohnabrechnung',
+                 '2026-03-25_Alpenblick-Treuhand_Lohnabrechnung-Maerz-2026')
+        for in_front, name in zip((True, False), names, strict=True):
+            self.turn_on(in_front)
+            settings = self.scan.load_settings(self.root)
+            config = self.scan.runtime_config(self.root, settings)
+            self.reanalysis.request(self.root, [self.archive.rel_of(self.root, pdf)], schutz=False)
+            self.scan.reanalyse_pending(self.root, reference_run.simulated_model(self.mods, PAYSLIP['model']))
+            [request] = [r for r in self.reanalysis.records(self.root) if r['status'] == 'ergebnis_bereit']
+            self.assertEqual(request['neu']['dateiname'], name)
+            self.reanalysis.accept(self.root, config, settings, {request['id']: {'felder': None}})
+            [pdf] = (self.root / '01_Fertig').rglob('*.pdf')
+            self.assertEqual(pdf.stem, name)
+            self.assertEqual(self.scan.read_xmp(pdf).get('fileNameDate'), '2026-03' if in_front else None)
+            self.assert_consistent(pdf)
+
+    def test_duplicate_is_found_after_the_option_changed(self) -> None:
+        for in_front in (True, False):
+            with self.subTest(in_front=in_front):
+                self.setUp()
+                self.process(PAYSLIP, in_front=not in_front)
+                self.turn_on(in_front)
+                path = self.root / '00_Eingang' / 'b.pdf'
+                reference_run.write_pdf(path, [[*PAYSLIP['pages'][0], 'Kopie']])
+                self.scan.process(path, self.root, reference_run.simulated_model(self.mods, PAYSLIP['model']))
+                self.assertEqual([d['grund_code'] for d in self.actions.review_documents(self.root)],
+                                 ['MOEGLICHES_DUPLIKAT'])
+
+    def test_period_without_a_date_is_enough(self) -> None:
+        pages = [[line for line in PAYSLIP['pages'][0] if '25.' not in line]]
+        pdf = self.process(PAYSLIP, in_front=True, pages=pages, date='none of the dates')
+        self.assertEqual(pdf.name, '2026-03_Alpenblick-Treuhand_Lohnabrechnung.pdf')
+        self.assertEqual([s['pdf'] for s in self.actions.supplement_list(self.root)], [pdf])
+        dated, _ = self.actions.set_date(self.root, pdf, '2026-03-25', self.scan.load_settings(self.root))
+        self.assertEqual(dated.name, pdf.name)
+        self.assertEqual(self.scan.read_xmp(dated)['documentdate'], '2026-03-25')
+        self.assertEqual(self.actions.supplement_list(self.root), [])
+
+    def test_without_a_period_the_name_starts_with_the_date(self) -> None:
+        pages = [[line.replace(' Maerz 2026', '') if line.startswith('Lohn') else line for line in PAYSLIP['pages'][0]]]
+        pdf = self.process(PAYSLIP, in_front=True, pages=pages, subject='Lohn')
+        self.assertTrue(pdf.name.startswith('2026-03-25_'), pdf.name)
+        self.assertNotIn('fileNameDate', self.scan.read_xmp(pdf))
+
+    def test_several_periods_go_to_review(self) -> None:
+        pages = [[*DATED['pages'][0], 'Zeitraum: Maerz 2026', 'Zeitraum: April 2026']]
+        self.assertEqual(self.process(DATED, in_front=True, pages=pages).parent.name, '02_Pruefen')
+
+    def test_period_in_front_after_review(self) -> None:
+        pdf = self.process(PAYSLIP, in_front=True, doctype='Etwas anderes')
+        self.assertEqual(pdf.parent.name, '02_Pruefen')
+        [item] = self.actions.review_documents(self.root)
+        item['werte'].update(dokumentart='Lohnabrechnung', betreff='Lohnabrechnung März 2026')
+        with unittest.mock.patch.object(self.actions, 'review_documents', return_value=[item]):
+            done = self.finish('2026-03-25')
+        self.assertEqual(done.name, '2026-03_Alpenblick-Treuhand_Lohnabrechnung.pdf')
+        xmp = self.scan.read_xmp(done)
+        self.assertEqual((xmp['fileNameDate'], xmp['subject']), ('2026-03', 'Lohnabrechnung'))
+        self.assert_consistent(done)
+
+    def test_later_changes_keep_the_period_in_front(self) -> None:
+        pdf = self.process(PAYSLIP, in_front=True)
+        pdf = self.change(pdf, datum='2026-03-26')
+        self.assertEqual(pdf.name, '2026-03_Alpenblick-Treuhand_Lohnabrechnung.pdf')
+        self.assertEqual(self.scan.read_xmp(pdf)['documentdate'], '2026-03-26')
+        pdf = self.change(pdf, betreff='Lohnabrechnung Bonus')
+        self.assertEqual(pdf.name, '2026-03_Alpenblick-Treuhand_Lohnabrechnung-Bonus.pdf')
+        self.assert_consistent(pdf)
+        self.assertEqual(self.actions.xmp_item(pdf)['werte']['datum'], '2026-03-26')
+
+    def test_name_without_the_period_follows_the_date_again(self) -> None:
+        for changes in ({'dokumentart': 'Schreiben'}, {'dateiname': '2026-03-25_Alpenblick-Treuhand_Lohn'}):
+            with self.subTest(changes):
+                self.setUp()
+                pdf = self.change(self.process(PAYSLIP, in_front=True), **changes)
+                self.assertTrue(pdf.name.startswith('2026-03-25_'), pdf.name)
+                self.assertNotIn('fileNameDate', self.scan.read_xmp(pdf))
 
 
 if __name__ == '__main__':

@@ -98,9 +98,9 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `analysis_basics` | 144 | Text evidence, bounded requests, Ollama connection; shared by core, model, progress and naming | **Reuse** | – |
 | `pdf_update` | 136 | Changes a PDF by appending to a byte copy, so that the original bytes and a signature stay intact (ADR-0003); used by every place that writes metadata or a text layer | **Reuse** | #4 |
 | `pdf_check` | 180 | Size and time limits; tries out a PDF in a separate process, so that a hang or crash in MuPDF sends the file to review instead of stopping the program | **Reuse** | #14 |
-| `possible_duplicates` | 69 | Compares a document with filed documents of the same date and sender; nearly the same text sends it to review with the name of the filed document | **Reuse** | #4, #13 |
+| `possible_duplicates` | 77 | Compares a document with filed documents of the same date and sender; nearly the same text sends it to review with the name of the filed document | **Reuse** | #4, #13 |
 | `history` | 522 | Decision history in the program database: per run and field the value, status, source, candidates, check and correction; restored from the journals if the database is lost | **Reuse** | #5 |
-| `document_types` | 233 | Controlled list of document types with synonyms and the period rule; maps the AI's words to one entry or to review. Off until turned on, because rules of a V4.8 archive use free texts; the migration (#15) turns it on | **Reuse** | #6 |
+| `document_types` | 260 | Controlled list of document types with synonyms and the period rule; maps the AI's words to one entry or to review. Off until turned on, because rules of a V4.8 archive use free texts; the migration (#15) turns it on | **Reuse** | #6 |
 | `document_types_gui` | 113 | Tab to edit the list | **Reuse** | #6 |
 | `ki_scan_text_v46` | 81 | Text windows; moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_date` | 91 | Date evidence recognition | **Reuse** | #6 |
@@ -291,7 +291,7 @@ difference in page count, page fingerprint, XMP value or PDF Info value.
 | Sender | `provider` (normalised), `providerAsFound` | Keep; add confirmed identity ID and short name (#5) |
 | Document type and subject | `documentType`, `documentTypeAsFound`, `documentTypeMatch`, `typeOfDocument` (title), `subject`, `subjectFull` | Keep; `documentType` from the vocabulary (#6) |
 | Category and folder | `category`, `subcategory`, `archiveRoute`, `entity`, `archivePath`, `archiveStatus`, `categorySource`, `categoryModel` | `category` = main, `subcategory` = detail category; add category status; `archiveRoute`/`entity`/`archivePath` replaced by the sender folder (ADR-0004) |
-| File name | `fileNameSubject`, `fileNameProvider`, `fileNameProviderForm`, `fileNameShortened` | Keep |
+| File name | `fileNameSubject`, `fileNameProvider`, `fileNameDate` (only if the name starts with the period), `fileNameProviderForm`, `fileNameShortened` | Keep |
 | Identity and integrity | `sourcePartId`, `documentId` (added by `ki_scan_ids`), `originalSHA256`, `originalHashScope`, `sourcePartSHA256`, `reviewSourceSHA256`, `processingId`, `processingDate` | Keep; protected fields (`ki_scan_archive.PROTECTED`) are never changed by corrections |
 | Provenance | `aiModel`, `analysisStrategy`, `escalation`, `fieldProvenance` (JSON), `ocrPerformed`, `ocrSources`, `pdfTextSources`, `programVersion`, `programBuild` | Move detail into the database decision history (ADR-0002); keep versions and a reference in XMP |
 | Corrections | `manualCorrection` (correction ID), `correctionDate`, `tags` | Keep `manualCorrection`/`correctionDate`; `tags` only if still used without search |

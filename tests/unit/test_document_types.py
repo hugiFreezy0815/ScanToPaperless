@@ -80,6 +80,7 @@ class ListTest(Base):
         before = copy.deepcopy(self.types.data)
         for change in (lambda t: t.put('X'), lambda t: t.put('../Rechnung'), lambda t: t.put('Neu', ['Facture']),
                        lambda t: t.put('Neu', ['--']), lambda t: t.put('Neu', period='monthly'),
+                       lambda t: t.put('Neu', period_in_front=True),
                        lambda t: t.rename('Rechnung', 'Police'), lambda t: t.rename('Fehlt', 'Neu'),
                        lambda t: t.merge('Rechnung', 'Rechnung'), lambda t: t.merge('Rechnung', 'Fehlt')):
             with self.assertRaises(self.module.DocumentTypesError):
@@ -284,11 +285,15 @@ class TabTest(Base):
         self.assertIn('Rechnung', window.review_type_box['values'])
         window.type_name.set('Baubewilligung')
         window.type_synonyms.set('Baugenehmigung; Permis')
+        window.type_period.set(self.gui.PERIOD_LABELS['add_to_subject'])
+        window.type_in_front.set(True)
         window.types_put()
+        self.assertFalse(window.type_in_front.get())
         self.assertEqual(self.module.load(self.root).match('Permis')['name'], 'Baubewilligung')
         window.types_tree.selection_set('Baubewilligung')
         window.types_pick()
         self.assertEqual(window.type_synonyms.get(), 'Baugenehmigung; Permis')
+        self.assertTrue(window.type_in_front.get())
         with patch.object(self.gui.simpledialog, 'askstring', return_value='Rechnung'):
             window.types_rename()
         self.assertEqual(len(self.errors), 1)

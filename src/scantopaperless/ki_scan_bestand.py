@@ -135,9 +135,9 @@ def consistency(root, cfg, settings, rels=None):
                 add('DATUM_BEWUSST_UNBEKANNT')
             else:
                 add('DATUM_FEHLT')
-        if xd and xd != '0000-00-00' and len(name) >= 10 and (naming.name_date(name) or name[:10]) != xd \
+        if xd and xd != '0000-00-00' and len(name) >= 10 and (naming.name_date(name) or name[:10]) != arc.expected_name_date(x) \
                 and not name.startswith('0000'):
-            add('DATUM_NAME_ABWEICHEND', f'{naming.name_date(name) or name[:10]} / {xd}')
+            add('DATUM_NAME_ABWEICHEND', f'{naming.name_date(name) or name[:10]} / {arc.expected_name_date(x)}')
         if x.get('archivePath') and x['archivePath'] != folder:
             add('PFAD_ABWEICHEND', x['archivePath'])
         route = x.get('archiveRoute') or ''
@@ -163,7 +163,8 @@ def consistency(root, cfg, settings, rels=None):
         if x.get('provider') and x.get('documentType') and (x.get('subjectFull') or x.get('subject')):
             try:
                 a = {'datum': xd if xd and xd != '0000-00-00' else naming.name_date(name), 'absender': x['provider'],
-                     'dokumentart': x['documentType'], 'betreff': x.get('subjectFull') or x['subject']}
+                     'dokumentart': x['documentType'], 'betreff': x.get('subjectFull') or x['subject'],
+                     'name_date': x.get('fileNameDate')}
                 a['precision'] = actions.date_precision(a['datum'])
                 vehicle = (x['entity'], x['entity']) if x.get('entity') and cfg['routes'].get(route, {}).get('entity') == 'text' else None
                 stem, _info = naming.stem_for(a, root / '01_Fertig' / folder, settings, root, short_names=short, vehicle=vehicle)
@@ -539,6 +540,9 @@ def _changes(rec, fields, values):
                 ch['entity'] = entity
         else:
             ch[f] = v
+    new = rec['neu']
+    if 'name_date' in new and {'dokumentart', 'betreff'} & set(ch) and ch.get('dokumentart', new['dokumentart']) == new['dokumentart']:
+        ch['name_date'] = new['name_date']      # the proposed subject leaves out the month that stands in front of the name
     return ch
 
 

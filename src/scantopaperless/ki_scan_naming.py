@@ -94,8 +94,9 @@ def partial_dates(root):
 
 
 def date_prefix(a, root):
-    """The date at the start of a file name. A document whose date the user left open keeps the zeros."""
-    return partial_dates(root) and date_value(a) or a['datum']
+    """The date at the start of a file name: `name_date`, if this name starts with the period, or the document date.
+    A document whose date the user left open keeps the zeros."""
+    return a.get('name_date') or partial_dates(root) and date_value(a) or a['datum']
 
 
 def name_date(name):
@@ -155,8 +156,8 @@ PROFILE_FILE = 'namensprofile_v480.json'   # eigene Datei: aeltere Versionen ign
 PAYROLL_TYPES = {'lohnabrechnung', 'gehaltsabrechnung', 'salaerabrechnung', 'salarabrechnung', 'lohnzettel'}
 MONTH_NAMES = ('Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November',
                'Dezember')
-_MONTH_NO = {**{m.lower(): n for n, m in enumerate(MONTH_NAMES, 1)}, 'maerz': 3, 'marz': 3, 'jänner': 1}
-_M = '(' + '|'.join(sorted(_MONTH_NO, key=len, reverse=True)) + ')'
+MONTH_NUMBERS = {**{m.lower(): n for n, m in enumerate(MONTH_NAMES, 1)}, 'maerz': 3, 'marz': 3, 'jänner': 1}
+_M = '(' + '|'.join(sorted(MONTH_NUMBERS, key=len, reverse=True)) + ')'
 _Y = r'(20\d\d)'
 _HEAD = r'(?:lohnabrechnung|gehaltsabrechnung|sal(?:ä|ae|a)rabrechnung|lohnzettel|lohn|gehalt|sal(?:ä|ae|a)r)'
 _LABEL = r'(?:abrechnungsmonat|abrechnungsperiode|abrechnungszeitraum|lohnperiode|lohnmonat|periode|zeitraum|monat)'
@@ -187,9 +188,9 @@ def document_periods(pages, types=()):
             if not low or any(w in low for w in _NOT_PERIOD):
                 continue
             for m in re.finditer(head + r'\b\s*(?:für |fuer |per |vom |- |– |: )?' + _M + r'\s+' + _Y + r'\b', low):
-                found.add((int(m.group(2)), _MONTH_NO[m.group(1)]))
+                found.add((int(m.group(2)), MONTH_NUMBERS[m.group(1)]))
             for m in re.finditer(r'\b' + _LABEL + r'\b\s*:?\s*' + _M + r'\s+' + _Y + r'\b', low):
-                found.add((int(m.group(2)), _MONTH_NO[m.group(1)]))
+                found.add((int(m.group(2)), MONTH_NUMBERS[m.group(1)]))
             for m in re.finditer(r'\b' + _LABEL + r'\b\s*:?\s*(0?[1-9]|1[0-2])\s*[./]\s*' + _Y + r'\b', low):
                 found.add((int(m.group(2)), int(m.group(1))))
             for m in re.finditer(r'\b' + _LABEL + r'\b\s*:?\s*(?:vom )?0?1\.\s*(0?[1-9]|1[0-2])\.\s*' + _Y
