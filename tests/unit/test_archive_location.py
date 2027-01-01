@@ -96,7 +96,7 @@ class LocationTest(Base):
             return SimpleNamespace(st_dev=-1, st_mode=state.st_mode) if path == self.documents else state
         with patch.object(Path, 'stat', other_drive):
             self.assertIn('demselben Laufwerk', self.location.problem(self.root))
-        self.documents.rmdir()
+        shutil.rmtree(self.documents)
         self.assertTrue(self.operation.startpruefung(self.root)['blockiert'])
         self.base.ensure_dirs(self.root)
         self.assertFalse(self.documents.exists())
@@ -162,7 +162,9 @@ class LocationTest(Base):
             with self.subTest(options):
                 code, output = self.new_installation(*options)
                 self.assertEqual((code, message in output), (1, True), output)
-        self.assertEqual(self.location.problem_for_new(self.folder / 'New', self.documents), '')
+        empty = self.folder / 'empty'
+        empty.mkdir()
+        self.assertEqual(self.location.problem_for_new(self.folder / 'New', empty), '')
         self.location.write(self.root, self.documents)      # a new installation that failed can be repeated
         self.assertEqual(self.location.problem_for_new(self.root, self.documents), '')
 
@@ -194,7 +196,9 @@ class LocationTest(Base):
 
     def test_new_installation_uses_existing_models(self) -> None:
         models = self.folder / 'Ollama'
-        archive = ('--archiv', str(self.documents))
+        empty = self.folder / 'empty'
+        empty.mkdir()
+        archive = ('--archiv', str(empty))
         self.assertIn('KI-Modelle fehlen', self.new_installation(*archive, '--ollama', str(models))[1])
         for model in self.installer.MODELS:
             (models / 'Modelle' / 'manifests' / 'registry.ollama.ai' / 'library' / model).mkdir(parents=True)

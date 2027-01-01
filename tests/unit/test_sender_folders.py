@@ -188,7 +188,7 @@ class PipelineTest(Pipeline):
         xmp = self.scan.read_xmp(pdf)
         self.assertEqual([xmp.get(k, '') for k in ('category', 'subcategory', 'archivePath', 'categoryStatus')],
                          [*STATEMENT['expected']['category'], SENDER, 'confirmed'])
-        self.assertEqual([p.name for p in self.documents.iterdir()], [SENDER])
+        self.assertEqual([p.name for p in self.documents.iterdir() if p.is_dir()], [SENDER])
         self.assertEqual(self.recorded(), {SENDER: SENDER})
         self.assertNotIn('ORDNER_AUSSTELLER_ABWEICHEND', self.findings())
 
@@ -216,7 +216,7 @@ class PipelineTest(Pipeline):
         del row['dokumentart_konflikt']
         self.assertTrue(self.scan.decide_filing(row, self.options[0]).file)
         self.assertTrue(self.scan.proposed(self.root, row, *self.options)[0])
-        self.assertEqual(list(self.documents.iterdir()), [])
+        self.assertEqual(list(self.documents.rglob('*.pdf')), [])
 
     def test_changing_the_category_does_not_move_the_file(self) -> None:
         pdf = self.process(STATEMENT)

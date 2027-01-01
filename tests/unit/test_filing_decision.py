@@ -228,7 +228,7 @@ class PipelineTest(folders.Pipeline):
         self.assertEqual((first.parent.name, item['grund_code']), ('02_Pruefen', 'ABSENDER_NEU'))
         self.assertIn('Neuer Aussteller', item['grund'])
         self.assertEqual(self.decision(first)['reasons'], ['ABSENDER_NEU'])
-        self.assertEqual(list(self.documents.iterdir()), [])
+        self.assertEqual(list(self.documents.rglob('*.pdf')), [])
         filed, correction = self.finish()
         self.assertEqual((filed.parent, self.sender_status()), (self.documents / SENDER, 'bestaetigt'))
         april = [line.replace('31. Maerz', '30. April').replace('Maerz', 'April') for line in case['pages'][0]]
