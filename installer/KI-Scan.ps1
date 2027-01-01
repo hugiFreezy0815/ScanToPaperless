@@ -411,7 +411,8 @@ catch {
     $grund = $_.Exception.Message
     Protokoll ''
     Protokoll ('ABBRUCH: ' + $grund)
-    if ($script:Veraendernd) { $ergebnis = 2 }
+    # Exitcode 6 des Installers: Zuruecksetzen abgelehnt, bevor etwas veraendert wurde
+    if ($script:Veraendernd -and -not ($Aktion -eq 'Rueckstellung' -and $script:LetzterCode -eq 6)) { $ergebnis = 2 }
 }
 finally {
     # Kontrollen laufen auch nach einem Abbruch

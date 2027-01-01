@@ -87,6 +87,7 @@ SETTINGS_FILE = 'ki_scan_v480_einstellungen.json'
 OLDER = ('In diesem Ordner ist eine aeltere Version (bis K23) installiert. Sie wird nicht aktualisiert und nicht veraendert. '
          'V5 in einem eigenen Ordner neu installieren (--ziel, --archiv).')
 STAGING = '.staging-v480'
+ARCHIVE_AREA = '(Archivordner)'
 
 
 def sha(path):
@@ -104,6 +105,13 @@ def text_hash(path):
 
 class InstallError(RuntimeError):
     pass
+
+
+class ResetRefused(InstallError):
+    """Zuruecksetzen abgelehnt, bevor etwas veraendert wurde. KI-Scan.ps1 erkennt das am eigenen Exitcode."""
+
+
+EXIT_RESET_REFUSED = 6
 
 
 # ---------------------------------------------------------------- Vorpruefung (AP1.04)
@@ -177,7 +185,18 @@ def archive_list(root):
 
 
 def inventar(root):
-    """K23 (F05): alle Dateien einer Installation (ohne .venv, __pycache__ und Sperrdateien) mit SHA-256. Nur lesen."""
+    """K23 (F05): alle Dateien einer Installation (ohne .venv, __pycache__ und Sperrdateien) mit SHA-256. Nur lesen.
+    Ein eigener Archivordner gehoert dazu; seine Dateien stehen unter ARCHIVE_AREA."""
+    out = _inventar(root)
+    try:
+        if location().is_separate(root):
+            out.update({f'{ARCHIVE_AREA}/{rel}': h for rel, h in _inventar(location().folder(root)).items()})
+    except location().ArchiveLocationError as exc:
+        raise InstallError(f'{exc} Bestandsvergleich nicht moeglich.') from exc
+    return out
+
+
+def _inventar(root):
     out = {}
     basis = os.path.abspath(str(root))
     if os.name == 'nt' and not basis.startswith('\\\\'):
@@ -1171,10 +1190,10 @@ def _rollback(root, log, name):
         backups = [b for b in backups
                    if json.loads((b / 'manifest.json').read_text(encoding='utf-8')).get('build_vorher', '?') != current][-1:]
     if not backups:
-        raise InstallError('Keine passende V4.8.0-Installationssicherung gefunden')
+        raise ResetRefused('Keine passende V4.8.0-Installationssicherung gefunden. Es wurde nichts veraendert.')
     bdir = backups[-1]
     if json.loads((bdir / 'manifest.json').read_text(encoding='utf-8'))['version_vorher'] == 'neu':
-        raise InstallError('Vor dieser Sicherung gab es hier kein Programm. Ein Zuruecksetzen wuerde es nur entfernen, und wegen der '
+        raise ResetRefused('Vor dieser Sicherung gab es hier kein Programm. Ein Zuruecksetzen wuerde es nur entfernen, und wegen der '
                            'abgelegten Dokumente waere keine neue Installation moeglich. Es wurde nichts veraendert.')
     if (prog / 'installation.lock').exists():
         raise InstallError('Installationssperre vorhanden; laufende Installation zuerst beenden')
@@ -1257,6 +1276,7 @@ def main(argv=None):
             sys.path.insert(0, str(HERE))
             import ki_scan_betrieb as betrieb
             if a.vollsicherung:
+                refuse_older(root)              # the backup would leave a lock file there
                 if watcher_running(root / 'Programm'):
                     raise InstallError('KI-Scan laeuft. Zuerst beenden.')
                 try:
@@ -1307,7 +1327,7 @@ def main(argv=None):
         return 0
     except InstallError as exc:
         print('ABBRUCH:', exc)
-        return 1
+        return EXIT_RESET_REFUSED if isinstance(exc, ResetRefused) else 1
 
 
 if __name__ == '__main__':

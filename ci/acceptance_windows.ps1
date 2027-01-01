@@ -187,6 +187,8 @@ foreach ($step in @(@('review', 'Maerz'), @('confirm', 'Maerz'), @('filed', 'Apr
 }
 Add-Result 'T03 the installed program files two documents in the archive folder' ((($codes -join ',') -eq '0,0,0') -and (@(Get-ChildItem -LiteralPath $archive -Recurse -File -Filter '*.pdf').Count -eq 2)) ($codes -join ',')
 $documentsBefore = Get-Documents
+$run = Invoke-Run 'Rueckstellung'
+Add-Result 'T03 reset of the only program: refused with exit code 1, program and documents unchanged' (($run.Code -eq 1) -and ($run.Text -match 'kein Programm') -and ($run.Text -match 'keine Installation geaendert') -and ((Get-InstalledBuild $testInstallation) -eq $targetBuild) -and ((Get-Documents) -eq $documentsBefore)) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
 
 $code = Invoke-Python 'older-build.txt' @('test_installations.py', 'older-build', $testInstallation)
 if (($code -ne 0) -or ((Get-InstalledBuild $testInstallation) -ne $olderBuild)) { throw 'Preparing the older build failed' }

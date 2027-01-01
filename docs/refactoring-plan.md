@@ -68,6 +68,8 @@ every push: start it by hand at the end of the step (see "Test levels" in the [R
      `Selbsttest_K22` and `Selbsttest_K23` keep the name of the work package they test.
    - V5 does not update installations of V4.6 to K23 (D-14). The installer refuses such a folder and changes nothing in
      it; V5 is installed in a folder of its own. `ci/new_installation.py` proves this.
+   - An update does not delete program files that a later package no longer has. The first V5 version that drops or renames
+     a file must add this, with a backup, so that a rollback brings the file back.
    - Start files (`KI-Scan-V480-*.cmd`, used by shortcuts) and data files in an installation (`ki_scan_v480.sqlite`,
      settings, learned rules) keep their names until step 5.
 5. Versioned data migration to English names: backup first, dry run, verification, rollback.
