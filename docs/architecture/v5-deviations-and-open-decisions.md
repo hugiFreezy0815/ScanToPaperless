@@ -277,6 +277,23 @@ changed, revoked and undone.
 - Month and year are only taken from the document. If it does not state exactly one, it goes to review.
 - The history keeps the recognised subject and the number of the rule.
 
+**Date rules, implemented (#9).** In the same way, the user can store the label in front of the date of this sender and
+document type, for example `Abrechnung per`. The label must give the confirmed date of the document in review.
+
+- If exactly one date stands behind the label, or below it, this is the date of the document. The AI is not asked.
+- If there is none or more than one, if the two OCR readings disagree, if the year has only two digits, or if the date
+  is in the future, the document goes to review. The date that the AI finds is then shown as a proposal.
+- The text of a PDF can list all heads of a table first and then all values. They are only assigned to each other if
+  there are as many heads as values.
+
+**Category rules, changed (#9).** A confirmed rule for a sender, or for a sender and document type, decides the category;
+the AI is not asked. K23 let the AI reject it unless the setting `regeln_direkt` was on; this is now the default. If the
+document contradicts the rule, the AI decides, and the category stays open if it finds another one. Creating or changing
+such a rule needs a second confirmation that shows its scope.
+
+All rules keep applying after their sender or document type was renamed. If two rules contradict each other, for example
+after two senders were merged, none of them decides alone.
+
 The longest path (`path_limit`, 120 to 240 characters, default 240) is stored in the same file. More than 240 is not
 possible: many Windows programs fail above 260, and a backup adds its own folder. It also holds for names that the user
 types and for moves to another folder; such a document is left out of the correction with a message.

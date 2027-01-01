@@ -1594,7 +1594,7 @@ def w14_kategorien(base, fx):
         same = [r for r in neu[1:] if cats.load_config(root)['_meta'][r]['haupt'] == cats.load_config(root)['_meta'][neu[0]]['haupt']]
         ziel, quelle = neu[0], same[0]
         with kbase.CorrectionJournal(root).transaction('test', 'Regel auf Quelle') as tx:
-            r_q = learning.create_rule(tx, root, learning.SPECIFIC, 'Gamma AG', 'Police', quelle)
+            r_q = learning.create_rule(tx, learning.SPECIFIC, 'Gamma AG', 'Police', quelle)
         cats.merge(root, quelle, ziel, rules_module=learning)
         cfg = cats.load_config(root)
         assert cats.resolve(cfg, quelle) == ziel and learning.load(root)['regeln'][r_q]['route'] == ziel
@@ -1611,9 +1611,9 @@ def w14_kategorien(base, fx):
         cfg = cats.load_config(root)
         assert learning.rule_for(learning.load(root), cfg, 'Delta AG', 'Abrechnung')[0] is None, 'ohne Freigabe keine Regel'
         with kbase.CorrectionJournal(root).transaction('test', 'Freigabe B') as tx:
-            r_b = learning.create_rule(tx, root, learning.SPECIFIC, 'Delta AG', 'Abrechnung', b)
+            r_b = learning.create_rule(tx, learning.SPECIFIC, 'Delta AG', 'Abrechnung', b)
         with kbase.CorrectionJournal(root).transaction('test', 'Ausnahme C') as tx:
-            r_c = learning.create_rule(tx, root, learning.SPECIFIC, 'Delta AG', 'Zertifikat', c)
+            r_c = learning.create_rule(tx, learning.SPECIFIC, 'Delta AG', 'Zertifikat', c)
         data, cfg = learning.load(root), cats.load_config(root)
         assert learning.rule_for(data, cfg, 'Delta AG', 'Abrechnung')[2] == b
         assert learning.rule_for(data, cfg, 'Delta AG', 'Zertifikat')[2] == c

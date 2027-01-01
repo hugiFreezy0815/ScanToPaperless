@@ -444,6 +444,7 @@ DATE_CODES = {
     'DATUM_ROLLE_MEHRDEUTIG': 'Ausstellungsdatum nicht eindeutig von anderen Daten zu unterscheiden',
     'DATUM_ROLLE_UNSICHER': 'Datum erkannt, Rolle in der Gegenpruefung unsicher und nicht ausreichend belegt - bitte bestaetigen',
     'DATUM_INVENTAR_ZU_GROSS': 'zu viele Datumsangaben fuer eine sichere Auswahl',
+    'DATUM_REGEL_UNKLAR': 'hinter der Beschriftung der Datumsregel steht kein eindeutiges Datum',
     'DATUM_IN_ZUKUNFT': 'gewaehltes Datum liegt in der Zukunft',
     'DATUM_ANTWORT_UNGUELTIG': 'ungueltige Antwort des Modells',
     'DATUM_TECHNISCHER_FEHLER': 'technischer Fehler bei der Datumssuche',
@@ -1317,17 +1318,19 @@ def finish_identity(item, idx, used, scope, visual, registry, call, progress):
                                  '); einmalig bestaetigen: gleich oder getrennt')
 
 
-NO_NEW_INFO = ('DATUM_KEINE_KANDIDATEN', 'DATUM_NUR_ZWEITE_LESART', 'DATUM_OCR_KONFLIKT')
+NO_NEW_INFO = ('DATUM_KEINE_KANDIDATEN', 'DATUM_NUR_ZWEITE_LESART', 'DATUM_OCR_KONFLIKT', 'DATUM_REGEL_UNKLAR')
 # Datumsgruende ohne Eskalation auf das 27b: am unveraenderten Material kann ein groesseres Modell nichts belegen
 # (keine Kandidaten, nur andere Lesart, Lesarten-Konflikt), ein technischer Fehler ist keine Modellfrage.
 # Das Dokument wird mit offenem Datum abgelegt; die Ergaenzungsliste fragt gezielt nach.
 NO_DATE_ESCALATION = NO_NEW_INFO + ('DATUM_TECHNISCHER_FEHLER',)
 
 
-def run_date(item, model, call, progress, use_rule, limited=True):
+def run_date(item, model, call, progress, use_rule, limited=True, confirmed=None):
     """K5-01: strukturierte Grundcodes statt pauschalem DATE_PENDING. Das 27b wird nicht mit unveraendertem Material
     befragt, wenn das 9b ohne Modellentscheidung scheiterte (keine Kandidaten, nur zweite Lesart, OCR-Konflikt):
-    dort kann ein groesseres Modell nichts belegen; die Entscheidung gehoert dem Benutzer (Ergaenzungsliste)."""
+    dort kann ein groesseres Modell nichts belegen; die Entscheidung gehoert dem Benutzer (Ergaenzungsliste).
+    `confirmed` (#9): the date rules of the user. If one is for this document, its date counts and the AI is not asked.
+    If the rule gives no clear date, the date of the AI is only a proposal."""
     idx = item['row']['index']
     if model == LARGE and idx.get('date_grund') in NO_DATE_ESCALATION and idx.get('date_status') != 'DATE_VALID' \
             and item.get('date_material') == _material(item):
@@ -1335,7 +1338,16 @@ def run_date(item, model, call, progress, use_rule, limited=True):
         return
     search = date_search_limited if limited else date_search
     try:
-        date = search(item['pages'], idx, model, call, progress, use_rule, alt_pages=item.get('alt_pages'), focus=(model == LARGE))
+        by_rule = confirmed(idx, item['pages'], item.get('alt_pages')) if confirmed else None
+        if by_rule and by_rule['date_status'] == 'DATE_VALID':
+            date = by_rule
+        else:
+            date = search(item['pages'], idx, model, call, progress, use_rule, alt_pages=item.get('alt_pages'), focus=(model == LARGE))
+        if by_rule and by_rule['date_status'] != 'DATE_VALID':
+            proposal = {'datum_vorschlag': {'wert': date['datum'], 'seite': date['date_page'], 'zeile': date.get('date_line'),
+                                            'lesart': ''}} if date['date_status'] == 'DATE_VALID' else \
+                {k: date[k] for k in ('datum_vorschlag', 'datum_hinweise') if k in date}
+            date = {**by_rule, **proposal}
     except (ValueError, jsonschema.ValidationError) as exc:
         progress(phase='date_pending', reason='DATUM_ANTWORT_UNGUELTIG', fehler=type(exc).__name__)
         date = pending('DATUM_ANTWORT_UNGUELTIG')
@@ -1436,7 +1448,7 @@ def run_category(item, config, model, call, progress, memory=None):
         calls[0] += 1
         return call(*a, **k)
     decision = learning.decide(dict(item, row=dict(row, status=_stand_identitaet(item))), config, memory.data,
-                               memory.pension_route) if isinstance(memory, learning.Context) else None
+                               memory.pension_route, memory.scope) if isinstance(memory, learning.Context) else None
     log = {'weg': (decision or {}).get('weg', 'ki'), 'prioritaet': (decision or {}).get('prioritaet', 4),
            'regel_id': (decision or {}).get('regel_id', ''), 'gegenbeleg': (decision or {}).get('gegenbeleg', ''),
            'sperre': (decision or {}).get('sperre', ''), 'modell': model}
@@ -1626,7 +1638,8 @@ def stage_small(item, config, call, registry, progress, settings=None, memory=No
     if item['row'].get('sender_question'):
         refresh_status(item)
         return
-    run_date(item, SMALL, call, progress, True, limited=settings.get('datum_27b_versuche', 'unbegrenzt') != 'unbegrenzt')
+    run_date(item, SMALL, call, progress, True, limited=settings.get('datum_27b_versuche', 'unbegrenzt') != 'unbegrenzt',
+             confirmed=config.get('_date_rules'))
     if item['row']['index']['date_status'] != 'DATE_VALID':
         grund = item['row']['index'].get('date_grund')
         if grund in NO_DATE_ESCALATION:  # R-Datum: keine 27b-Runde ohne neue Information bzw. bei technischem Fehler
@@ -1688,11 +1701,11 @@ def stage_large(item, path, config, call, registry, progress, settings=None, mem
             item['todo'] = set()
             refresh_status(item)
             return
-        run_date(item, LARGE, call, progress, True, limited=limited)
+        run_date(item, LARGE, call, progress, True, limited=limited, confirmed=config.get('_date_rules'))
         run_category(item, config, LARGE, call, progress, memory)
     else:
         if 'date' in todo:
-            run_date(item, LARGE, call, progress, True, limited=limited)
+            run_date(item, LARGE, call, progress, True, limited=limited, confirmed=config.get('_date_rules'))
         if 'category' in todo:
             run_category(item, config, LARGE, call, progress, memory)
     item['todo'] = set()

@@ -11,7 +11,7 @@ Zaehler. Alte K14-Zaehler ohne Dokument-ID bleiben als 'altbestand'; widerspruec
 
 Entscheidungsreihenfolge (Nachtrag 2):
   1 spezifische Regel mit positivem Beleg im Hauptdokument, ohne Gegenbeleg -> Route ohne Kategorie-KI (nur wenn
-    regeln_direkt eingeschaltet; sonst Schattenbetrieb: bisherige 9b-Gegenpruefung, Entscheidung nur protokolliert)
+    regeln_direkt eingeschaltet (Standard); sonst Schattenbetrieb: bisherige 9b-Gegenpruefung, Entscheidung nur protokolliert)
   2 allgemeine Regel (gesamter Aussteller), keine spezifische Ausnahme, eindeutige Belege -> wie 1
   3 Hinweis aus manuellen Bestaetigungen -> 9b prueft gezielt
   4 sonst regulaere Kategorisierung (27b nur fuer die offene Frage)
@@ -25,6 +25,7 @@ import ki_scan_base as base
 import ki_scan_categories as cats
 import ki_scan_db as kdb
 import ki_scan_rules as rules
+from rule_scope import Scope
 
 RULES_FILE = 'ablageregeln_v480.json'
 SPECIFIC, GENERAL = 'aussteller_dokumentart', 'aussteller'
@@ -144,36 +145,41 @@ def active_rules(data):
     return {rid: r for rid, r in data['regeln'].items() if isinstance(r, dict) and r.get('aktiv')}
 
 
-def rule_for(data, cfg, sender, doc_type):
-    """Spezifische Regel (Aussteller + Dokumentart) vor allgemeiner (gesamter Aussteller). Rueckgabe
-    (regel_id, regel, route_aufgeloest) oder (None, None, None)."""
-    sk, k = sender_key(sender), key(sender, doc_type)
-    act = active_rules(data)
-    spec = [(rid, r) for rid, r in act.items() if r['art'] == SPECIFIC and key(r['aussteller'], r['dokumentart']) == k]
-    gen = [(rid, r) for rid, r in act.items() if r['art'] == GENERAL and sender_key(r['aussteller']) == sk]
-    for found in (spec, gen):
-        if found:
-            rid, r = sorted(found, key=lambda x: x[1].get('erstellt', ''))[-1]
-            return rid, r, cats.resolve(cfg, r['route'])
-    return None, None, None
+def rules_for(data, sender, doc_type, scope):
+    """Kategorieregeln fuer ein Dokument, neueste zuletzt: spezifische (Aussteller + Dokumentart) vor allgemeinen."""
+    own = [(rid, r) for rid, r in active_rules(data).items() if r['art'] in (SPECIFIC, GENERAL) and
+           scope.covers(r, sender, doc_type)]
+    found = [x for x in own if x[1]['art'] == SPECIFIC] or own
+    return sorted(found, key=lambda x: x[1].get('erstellt', ''))
 
 
-def create_rule(tx, root, art, sender, doc_type, route, entity=None, correction=''):
+def rule_for(data, cfg, sender, doc_type, scope=None):
+    """Rueckgabe (regel_id, regel, route_aufgeloest) oder (None, None, None)."""
+    found = rules_for(data, sender, doc_type, scope or Scope())
+    return (*found[-1], cats.resolve(cfg, found[-1][1]['route'])) if found else (None, None, None)
+
+
+def store_rule(tx, rule, ends=lambda old: True, replaces=''):
+    """Store a confirmed rule in a correction. Rules of the same kind and scope for which `ends` is true end with it,
+    and so does the rule `replaces`. All others stay as they are. Each rule has a category, if only an empty one: the
+    list of rules of an earlier build expects it."""
+    data, scope, new = load(tx.journal.root), Scope.load(tx.journal.root), new_id()
+    for rid, old in active_rules(data).items():
+        same = old['art'] == rule['art'] and bool(old.get('dokumentart')) == bool(rule['dokumentart']) and \
+            scope.covers(old, rule['aussteller'], rule['dokumentart']) and ends(old)
+        if rid == replaces or same:
+            tx.db_set('regeln', rid, {**old, 'aktiv': False, 'ersetzt_durch': new})
+    tx.db_set('regeln', new, {'route': '', **rule, 'aktiv': True, 'erstellt': now(), 'korrektur': tx.id, 'ersetzt_durch': None})
+    return new
+
+
+def create_rule(tx, art, sender, doc_type, route, entity=None):
     """Regel freigeben (in einer Korrektur-Transaktion). Eine bestehende Regel GLEICHEN Bereichs wird ausdruecklich
     ersetzt (widerrufen); andere Regeln desselben Ausstellers bleiben unveraendert."""
     if art not in (SPECIFIC, GENERAL):
         raise ValueError('Unbekannte Regelart')
-    data = load(root)
-    rid = new_id()
-    for old_id, r in active_rules(data).items():
-        same = r['art'] == art and (key(r['aussteller'], r['dokumentart']) == key(sender, doc_type) if art == SPECIFIC
-                                    else sender_key(r['aussteller']) == sender_key(sender))
-        if same:
-            tx.db_set('regeln', old_id, {**r, 'aktiv': False, 'ersetzt_durch': rid})
-    tx.db_set('regeln', rid, {'art': art, 'aussteller': sender, 'dokumentart': doc_type if art == SPECIFIC else '',
-                                     'route': route, 'entity': entity or '', 'aktiv': True, 'erstellt': now(),
-                                     'korrektur': correction or tx.id, 'ersetzt_durch': None})
-    return rid
+    return store_rule(tx, {'art': art, 'aussteller': sender, 'dokumentart': doc_type if art == SPECIFIC else '',
+                           'route': route, 'entity': entity or ''})
 
 
 def _rule(root, rid):
@@ -197,12 +203,24 @@ def change_rule(root, rid, route):
         return tx.id
 
 
+def rule_entries(results, art):
+    """The rules (sender, type or '', route) that `correction_learner` creates for these corrections."""
+    if art not in (SPECIFIC, GENERAL):
+        return []
+    found = {}
+    for r in results:
+        if r.get('ausgeschlossen') or not r.get('id') or r['neu'].get('route') == r['alt'].get('route'):
+            continue
+        sender, kind = r['neu']['absender'], r['neu']['dokumentart'] if art == SPECIFIC else ''
+        found.setdefault(key(sender, kind), (sender, kind, r['neu']['route']))
+    return list(found.values())
+
+
 def correction_learner(root, art='keins'):
     """Nachtrag 1 / A06: Lernschritt einer Archivkorrektur (in derselben Transaktion). Bei geaenderter Kategorie wird
     die alte Beobachtung (Dokument-ID) zurueckgezogen und die Korrektur als manuell bestaetigte Einzelbeobachtung
     gebucht - ersetzend, nie zaehlend. Eine Regel entsteht NUR bei ausdruecklicher Freigabe (SPECIFIC/GENERAL)."""
     def learn(tx, results):
-        seen = set()
         for r in results:
             if r['neu'].get('route') == r['alt'].get('route') or not r.get('id'):
                 continue
@@ -210,13 +228,8 @@ def correction_learner(root, art='keins'):
             withdraw(root, r['id'], old.get('absender', ''), old.get('dokumentart', ''), tx, new['absender'], new['dokumentart'])
             observe(root, r['id'], new['absender'], new['dokumentart'], new['route'], new.get('entity') or None, 'manuell',
                     tx=tx, correction=tx.id)
-            if art not in (SPECIFIC, GENERAL):
-                continue
-            k = key(new['absender'], new['dokumentart'] if art == SPECIFIC else '')
-            if k in seen:
-                continue
-            seen.add(k)
-            create_rule(tx, root, art, new['absender'], new['dokumentart'], new['route'], None, tx.id)
+        for sender, kind, route in rule_entries(results, art):
+            create_rule(tx, art, sender, kind, route)
     return learn
 
 
@@ -228,13 +241,15 @@ def redirect_rules(tx, root, source, target):
 
 
 # ---------------------------------------------------------------- Entscheidung (Nachtrag 2)
-def decide(item, cfg, data, pension_route=None):
+def decide(item, cfg, data, pension_route=None, scope=None):
     """Lokale Entscheidung vor jeder Kategorie-KI. Rueckgabe dict mit weg, prioritaet, route, regel_id, gegenbeleg,
     sperre, kandidaten. Keine Schreibzugriffe, keine KI."""
     row = item['row']
     idx = row['index']
     out = {'weg': 'ki', 'prioritaet': 4, 'route': None, 'entity': None, 'regel_id': '', 'gegenbeleg': '', 'sperre': ''}
-    rid, rule, route = rule_for(data, cfg, idx.get('absender', ''), idx.get('dokumentart', ''))
+    scope = scope or Scope()
+    found = rules_for(data, idx.get('absender', ''), idx.get('dokumentart', ''), scope)
+    rid, rule, route = rule_for(data, cfg, idx.get('absender', ''), idx.get('dokumentart', ''), scope)
     if rule:
         out.update(weg='regel', prioritaet=1 if rule['art'] == SPECIFIC else 2, regel_id=rid, route=route,
                    entity=rule.get('entity') or None)
@@ -244,6 +259,8 @@ def decide(item, cfg, data, pension_route=None):
             out['sperre'] = 'dokumentart_strittig'
         elif not route:
             out['sperre'] = 'ziel_ungueltig'
+        elif len({cats.resolve(cfg, r['route']) for _, r in found}) > 1:    # e.g. after two senders were merged
+            out['sperre'] = 'regeln_widersprechen'
         elif cfg['routes'][route].get('entity') == 'text':
             out['sperre'] = 'fahrzeugroute'
         else:
@@ -270,5 +287,6 @@ class Context:
     def __init__(self, root, settings, cfg):
         self.root = Path(root)
         self.data = load(root)
+        self.scope = Scope.load(root)
         self.direct = bool((settings or {}).get('regeln_direkt'))
         self.pension_route = cats.pk_equivalent(cfg) if cfg else None

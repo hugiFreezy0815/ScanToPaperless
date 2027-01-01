@@ -67,8 +67,8 @@ DEFAULTS = {
     'dateiname_ziellaenge': 60, 'dateiname_obergrenze': 80, 'rechtsform_entfernen': True,
     # K12: Fahrzeug im Dateinamen nur als Marke + Basismodell (Variante nur im XMP) oder vollstaendig
     'fahrzeug_im_dateinamen': 'basismodell',
-    # K15: Regeln (Schattenbetrieb bis zur Freigabe), Unterkategorien, KI-Kandidaten, Explorer-Abgleich
-    'regeln_direkt': False, 'unterkategorien_automatisch': False, 'freigegebene_hauptkategorien': [],
+    # K15: bestaetigte Regeln gehen der KI vor (#9), Unterkategorien, KI-Kandidaten, Explorer-Abgleich
+    'regeln_direkt': True, 'unterkategorien_automatisch': False, 'freigegebene_hauptkategorien': [],
     'ki_kandidaten_max': 45, 'abgleich_aktiv': True, 'abgleich_intervall': 60,
 }
 CHOICES = {
