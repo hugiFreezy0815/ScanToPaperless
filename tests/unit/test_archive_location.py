@@ -201,6 +201,14 @@ class LocationTest(Base):
             (models / 'Modelle' / 'manifests' / 'registry.ollama.ai' / 'library' / model).mkdir(parents=True)
         self.assertNotIn('KI-Modelle fehlen', self.new_installation(*archive, '--ollama', str(models))[1])
 
+    def test_interrupted_write_leaves_no_damaged_file(self) -> None:
+        path = self.root / 'Programm' / 'new.json'
+        with patch.object(self.installer.os, 'replace', side_effect=OSError), self.assertRaises(OSError):
+            self.installer.write_json(path, {'a': 1})
+        self.assertFalse(path.exists())
+        self.installer.write_json(path, {'a': 1})
+        self.assertEqual(json.loads(path.read_text(encoding='utf-8')), {'a': 1})
+
     def test_existing_installation_keeps_its_archive(self) -> None:
         errors = self.installer.preflight(self.root, require_models=False, archive=self.documents)[0]
         self.assertTrue([e for e in errors if 'nur fuer eine neue Installation' in e], errors)
