@@ -35,6 +35,10 @@ def now():
     return dt.datetime.now().astimezone().isoformat(timespec='seconds')
 
 
+def new_id():
+    return 'r_' + dt.datetime.now().strftime('%Y%m%d%H%M%S') + uuid.uuid4().hex[:4]
+
+
 def path_of(root):
     """K15-Datei (nur noch Quelle der einmaligen Uebernahme in die Datenbank)."""
     return Path(root) / 'Programm' / RULES_FILE
@@ -160,7 +164,7 @@ def create_rule(tx, root, art, sender, doc_type, route, entity=None, correction=
     if art not in (SPECIFIC, GENERAL):
         raise ValueError('Unbekannte Regelart')
     data = load(root)
-    rid = 'r_' + dt.datetime.now().strftime('%Y%m%d%H%M%S') + uuid.uuid4().hex[:4]
+    rid = new_id()
     for old_id, r in active_rules(data).items():
         same = r['art'] == art and (key(r['aussteller'], r['dokumentart']) == key(sender, doc_type) if art == SPECIFIC
                                     else sender_key(r['aussteller']) == sender_key(sender))

@@ -20,6 +20,7 @@ import archive_location
 import ki_scan_base as base
 import ki_scan_db as kdb
 import ki_scan_naming as naming
+import name_pattern
 
 VERSION_KEY = 'history_schema'
 PENDING = 'history_pending'      # file in Programm: runs could not be stored and are still to be added
@@ -98,6 +99,7 @@ VALUES_HOLD = (
     'REVIEW_DOCUMENT_TYPE',
     'REVIEW_DATE',
     'REVIEW_DATE_IMPLAUSIBLE',
+    'REVIEW_NAME_PATTERN',
 )
 CONFLICTING_DATE = ('DATUM_OCR_KONFLIKT', 'DATUM_ROLLE_MEHRDEUTIG')
 # Fields in the XMP metadata of a filed document, and their names in `manualFields`.
@@ -183,6 +185,7 @@ def _identity(row):
         page = origin.get('belegseite')
         candidates = row.get('sender_question') or [] if field == 'sender' else []
         doubt = row.get('dokumentart_konflikt') if field == 'document_type' else None
+        pattern = (row.get('namensmuster') or {}) if field == 'subject' else {}
         if doubt:
             candidates = [doubt['vorschlag']] if doubt.get('vorschlag') else []
         if not value:
@@ -192,7 +195,7 @@ def _identity(row):
         new_sender = field == 'sender' and 'ABSENDER_NEU' in (row.get('decision') or {}).get('reasons', ())
         if doubt and doubt.get('gegenbeleg') == 'unbelegt':
             status = 'uncertain'        # the document does not name this type, but does not contradict it either
-        elif doubt or candidates or field in _in_conflict(row):
+        elif doubt or candidates or field in _in_conflict(row) or pattern.get('status') == 'zweifel':
             status = 'conflicting'
         else:
             status = 'confirmed' if holds and not unknown and not new_sender else 'uncertain'
@@ -202,8 +205,8 @@ def _identity(row):
             value=value,
             recognised=index.get(key + '_original', value),
             candidates=candidates,
-            method='ai',
-            rule=origin.get('aenderungsgrund'),
+            method='rule' if pattern.get('regel') else 'ai',
+            rule=pattern.get('regel') or origin.get('aenderungsgrund'),
             page=page,
             position=index.get(ref),
             text_source=sources[page - 1] if page and page <= len(sources) else '',
@@ -316,7 +319,11 @@ def correction(entry, root, read_xmp):
         if step['art'] == 'sicherung' and step['pfad'].lower().endswith('.pdf'):
             fields = _readable(read_xmp, step['sicherung'])
             before[document_id(fields)] = fields
-    by_rule = any(step['art'] == 'db' and step['bereich'] == 'regeln' for step in entry['schritte'])
+    stored = [s['nachher'] for s in entry['schritte'] if s['art'] == 'db' and s['bereich'] == 'regeln']
+    kinds = {rule['art'] for rule in stored if isinstance(rule, dict) and rule.get('aktiv')}
+    by_rule = {'subject'} if name_pattern.KIND in kinds else set()
+    if kinds - {name_pattern.KIND}:
+        by_rule.add('category')
     for path in dict.fromkeys(
         s['pfad'] for s in entry['schritte'] if s['art'] in ('ablage', 'ersetzen') and s.get('erledigt')
     ):
@@ -326,7 +333,7 @@ def correction(entry, root, read_xmp):
             values = [
                 v
                 for v in (
-                    _corrected(field, before.get(document, {}), after, 'rule' if by_rule else 'document')
+                    _corrected(field, before.get(document, {}), after, 'rule' if field in by_rule else 'document')
                     for field in XMP
                 )
                 if v

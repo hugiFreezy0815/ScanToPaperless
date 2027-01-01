@@ -18,6 +18,7 @@ from category_review_gui import CategoryReviewWindow
 from document_types_gui import DocumentTypesTab
 from sender_folders_gui import SenderFoldersBox
 from set_aside_gui import SetAsideButtons
+from name_pattern_gui import NamePatternDialogs
 from name_template_gui import NameTemplateRow
 import name_template
 import archive_location
@@ -227,7 +228,8 @@ def scroll_x(widget):
             widget.column(c, stretch=False)
 
 
-class App(DocumentTypesTab, NameTemplateRow, SenderFoldersBox, SetAsideButtons, CategoryReviewWindow, k16.K16Mixin, k15.K15Mixin, tk.Tk):
+class App(DocumentTypesTab, NamePatternDialogs, NameTemplateRow, SenderFoldersBox, SetAsideButtons, CategoryReviewWindow,
+          k16.K16Mixin, k15.K15Mixin, tk.Tk):
     ROOT, PROGRAM = ROOT, PROGRAM
     PagePreviewClass = PagePreview
     split_panes = staticmethod(split)
@@ -561,6 +563,8 @@ class App(DocumentTypesTab, NameTemplateRow, SenderFoldersBox, SetAsideButtons, 
         lf.grid(row=11, column=1, columnspan=2, sticky='w')
         for key, lab in k15.LEARN:
             ttk.Radiobutton(lf, text=lab, value=key, variable=self.review_learn).pack(side='top', anchor='w')
+        self.review_pattern = tk.BooleanVar()
+        ttk.Checkbutton(lf, text='Betreff als Namensmuster merken ...', variable=self.review_pattern).pack(side='top', anchor='w')
         buttons = ttk.Frame(mid)
         buttons.pack(fill='x', pady=8)
         for text, cmd in (('Vorschau', self.preview), ('Ablegen', self.archive_review), ('Dokument oeffnen', lambda: self.current and open_path(self.current['pdf'])),
@@ -596,6 +600,7 @@ class App(DocumentTypesTab, NameTemplateRow, SenderFoldersBox, SetAsideButtons, 
             var.set('')
         self.unknown_date.set(False)
         self.review_learn.set('keins')
+        self.review_pattern.set(False)
         self.reason.configure(text='')
         self.show_twin_button()
         self.target_label.configure(text='')
@@ -651,6 +656,7 @@ class App(DocumentTypesTab, NameTemplateRow, SenderFoldersBox, SetAsideButtons, 
         self.target_label.configure(text='')
         self.unknown_date.set(False)
         self.review_learn.set('keins')
+        self.review_pattern.set(False)
         p = r.get('kategorie_vorschlag') or {}
         if p.get('art') == 'neu':
             self.proposal_label.configure(text=f"Vorschlag neue Unterkategorie: {p.get('haupt') or '?'} / {p.get('name', '')} "
@@ -694,7 +700,10 @@ class App(DocumentTypesTab, NameTemplateRow, SenderFoldersBox, SetAsideButtons, 
             if not messagebox.askyesno('Ablegen', f"Ablegen nach\n{self.target_label.cget('text')}\nals {v['dateiname']}.pdf ?"):
                 return
             regel = None if self.review_learn.get() == 'keins' else self.review_learn.get()
-            dest, corr = actions.finalize_review(ROOT, self.current, v, self.config_data, self.settings, regel=regel)
+            pattern = self.confirm_review_pattern(v) if self.review_pattern.get() else ''
+            if pattern is None:
+                return
+            dest, corr = actions.finalize_review(ROOT, self.current, v, self.config_data, self.settings, regel=regel, muster=pattern)
             self.config_data = cats.load_config(ROOT, self.settings)
             messagebox.showinfo('Abgelegt', f'{dest.name}\nKorrektur {corr} (rueckgaengig im Bereich Korrekturen).')
             self.load_reviews()

@@ -69,7 +69,8 @@ NEW_FILES = ['ki_scan_base.py', 'ki_scan_ocr.py', 'ki_scan_model.py', 'ki_scan_r
              'archive_location.py', 'sender_folders.py', 'sender_folder_move.py', 'sender_folders_gui.py',
              'pdf_fields.py', 'name_template.py', 'name_template_gui.py', 'stored_file.py',
              'filing_decision.py', 'hidden_text.py', 'set_aside.py',
-             'set_aside_gui.py', 'category_review.py', 'category_review_gui.py', 'archive_routing.py', 'ki_scan_date.py']
+             'set_aside_gui.py', 'category_review.py', 'category_review_gui.py', 'archive_routing.py', 'ki_scan_date.py',
+             'name_pattern.py', 'name_pattern_gui.py']
 DATA_FILES = ['ki_scan_v480_einstellungen.json', 'namen_v472.json', 'kategorien.json',
               'kategorie_lernen_v480.json', 'ergaenzungen_v480.json', 'abkuerzungen_v480.json', 'migrationen.json', 'korrekturen_v480.jsonl',
               'kurznamen_v480.json', 'namensprofile_v480.json', 'document_types.json', 'archive_location.json', 'sender_folders.json',
