@@ -10,7 +10,7 @@ import sys
 import unittest
 from pathlib import Path
 from typing import Any
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src' / 'scantopaperless'))
@@ -255,7 +255,7 @@ class PipelineTest(PipelineCase):
         first, _ = self.learn('Girokonto {Zeitraum}')
         learning = importlib.import_module('ki_scan_learning')
         [rid] = learning.load(self.root)['regeln']
-        learning.revoke_rule(self.root, rid)
+        importlib.import_module('rule_changes').revoke(self.root, rid, 'Test')
         pdf = self.statement('April', 'Kontoauszug April 2026')
         self.assertNotIn('Girokonto', pdf.name)
         self.assertTrue(first.exists())
@@ -281,7 +281,6 @@ class WindowTest(PipelineCase):
         super().setUp()
         try:
             self.dialogs = importlib.import_module('name_pattern_gui')
-            self.archive_gui = importlib.import_module('ki_scan_gui_archive')
         except ImportError as exc:
             self.skipTest(f'no window library: {exc}')
 
@@ -289,12 +288,13 @@ class WindowTest(PipelineCase):
         self.learn('Girokonto {Zeitraum}')
         learning, dialogs = importlib.import_module('ki_scan_learning'), self.dialogs
         rule_dialogs = importlib.import_module('rule_dialogs')
-        window = dialogs.NamePatternDialogs()
+        window = type('Window', (importlib.import_module('rule_list_gui').RuleList, dialogs.NamePatternDialogs), {})()
         window.ROOT = self.root
         [(rid, rule)] = learning.load(self.root)['regeln'].items()
         for answers, confirmed, stored in (([None], True, [('Girokonto {Zeitraum}', True)]),
                                            (['Giro {Zeitraum}'], False, [('Girokonto {Zeitraum}', True)]),
-                                           (['Giro {x}', 'Giro {Zeitraum}'], True,
+                                           (['Giro {Zeitraum}', None], True, [('Girokonto {Zeitraum}', True)]),
+                                           (['Giro {x}', 'Giro {Zeitraum}', '', 'kuerzer'], True,
                                             [('Giro {Zeitraum}', True), ('Girokonto {Zeitraum}', False)])):
             with self.subTest(answers, confirmed=confirmed), \
                     patch.object(dialogs.simpledialog, 'askstring', side_effect=answers), \
@@ -303,7 +303,7 @@ class WindowTest(PipelineCase):
                 self.assertEqual(self.rules(), stored)
         with patch.object(dialogs.simpledialog, 'askstring', return_value='Anders'), \
                 patch.object(rule_dialogs.messagebox, 'askyesno', return_value=True), \
-                self.assertRaisesRegex(ValueError, 'gilt nicht mehr'):
+                self.assertRaisesRegex(ValueError, 'ist ersetzt'):
             window.change_pattern(rid, rule)
 
     def test_confirmation_shows_scope_and_example(self) -> None:
@@ -322,17 +322,6 @@ class WindowTest(PipelineCase):
             self.assertIn(part, text)
         with patch.object(dialogs.simpledialog, 'askstring', return_value=None):
             self.assertIsNone(window.confirm_review_pattern(values))
-
-    def test_list_of_rules_shows_the_pattern(self) -> None:
-        self.learn('Girokonto {Zeitraum}')
-        window = Mock(ROOT=self.root, config_data=self.options[0])
-        window.rule_tree.get_children.return_value = ()
-        self.archive_gui.K15Mixin.load_rules(window)
-        shown = window.rule_tree.insert.call_args.kwargs['values']
-        self.assertEqual(shown[:5], ('Namensmuster', SENDER, 'Kontoauszug', 'Girokonto {Zeitraum}', 'ja'))
-        window.rule_tree.selection.return_value = window.rule_tree.insert.call_args.kwargs['iid'],
-        self.archive_gui.K15Mixin.rule_change(window)
-        self.assertEqual(window.change_pattern.call_args.args[1]['muster'], 'Girokonto {Zeitraum}')
 
 
 if __name__ == '__main__':

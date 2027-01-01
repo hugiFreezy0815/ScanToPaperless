@@ -1576,6 +1576,7 @@ def w14_kategorien(base, fx):
     Ausstellers, Regel mit Widerruf, Sonderfall C; Vorsorge-Positiv- und Gegenproben; Suchtreffer mit Grund."""
     import ki_scan_categories as cats
     import ki_scan_learning as learning
+    import rule_changes
     import ki_scan_base as kbase
     import ki_scan_archive as arc
     with tempfile.TemporaryDirectory() as tmp:
@@ -1618,7 +1619,7 @@ def w14_kategorien(base, fx):
         assert learning.rule_for(data, cfg, 'Delta AG', 'Abrechnung')[2] == b
         assert learning.rule_for(data, cfg, 'Delta AG', 'Zertifikat')[2] == c
         assert learning.rule_for(data, cfg, 'Delta AG', 'Mitteilung')[0] is None, 'dritte Dokumentart ohne Regel'
-        learning.revoke_rule(root, r_b)
+        rule_changes.revoke(root, r_b, 'Test')
         data = learning.load(root)
         assert learning.rule_for(data, cfg, 'Delta AG', 'Abrechnung')[0] is None
         assert learning.rule_for(data, cfg, 'Delta AG', 'Zertifikat')[0] == r_c, 'Widerruf beruehrt nur die eine Regel'

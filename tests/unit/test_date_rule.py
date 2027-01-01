@@ -163,7 +163,7 @@ class RulesTest(RulesCase):
     def test_revocation_ends_the_rule(self) -> None:
         first = self.learn_date()
         [(rid, rule)] = learning.load(self.root)['regeln'].items()
-        learning.revoke_rule(self.root, rid)
+        importlib.import_module('rule_changes').revoke(self.root, rid, 'Test')
         pdf = self.statement('April', 'Kontoauszug Girokonto', 'Saldo per 31.03.2026')
         self.assertEqual(pdf.name[:10], '2026-04-30')
         self.assertTrue(first.exists())
@@ -241,7 +241,6 @@ class DialogTest(RulesCase):
         try:
             self.dialogs = importlib.import_module('date_rule_gui')
             self.shared = importlib.import_module('rule_dialogs')
-            self.archive_gui = importlib.import_module('ki_scan_gui_archive')
         except ImportError as exc:
             self.skipTest(f'no window library: {exc}')
 
@@ -267,39 +266,12 @@ class DialogTest(RulesCase):
         with self.assertRaisesRegex(ValueError, 'Datum eintragen'):
             window.confirm_review_date({**values, 'datum': '0000-00-00'})
 
-    def test_changing_the_label_in_the_list(self) -> None:
-        self.learn_date()
-        window = Mock(ROOT=self.root, config_data=self.options[0])
-        window.rule_tree.get_children.return_value = ()
-        self.archive_gui.K15Mixin.load_rules(window)
-        row = window.rule_tree.insert.call_args.kwargs
-        self.assertEqual(row['values'][:5], ('Datumsregel', SENDER, 'Kontoauszug', 'Saldo per', 'ja'))
-        window.rule_tree.selection.return_value = (row['iid'],)
-        window.change_label = self.window().change_label
-        with patch.object(self.dialogs.simpledialog, 'askstring', return_value='Stand'), \
-                patch.object(self.shared.messagebox, 'askyesno', return_value=True):
-            self.archive_gui.K15Mixin.rule_change(window)
-        window.error.assert_not_called()
-        stored = learning.load(self.root)['regeln'].values()
-        self.assertEqual({(r['beschriftung'], r['aktiv']) for r in stored}, {('Saldo per', False), ('Stand', True)})
-
-    def test_list_shows_a_rule_of_a_later_version(self) -> None:
-        rule = {'art': 'neue_art', 'aussteller': SENDER, 'route': '', 'aktiv': True}
-        window = Mock(ROOT=self.root, config_data=self.options[0])
-        window.rule_tree.get_children.return_value = ()
-        window.rule_tree.selection.return_value = ('r1',)
-        with patch.object(learning, 'load', return_value={'regeln': {'r1': rule}}):
-            self.archive_gui.K15Mixin.load_rules(window)
-            self.archive_gui.K15Mixin.rule_change(window)
-        self.assertEqual(window.rule_tree.insert.call_args.kwargs['values'][0], 'neue_art')
-        self.assertIn('neueren Version', str(window.error.call_args.args[0]))
-
     def test_category_rule_needs_a_second_confirmation(self) -> None:
         config = self.options[0]
         with patch.object(self.shared.messagebox, 'askyesno', return_value=False) as ask:
             entries = [(SENDER, '', 'bank'), (SENDER, '', 'bank')]
-            self.assertFalse(self.archive_gui.confirm_category_rule(config, entries))
-            self.assertTrue(self.archive_gui.confirm_category_rule(config, []))
+            self.assertFalse(self.shared.confirm_category_rule(config, entries))
+            self.assertTrue(self.shared.confirm_category_rule(config, []))
         ask.assert_called_once()
         self.assertIn('alle Dokumentarten', ask.call_args.args[1])
 
@@ -316,7 +288,7 @@ class DialogTest(RulesCase):
             window.confirm_review_date.return_value = label
             with self.subTest(answers), patch.object(gui.messagebox, 'askyesno', return_value=True), \
                     patch.object(gui.messagebox, 'showinfo'), patch.object(gui.cats, 'load_config'), \
-                    patch.object(gui.k15, 'confirm_category_rule', return_value=category) as confirm, \
+                    patch.object(gui, 'confirm_category_rule', return_value=category) as confirm, \
                     patch.object(gui.actions, 'finalize_review', return_value=(Path('x.pdf'), 'k')) as finalize:
                 gui.App.archive_review(window)
                 window.error.assert_not_called()

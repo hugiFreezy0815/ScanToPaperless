@@ -159,17 +159,24 @@ def rule_for(data, cfg, sender, doc_type, scope=None):
     return (*found[-1], cats.resolve(cfg, found[-1][1]['route'])) if found else (None, None, None)
 
 
+def same_place(one, other, scope):
+    """Both rules are of the same kind and for the same documents."""
+    return one['art'] == other['art'] and bool(one.get('dokumentart')) == bool(other.get('dokumentart')) and \
+        scope.covers(one, other['aussteller'], other.get('dokumentart', ''))
+
+
 def store_rule(tx, rule, ends=lambda old: True, replaces=''):
     """Store a confirmed rule in a correction. Rules of the same kind and scope for which `ends` is true end with it,
     and so does the rule `replaces`. All others stay as they are. Each rule has a category, if only an empty one: the
     list of rules of an earlier build expects it."""
     data, scope, new = load(tx.journal.root), Scope.load(tx.journal.root), new_id()
+    while new in data['regeln']:        # two rules of the same second; never overwrite a confirmed one
+        new = new_id()
     for rid, old in active_rules(data).items():
-        same = old['art'] == rule['art'] and bool(old.get('dokumentart')) == bool(rule['dokumentart']) and \
-            scope.covers(old, rule['aussteller'], rule['dokumentart']) and ends(old)
-        if rid == replaces or same:
+        if rid == replaces or same_place(old, rule, scope) and ends(old):
             tx.db_set('regeln', rid, {**old, 'aktiv': False, 'ersetzt_durch': new})
-    tx.db_set('regeln', new, {'route': '', **rule, 'aktiv': True, 'erstellt': now(), 'korrektur': tx.id, 'ersetzt_durch': None})
+    reason = {'grund': tx.entry['grund']} if tx.entry.get('grund') else {}
+    tx.db_set('regeln', new, {'route': '', **rule, **reason, 'aktiv': True, 'erstellt': now(), 'korrektur': tx.id, 'ersetzt_durch': None})
     return new
 
 
@@ -180,27 +187,6 @@ def create_rule(tx, art, sender, doc_type, route, entity=None):
         raise ValueError('Unbekannte Regelart')
     return store_rule(tx, {'art': art, 'aussteller': sender, 'dokumentart': doc_type if art == SPECIFIC else '',
                            'route': route, 'entity': entity or ''})
-
-
-def _rule(root, rid):
-    r = kdb.kv_get(root, 'regeln', rid)
-    if not isinstance(r, dict):
-        raise ValueError('Regel nicht gefunden')
-    return r
-
-
-def revoke_rule(root, rid):
-    base.assert_writable(root)
-    with base.CorrectionJournal(root).transaction('regel_widerrufen', rid) as tx:
-        tx.db_set('regeln', rid, {**_rule(root, rid), 'aktiv': False})
-        return tx.id
-
-
-def change_rule(root, rid, route):
-    base.assert_writable(root)
-    with base.CorrectionJournal(root).transaction('regel_geaendert', f'{rid} -> {route}') as tx:
-        tx.db_set('regeln', rid, {**_rule(root, rid), 'route': route})
-        return tx.id
 
 
 def rule_entries(results, art):

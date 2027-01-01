@@ -14,9 +14,7 @@ import ki_scan_betrieb as betrieb
 import ki_scan_learning as learning
 import ki_scan_names as names
 import ki_scan_naming as naming
-import date_rule
-import name_pattern
-from rule_dialogs import confirm_rule
+from rule_dialogs import confirm_category_rule
 
 # ---------------------------------------------------------------- B01: Einstellungen, verstaendlich beschriftet
 # key: (Bereich, Beschriftung, Hilfetext, Einheit, {Wert: Anzeige})
@@ -92,19 +90,6 @@ SCOPES = (('dieses', 'Nur dieses Dokument'), ('markierte', 'Markierte'), ('gefil
           ('aussteller', 'Alle Dokumente dieses Ausstellers'))
 LEARN = (('keins', 'Nur Auswahl aendern'), (learning.SPECIFIC, 'Regel: Aussteller + Dokumentart'),
          (learning.GENERAL, 'Regel: gesamter Aussteller'))
-
-RULE_KINDS = {learning.SPECIFIC: 'Aussteller + Dokumentart', learning.GENERAL: 'Gesamter Aussteller',
-              name_pattern.KIND: 'Namensmuster', date_rule.KIND: 'Datumsregel'}
-
-
-def confirm_category_rule(config, entries, parent=None):
-    """Second confirmation for category rules; entries: (sender, type or '', route)."""
-    by_route = {}
-    for sender, kind, route in dict.fromkeys(entries):
-        by_route.setdefault(route, []).append((sender, kind))
-    return all(confirm_rule(scopes, 'Kategorie: ' + cats.label(config, route),
-                            'Ordner und Dateiname haengen nicht davon ab. Eine Regel fuer eine einzelne Dokumentart geht vor.',
-                            parent) for route, scopes in by_route.items())
 
 
 def flow(frame):
@@ -882,18 +867,7 @@ class K15Mixin:
                           ('Bestehende verwenden', self.prop_existing), ('Zur Pruefung lassen', self.prop_leave)):
             ttk.Button(pb, text=text, command=cmd).pack(side='left', padx=2)
         flow(pb)
-        ttk.Label(rules, text='Ablageregeln (nur ausdruecklich freigegebene wirken)').pack(anchor='w', pady=(8, 0))
-        self.rule_tree = ttk.Treeview(rules, columns=('art', 'aussteller', 'dokumentart', 'kategorie', 'aktiv', 'erstellt'),
-                                      show='headings', height=5)
-        for c, w, t in (('art', 150, 'Art'), ('aussteller', 150, 'Aussteller'), ('dokumentart', 120, 'Dokumentart'),
-                        ('kategorie', 180, 'Kategorie / Namensmuster'), ('aktiv', 60, 'Aktiv'), ('erstellt', 140, 'Erstellt')):
-            self.rule_tree.heading(c, text=t)
-            self.rule_tree.column(c, width=w)
-        rb = ttk.Frame(rules)
-        rb.pack(side='bottom', fill='x', pady=2)
-        self.rule_tree.pack(fill='both', expand=True)
-        ttk.Button(rb, text='Widerrufen', command=self.rule_revoke).pack(side='left', padx=2)
-        ttk.Button(rb, text='Aendern ...', command=self.rule_change).pack(side='left', padx=2)
+        self.build_rule_list(rules)
         self.setting_form(forms, [k for k, m in SETTING_META.items() if m[0] == 'kategorien'], 'Regeln und Lernen').pack(fill='x')
         row2 = ttk.Frame(forms)
         row2.pack(fill='x', pady=4)
@@ -1057,50 +1031,6 @@ class K15Mixin:
 
     def prop_leave(self):
         pass
-
-    def load_rules(self):
-        t = self.rule_tree
-        t.delete(*t.get_children())
-        for rid, r in sorted(learning.load(self.ROOT)['regeln'].items(), key=lambda kv: kv[1].get('erstellt', '') if isinstance(kv[1], dict) else '', reverse=True):
-            if not isinstance(r, dict):
-                continue
-            effect = r.get('muster') or r.get('beschriftung') or (cats.label(self.config_data, r['route']) if r['route'] in self.config_data['routes']
-                                         else r['route'])
-            t.insert('', 'end', iid=rid, values=(RULE_KINDS.get(r['art'], r['art']), r['aussteller'], r.get('dokumentart', ''), effect,
-                                                 'ja' if r.get('aktiv') else 'nein', r.get('erstellt', '')[:19]))
-
-    def rule_revoke(self):
-        sel = self.rule_tree.selection()
-        if sel and messagebox.askyesno('Regel widerrufen', 'Regel widerrufen? Bereits abgelegte Dokumente bleiben unveraendert.'):
-            try:
-                learning.revoke_rule(self.ROOT, sel[0])
-                self.load_rules()
-            except Exception as exc:
-                self.error(exc)
-
-    def rule_change(self):
-        sel = self.rule_tree.selection()
-        if not sel:
-            return
-        rule = learning.load(self.ROOT)['regeln'][sel[0]]
-        if rule['art'] not in RULE_KINDS:       # after a rollback
-            self.error(ValueError('Diese Regel stammt von einer neueren Version und kann hier nur widerrufen werden.'))
-            return
-        change = {name_pattern.KIND: self.change_pattern, date_rule.KIND: self.change_label}.get(rule['art'])
-        if change:
-            try:
-                change(sel[0], rule)
-                self.load_rules()
-            except Exception as exc:
-                self.error(exc)
-            return
-        target = choose_category(self, self.config_data, 'Regel aendern: neue Kategorie waehlen')
-        if target and confirm_category_rule(self.config_data, [(rule['aussteller'], rule['dokumentart'], target)]):
-            try:
-                learning.change_rule(self.ROOT, sel[0], target)
-                self.load_rules()
-            except Exception as exc:
-                self.error(exc)
 
 
 class CategoryChooser(tk.Toplevel):

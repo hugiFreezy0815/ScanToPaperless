@@ -2930,6 +2930,7 @@ def k16_tests(base, scan, core, rules):
     import ki_scan_bestand as best
     import ki_scan_db as kdb
     import ki_scan_learning as learning
+    import rule_changes
     pub = patch.object(scan, 'publish', portable_publish) if _os.name != 'nt' else contextlib.nullcontext()
 
     def new_root(t):
@@ -2991,7 +2992,7 @@ def k16_tests(base, scan, core, rules):
         assert b1 and b1.exists() and kdb.daily(root) is None and kdb._verify(b1)       # einmal je Tag
         with base.CorrectionJournal(root).transaction('test', 'Regel 2') as tx:
             r2 = learning.create_rule(tx, learning.GENERAL, 'Andere AG', '', 'bank')
-        c3 = learning.revoke_rule(root, r1)
+        c3 = rule_changes.revoke(root, r1, 'Test')
         base.CorrectionJournal(root).undo(c3)                                         # nach der Sicherung: aus und wieder an
         with patch.dict(kdb.KEEP, {'manuell': 2}):
             for _ in range(3):
