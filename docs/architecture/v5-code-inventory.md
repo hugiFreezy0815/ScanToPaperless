@@ -122,6 +122,9 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `rule_dialogs` | 26 | Second confirmation, for all kinds of rules | **Reuse** | #9 |
 | `rule_changes` | 115 | Switches rules off and on, revokes and replaces them; each step with time and reason | **Reuse** | #9 |
 | `rule_list_gui` | 115 | The list of rules on the tab Kategorien | **Reuse** | #9 |
+| `review_fields` | 71 | What is open in a document in review, why, and where it stands in the PDF | **Reuse** | #9 |
+| `review_gui` | 481 | The review tab: name and folder first, then the open fields | **Reuse** | #9 |
+| `page_preview` | 114 | Page preview of all windows, marks a text | **Reuse** | #9 |
 | `document_types_gui` | 113 | Tab to edit the list | **Reuse** | #6 |
 | `ki_scan_text_v46` | 81 | Text windows; moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_date` | 91 | Date evidence recognition | **Reuse** | #6 |
@@ -153,10 +156,10 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
-| `ki_scan_gui` | 1250 | Tkinter window: status, review, supplements, names, senders and folders, undo, settings | **Change:** review screen per #9, category confirmation list | #9 |
-| `ki_scan_gui_archive` | 1213 | Archive view **with search**, categories, settings forms | **Change:** remove search view; category list editing | #6, #9 |
+| `ki_scan_gui` | 886 | Tkinter window: status, review, supplements, names, senders and folders, undo, settings | **Change:** review screen per #9, category confirmation list | #9 |
+| `ki_scan_gui_archive` | 1161 | Archive view **with search**, categories, settings forms | **Change:** remove search view; category list editing | #6, #9 |
 | `ki_scan_gui_reanalysis` | 794 | Archive re-analysis, database maintenance | **Reuse** | #11, #15 |
-| `ki_scan_actions` | 922 | Correction transactions, review processing, undo with conflict detection | **Reuse** | #9 |
+| `ki_scan_actions` | 870 | Correction transactions, review processing, undo with conflict detection | **Reuse** | #9 |
 
 ### 3.6 Diagnostics, measurement, tools
 

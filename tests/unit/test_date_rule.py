@@ -276,21 +276,22 @@ class DialogTest(RulesCase):
         self.assertIn('alle Dokumentarten', ask.call_args.args[1])
 
     def test_cancelling_a_confirmation_files_nothing(self) -> None:
-        gui = importlib.import_module('ki_scan_gui')
-        values = {'absender': SENDER, 'dokumentart': 'Kontoauszug', 'dateiname': 'x', 'route': 'bank'}
+        gui = importlib.import_module('review_gui')
+        values = {'absender': SENDER, 'dokumentart': 'Kontoauszug', 'dateiname': 'x', 'route': 'bank',
+                  'datum': '2026-03-31'}
         for answers, filed in (((False, 'P', 'L'), 0), ((True, None, 'L'), 0), ((True, 'P', None), 0),
                                ((True, 'P', 'L'), 1)):
             category, pattern, label = answers
             window = Mock(config_data=self.options[0])
             window.values.return_value = values
+            window.refresh_preview.return_value = None
             window.review_learn.get.return_value = learning.GENERAL
             window.confirm_review_pattern.return_value = pattern
             window.confirm_review_date.return_value = label
-            with self.subTest(answers), patch.object(gui.messagebox, 'askyesno', return_value=True), \
-                    patch.object(gui.messagebox, 'showinfo'), patch.object(gui.cats, 'load_config'), \
+            with self.subTest(answers), patch.object(gui.cats, 'load_config'), \
                     patch.object(gui, 'confirm_category_rule', return_value=category) as confirm, \
                     patch.object(gui.actions, 'finalize_review', return_value=(Path('x.pdf'), 'k')) as finalize:
-                gui.App.archive_review(window)
+                gui.ReviewTab.archive_review(window)
                 window.error.assert_not_called()
                 self.assertEqual(finalize.call_count, filed)
                 self.assertEqual(confirm.call_args.args[1], [(SENDER, '', 'bank')])

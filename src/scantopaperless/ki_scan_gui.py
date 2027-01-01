@@ -6,23 +6,22 @@ Die CMD-Startdateien funktionieren weiterhin; das Fenster startet und stoppt den
 Alle Aenderungen laufen ueber ki_scan_actions (Journal, Rueckgaengig, keine KI).
 """
 import datetime as dt
-import json
 import os
 import subprocess
 import sys
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
-import pymupdf
 from category_review_gui import CategoryReviewWindow
 from document_types_gui import DocumentTypesTab
 from sender_folders_gui import SenderFoldersBox
 from set_aside_gui import SetAsideButtons
 from date_rule_gui import DateRuleDialogs
 from name_pattern_gui import NamePatternDialogs
-from rule_dialogs import confirm_category_rule
 from rule_list_gui import RuleList
 from name_template_gui import NameTemplateRow
+from page_preview import PagePreview
+from review_gui import ReviewTab
 import name_template
 import archive_location
 import ki_scan_actions as actions
@@ -30,16 +29,12 @@ import ki_scan_archive as arc
 import ki_scan_base as base
 import ki_scan_betrieb as betrieb
 import ki_scan_categories as cats
-import ki_scan_learning as learning
 import ki_scan_gui_archive as k15
 import ki_scan_gui_reanalysis as k16
 import ki_scan_bestand as bestand
 import ki_scan_names as names
 import ki_scan_naming as naming
 import ki_scan_ocr as ocr
-import ki_scan_rules as rules
-import ki_scan as scan
-import pdf_check
 
 ROOT = base.ROOT
 PROGRAM = ROOT / 'Programm'
@@ -58,72 +53,6 @@ def open_path(path):
 def run_control(*args, console=True):
     flags = subprocess.CREATE_NEW_CONSOLE if (console and os.name == 'nt') else 0
     return subprocess.Popen([PY, '-B', str(CONTROL), *args], cwd=PROGRAM, creationflags=flags)
-
-
-class PagePreview(ttk.Frame):
-    """Seitenvorschau eines PDFs mit Blaettern (nur Anzeige)."""
-
-    def __init__(self, master):
-        super().__init__(master)
-        nav = ttk.Frame(self)
-        nav.pack(fill='x', side='bottom')      # Blaettern bleibt sichtbar, auch in schmalen Bereichen
-        self.canvas = tk.Label(self, background='#f2f2f2')
-        self.canvas.pack(fill='both', expand=True)
-        ttk.Button(nav, text='<', width=3, command=lambda: self.turn(-1)).pack(side='left')
-        self.label = ttk.Label(nav, text='')
-        self.label.pack(side='left', padx=6)
-        ttk.Button(nav, text='>', width=3, command=lambda: self.turn(1)).pack(side='left')
-        self.path, self.page, self.count, self.image = None, 0, 0, None
-        self.pending, self.box = None, None
-        self.canvas.bind('<Configure>', self.resized)
-
-    def resized(self, event):
-        """K22 (F31): Seite an die verfuegbare Flaeche anpassen (verzoegert, damit Ziehen nicht ruckelt)."""
-        box = (event.width // 20, event.height // 20)
-        if box == self.box:
-            return
-        self.box = box
-        if self.pending:
-            self.after_cancel(self.pending)
-        self.pending = self.after(150, self.redraw)
-
-    def redraw(self):
-        self.pending = None
-        if self.path and Path(self.path).is_file():
-            self.show(self.path, self.page)
-
-    def show(self, path, page=0):
-        self.path, self.page = path, page
-        if not path:
-            self.canvas.configure(image='', text='')
-            self.label.configure(text='')
-            return
-        try:
-            if scan.unsafe_to_open(path):
-                raise ValueError('Not safe to open')
-            with pymupdf.open(path) as doc:
-                if pdf_check.has_oversized_image(doc):
-                    raise ValueError('Image too large')
-                self.count = len(doc)
-                self.page = max(0, min(page, self.count - 1))
-                pg = doc[self.page]
-                width, height = self.canvas.winfo_width(), self.canvas.winfo_height()
-                width = width - 8 if width > 60 else 370
-                height = height - 8 if height > 60 else 520
-                zoom = max(0.2, min(width / max(pg.rect.width, 1), height / max(pg.rect.height, 1), 1.6))
-                pix = pg.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
-        except Exception:   # encrypted, damaged, no PDF or a huge image: never keep showing the previous document
-            self.image = None
-            self.canvas.configure(image='', text='Keine Vorschau: Datei nicht lesbar, passwortgeschuetzt oder Bild zu gross')
-            self.label.configure(text='')
-            return
-        self.image = tk.PhotoImage(data=pix.tobytes('png'))
-        self.canvas.configure(image=self.image, text='')
-        self.label.configure(text=f'Seite {self.page + 1} von {self.count}')
-
-    def turn(self, step):
-        if self.path:
-            self.show(self.path, self.page + step)
 
 
 def split(paned, shares, minimum):
@@ -233,7 +162,7 @@ def scroll_x(widget):
 
 
 class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow, SenderFoldersBox, SetAsideButtons,
-          CategoryReviewWindow, RuleList, k16.K16Mixin, k15.K15Mixin, tk.Tk):
+          CategoryReviewWindow, ReviewTab, RuleList, k16.K16Mixin, k15.K15Mixin, tk.Tk):
     ROOT, PROGRAM = ROOT, PROGRAM
     PagePreviewClass = PagePreview
     split_panes = staticmethod(split)
@@ -492,315 +421,6 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
         days = simpledialog.askinteger('Diagnose', 'Zeitraum in Tagen (1-366):', minvalue=1, maxvalue=366, initialvalue=7, parent=self)
         if days:
             subprocess.Popen([PY, '-B', str(DIAGNOSE), '--tage', str(days), '--root', str(ROOT)], cwd=PROGRAM)
-
-    # ------------------------------------------------------------ Pflichtpruefung (AP6.03-AP6.06, AP6.09, AP6.10)
-    def build_review(self):
-        f = self.tabs['pruefen']
-        left = ttk.Frame(f)
-        left.pack(side='left', fill='y')
-        self.review_list = tk.Listbox(left, width=28, height=10, exportselection=False)   # fuellt die Hoehe
-        self.review_list.pack(fill='y', expand=True)
-        self.review_list.bind('<<ListboxSelect>>', lambda e: self.select_review())
-        self.review_list.bind('<Double-Button-1>', lambda e: self.show_document_details(self.current and self.current['pdf']))
-        scroll_x(self.review_list)
-        # B04: offene Daten und unklare Kategorien getrennt anzeigen
-        self.review_filter = tk.StringVar(value='Alle')
-        fcb = ttk.Combobox(left, textvariable=self.review_filter, state='readonly',
-                           values=['Alle', 'Datum offen', 'Kategorie unklar', 'Uebrige'])
-        fcb.pack(fill='x')
-        fcb.bind('<<ComboboxSelected>>', lambda e: self.load_reviews())
-        ttk.Button(left, text='Aktualisieren', command=self.load_reviews).pack(fill='x')
-        mid = ttk.Frame(f, padding=(10, 0))
-        mid.pack(side='left', fill='y')
-        self.reason = ttk.Label(mid, text='', foreground='#a00000', wraplength=430)
-        self.reason.pack(anchor='w', pady=(0, 6))
-        self.build_set_aside(mid)
-        form = ttk.Frame(mid)
-        form.pack(fill='x')
-        self.fields = {}
-        for row, (key, label) in enumerate((('absender', 'Aussteller'), ('dokumentart', 'Dokumentart'), ('betreff', 'Betreff'),
-                                             ('datum', 'Datum (JJJJ-MM-TT, unbekannt = 00)'))):
-            ttk.Label(form, text=label).grid(row=row, column=0, sticky='w')
-            var = tk.StringVar()
-            if key == 'dokumentart':        # offers the list of document types if it is in use
-                self.review_type_box = box = ttk.Combobox(form, textvariable=var, width=34)
-            else:
-                box = ttk.Entry(form, textvariable=var, width=36)
-            box.grid(row=row, column=1, sticky='we', pady=2)
-            self.fields[key] = var
-        self.unknown_date = tk.BooleanVar()
-        ttk.Checkbutton(form, text='Datum bewusst unbekannt lassen', variable=self.unknown_date).grid(row=4, column=1, sticky='w')
-        routes = actions.route_choices(self.config_data)
-        self.routes = routes
-        mains = sorted({r['haupt'] for r in routes})
-        ttk.Label(form, text='Hauptkategorie').grid(row=5, column=0, sticky='w')
-        self.main_var = tk.StringVar()
-        cb = ttk.Combobox(form, textvariable=self.main_var, values=mains, state='readonly', width=34)
-        cb.grid(row=5, column=1, sticky='w', pady=2)
-        cb.bind('<<ComboboxSelected>>', lambda e: self.update_sub())
-        ttk.Label(form, text='Unterkategorie').grid(row=6, column=0, sticky='w')
-        self.sub_var = tk.StringVar()
-        subrow = ttk.Frame(form)                      # K22 (F31): Knopf neben der Liste statt in dritter Spalte
-        subrow.grid(row=6, column=1, sticky='w', pady=2)
-        self.sub_box = ttk.Combobox(subrow, textvariable=self.sub_var, state='readonly', width=18)
-        self.sub_box.pack(side='left')
-        ttk.Button(subrow, text='Neue Unterkategorie ...', command=self.review_new_category).pack(side='left', padx=(4, 0))
-        ttk.Label(form, text='Fahrzeug / Ordnername').grid(row=7, column=0, sticky='w')
-        self.entity_var = tk.StringVar()
-        self.entity_box = ttk.Combobox(form, textvariable=self.entity_var, width=34)
-        self.entity_box.grid(row=7, column=1, sticky='w', pady=2)
-        ttk.Label(form, text='Zielordner').grid(row=8, column=0, sticky='w')
-        self.target_label = ttk.Label(form, text='', wraplength=420)
-        self.target_label.grid(row=8, column=1, sticky='w')
-        ttk.Label(form, text='Dateiname (ohne .pdf)').grid(row=9, column=0, sticky='w')
-        self.name_var = tk.StringVar()
-        ttk.Entry(form, textvariable=self.name_var, width=36).grid(row=9, column=1, sticky='we', pady=2)
-        # A02: Vorschlag aus der Analyse (nur Anzeige; Anlage erst nach Bestaetigung)
-        self.proposal_label = ttk.Label(form, text='', foreground='#0050a0', wraplength=430)
-        self.proposal_label.grid(row=10, column=0, columnspan=2, sticky='w')
-        self.proposal_button = ttk.Button(form, text='Vorschlag pruefen ...', command=self.review_take_proposal, state='disabled')
-        self.proposal_button.grid(row=12, column=1, sticky='w')
-        # A06: Lernen - Standard nur diese Auswahl
-        ttk.Label(form, text='Kuenftige Scans').grid(row=11, column=0, sticky='w')
-        self.review_learn = tk.StringVar(value='keins')
-        lf = ttk.Frame(form)
-        lf.grid(row=11, column=1, columnspan=2, sticky='w')
-        for key, lab in k15.LEARN:
-            ttk.Radiobutton(lf, text=lab, value=key, variable=self.review_learn).pack(side='top', anchor='w')
-        self.review_pattern = tk.BooleanVar()
-        ttk.Checkbutton(lf, text='Betreff als Namensmuster merken ...', variable=self.review_pattern).pack(side='top', anchor='w')
-        self.review_date = tk.BooleanVar()
-        ttk.Checkbutton(lf, text='Stelle des Datums merken ...', variable=self.review_date).pack(side='top', anchor='w')
-        buttons = ttk.Frame(mid)
-        buttons.pack(fill='x', pady=8)
-        for text, cmd in (('Vorschau', self.preview), ('Ablegen', self.archive_review), ('Dokument oeffnen', lambda: self.current and open_path(self.current['pdf'])),
-                          ('Pruefinfos', self.show_details), ('Teilen ...', self.split_review), ('Erneut analysieren', self.reanalyse),
-                          ('Zuruecklegen ...', self.set_aside_review)):
-            ttk.Button(buttons, text=text, command=cmd).pack(side='left', padx=2)
-        k15.flow(buttons)
-        self.review_preview = PagePreview(f)
-        self.review_preview.pack(side='left', fill='both', expand=True)
-        self.reviews, self.current = [], None
-
-    def load_reviews(self):
-        self.reviews = actions.review_documents(ROOT)
-        flt = self.review_filter.get() if hasattr(self, 'review_filter') else 'Alle'
-        if flt != 'Alle':
-            def kind(r):
-                code = r['grund_code'] or ''
-                if code.startswith('DATUM') or 'DATE' in code:
-                    return 'Datum offen'
-                if code.startswith('KATEGORIE') or r.get('kategorie_vorschlag'):
-                    return 'Kategorie unklar'
-                return 'Uebrige'
-            self.reviews = [r for r in self.reviews if kind(r) == flt]
-        self.review_list.delete(0, 'end')
-        for r in self.reviews:
-            self.review_list.insert('end', f"{r['pdf'].name[:34]}  {r['grund_code']}")
-        self.clear_review()
-
-    def clear_review(self):
-        """K23 (F09): nach Neuladen keine Werte oder Vorschau eines frueheren Dokuments stehen lassen."""
-        self.current = None
-        for var in (*self.fields.values(), self.main_var, self.sub_var, self.entity_var, self.name_var):
-            var.set('')
-        self.unknown_date.set(False)
-        self.review_learn.set('keins')
-        self.review_pattern.set(False)
-        self.review_date.set(False)
-        self.reason.configure(text='')
-        self.show_twin_button()
-        self.target_label.configure(text='')
-        self.proposal_label.configure(text='')
-        self.proposal_button.configure(state='disabled')
-        self.vehicle_in_doc = ''
-        self.review_preview.show(None)
-
-    def update_sub(self):
-        subs = [r for r in self.routes if r['haupt'] == self.main_var.get()]
-        self.sub_box.configure(values=[self.route_label(r) for r in subs])
-        vehicles = sorted(set(rules.known_vehicles(self.config_data, ROOT).values()))
-        self.entity_box.configure(values=vehicles)
-
-    @staticmethod
-    def route_label(r):
-        who = '<Fahrzeug>' if r['entity'] == 'text' else '<Aussteller>'
-        return f"{r['unter'].replace('{entity}', who) or r['haupt']}  [{r['route']}]"
-
-    def selected_route(self):
-        v = self.sub_var.get()
-        return v[v.rfind('[') + 1:-1] if '[' in v else ''
-
-    def select_review(self):
-        sel = self.review_list.curselection()
-        if not sel:
-            return
-        r = self.current = self.reviews[sel[0]]
-        self.reason.configure(text=f"Grund: {r['grund']}")
-        self.show_twin_button()
-        for k, var in self.fields.items():
-            var.set(r['werte'].get(k, ''))
-        if not self.fields['datum'].get():
-            self.fields['datum'].set('0000-00-00')
-        dv = r.get('datum_vorschlag') or {}
-        if dv.get('wert') and self.fields['datum'].get() in ('', '0000-00-00'):
-            # K13-01: erkannter, aber nicht ausreichend belegter Kandidat - zur Bestaetigung vorgeschlagen (nicht uebernommen)
-            self.fields['datum'].set(dv['wert'])
-            self.reason.configure(text=f"Grund: {r['grund']}  |  Datumsvorschlag {dv['wert']} (Seite {dv.get('seite', '?')}) "
-                                       f"bitte am Dokument bestaetigen oder korrigieren")
-        kat = r['kategorie'] or {}
-        prop = r['hindernis'] or {}
-        route = kat.get('route') or ''
-        match = next((x for x in self.routes if x['route'] == route), None)
-        self.main_var.set(match['haupt'] if match else '')
-        self.update_sub()
-        self.sub_var.set(self.route_label(match) if match else '')
-        entity = kat.get('entity') or ''
-        self.entity_var.set(entity)
-        self.vehicle_in_doc = next((v.get('fahrzeug') for rnd in (prop.get('details') or []) for v in rnd.get('vorschlaege', [])
-                                    if v.get('fahrzeug')), '') or ''
-        self.name_var.set('')
-        self.target_label.configure(text='')
-        self.unknown_date.set(False)
-        self.review_learn.set('keins')
-        self.review_pattern.set(False)
-        self.review_date.set(False)
-        p = r.get('kategorie_vorschlag') or {}
-        if p.get('art') == 'neu':
-            self.proposal_label.configure(text=f"Vorschlag neue Unterkategorie: {p.get('haupt') or '?'} / {p.get('name', '')} "
-                                               f"-> {p.get('zielpfad', '')}. Begruendung: {k15.reasons(p)}."
-                                               + (f" Aehnlich: {', '.join(a['name'] for a in p.get('aehnliche', []))}" if p.get('aehnliche') else ''))
-            self.proposal_button.configure(state='normal')
-        elif p.get('art') == 'bestehende':
-            self.proposal_label.configure(text=f"Passende bestehende Kategorie: {cats.label(self.config_data, p.get('route', ''))}")
-            self.proposal_button.configure(state='normal')
-        else:
-            self.proposal_label.configure(text='')
-            self.proposal_button.configure(state='disabled')
-        self.review_preview.show(r['pdf'])
-
-    def values(self):
-        return {'absender': self.fields['absender'].get(), 'dokumentart': self.fields['dokumentart'].get(),
-                'betreff': self.fields['betreff'].get(), 'datum': self.fields['datum'].get().strip() or '0000-00-00',
-                'route': self.selected_route(), 'entity': self.entity_var.get().strip(), 'dateiname': self.name_var.get().strip(),
-                'fahrzeug_dokument': getattr(self, 'vehicle_in_doc', ''), 'datum_bewusst_unbekannt': self.unknown_date.get()}
-
-    def preview(self):
-        if not self.current:
-            return
-        try:
-            v = dict(self.values(), dateiname='')
-            pv = actions.preview_review(ROOT, self.current, v, self.config_data, self.settings)
-            self.target_label.configure(text=archive_location.short_path(ROOT, pv['ordner'])
-                                        + (f"  (Name vorhanden - Ablage als {pv['ablage_name']})" if pv['kollision'] else '')
-                                        + (f"  [{'; '.join(pv['ausnahmen'])}]" if pv.get('ausnahmen') else ''))
-            self.name_var.set(pv['stem'])
-        except Exception as exc:
-            self.error(exc)
-
-    def archive_review(self):
-        if not self.current:
-            return
-        try:
-            if not self.name_var.get():
-                self.preview()
-            v = self.values()
-            if not messagebox.askyesno('Ablegen', f"Ablegen nach\n{self.target_label.cget('text')}\nals {v['dateiname']}.pdf ?"):
-                return
-            regel = None if self.review_learn.get() == 'keins' else self.review_learn.get()
-            if regel and not v['route']:
-                raise ValueError('Fuer diese Regel bitte zuerst eine Kategorie waehlen.')
-            if regel and not confirm_category_rule(self.config_data, [(
-                    v['absender'].strip(), v['dokumentart'].strip() if regel == learning.SPECIFIC else '', v['route'])]):
-                return
-            pattern = self.confirm_review_pattern(v) if self.review_pattern.get() else ''
-            label = self.confirm_review_date(v) if pattern is not None and self.review_date.get() else ''
-            if pattern is None or label is None:
-                return
-            dest, corr = actions.finalize_review(ROOT, self.current, v, self.config_data, self.settings, regel=regel, muster=pattern,
-                                                 beschriftung=label)
-            self.config_data = cats.load_config(ROOT, self.settings)
-            messagebox.showinfo('Abgelegt', f'{dest.name}\nKorrektur {corr} (rueckgaengig im Bereich Korrekturen).')
-            self.load_reviews()
-            self.review_preview.show(None)
-        except Exception as exc:
-            self.error(exc)
-
-    def select_route(self, rid):
-        self.routes = actions.route_choices(self.config_data)
-        match = next((x for x in self.routes if x['route'] == rid), None)
-        if match:
-            self.main_var.set(match['haupt'])
-            self.update_sub()
-            self.sub_var.set(self.route_label(match))
-
-    def review_new_category(self, haupt=None, name='', ordner=''):
-        rid = self.cat_new(haupt or self.main_var.get() or None, name, ordner)
-        if rid:
-            self.select_route(rid)
-
-    def review_take_proposal(self):
-        """A02: Bestehende verwenden / Neu anlegen / Aendern / Zur Pruefung - Standard einmalige Bestaetigung."""
-        p = (self.current or {}).get('kategorie_vorschlag') or {}
-        if p.get('art') == 'bestehende':
-            if messagebox.askyesno('Vorschlag', 'Bestehende Kategorie verwenden?\n' + cats.label(self.config_data, p['route'])):
-                self.select_route(p['route'])
-            return
-        if p.get('art') != 'neu':
-            return
-        ans = messagebox.askyesnocancel('Vorschlag neue Unterkategorie',
-                                        f"{p.get('haupt') or '?'} / {p.get('name')}\nZielpfad: {p.get('zielpfad', '')}\n"
-                                        f"Begruendung: {k15.reasons(p)}\n"
-                                        + (f"Aehnliche Eintraege: {', '.join(a['name'] for a in p.get('aehnliche', []))}\n" if p.get('aehnliche') else '')
-                                        + '\nJa = so neu anlegen, Nein = vor dem Anlegen aendern, Abbrechen = zur Pruefung lassen')
-        if ans is None:
-            return
-        if ans and p.get('haupt') and p.get('ordner') and not p.get('aehnliche'):
-            try:
-                rid, _ = cats.create(ROOT, p['haupt'], p['name'], p['ordner'])
-                self.after_category_change()
-                self.select_route(rid)
-            except Exception as exc:
-                self.error(exc)
-        else:
-            self.review_new_category(p.get('haupt') or None, p.get('name', ''), p.get('ordner', ''))
-
-    def show_details(self):
-        if not self.current:
-            return
-        d = self.current['daten']
-        info = {'grund': d.get('grund'), 'eskalation': d.get('eskalation'), 'freigabe_hindernis': d.get('freigabe_hindernis'),
-                'identitaet': d.get('identitaet'), 'teilergebnisse': d.get('teilergebnisse'),
-                'ocr_widersprueche': (d.get('ocr') or {}).get('freigabe_widersprueche'), 'herkunft': d.get('herkunft'),
-                'pruefprotokoll': d.get('pruefprotokoll')}
-        win = tk.Toplevel(self)
-        win.title('Pruefinformationen')
-        t = tk.Text(win, width=110, height=40, wrap='word')
-        t.pack(fill='both', expand=True)
-        t.insert('end', json.dumps(info, ensure_ascii=False, indent=1))
-
-    def split_review(self):
-        if not self.current:
-            return
-        text = simpledialog.askstring('Teilen', 'Startseiten der Teile, z.B. 1,3,5 (erste Seite = 1):', parent=self)
-        if not text:
-            return
-        try:
-            parts = actions.manual_split(ROOT, self.current['pdf'], [int(x) for x in text.replace(' ', '').split(',')])
-            messagebox.showinfo('Geteilt', f'{len(parts)} Teile in 02_Pruefen.')
-            self.load_reviews()
-        except Exception as exc:
-            self.error(exc)
-
-    def reanalyse(self):
-        if self.current and messagebox.askyesno('Erneut analysieren', 'Erneute Analyse anfordern? Das Dokument bleibt unveraendert an '
-                                                                    'seinem Ort. Das neue Ergebnis erscheint im Tab "Erneute Analyse" '
-                                                                    'und wird erst nach Ihrer Bestaetigung uebernommen.'):
-            try:
-                actions.request_reanalysis(ROOT, self.current['pdf'])
-                self.load_reviews()
-            except Exception as exc:
-                self.error(exc)
 
     # ------------------------------------------------------------ Erneute Analyse (AP6.09, R11)
     REQ_STATES = {'angefordert': 'wartet auf Analyse', 'ergebnis_bereit': 'Ergebnis bereit', 'uebernommen': 'uebernommen',
