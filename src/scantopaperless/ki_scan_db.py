@@ -421,11 +421,13 @@ def documents(target, with_text=True):
 
 
 def confirmed_vehicles(target):
-    """The vehicles of the filed documents whose category the user or a rule has confirmed."""
+    """The vehicles of the filed documents whose category the user or a rule has confirmed, not only the model."""
     with connect(target) as con:
         return [r['entity'] for r in con.execute(
             "SELECT DISTINCT json_extract(xmp, '$.entity') AS entity FROM dokumente WHERE entity <> '' "
-            "AND json_extract(xmp, '$.categoryStatus') = 'confirmed' ORDER BY entity")]
+            "AND json_extract(xmp, '$.categoryStatus') = 'confirmed' "
+            "AND (json_extract(xmp, '$.categorySource') IN ('manuell', 'regel', 'regel_geprueft') "
+            "OR ',' || json_extract(xmp, '$.manualFields') || ',' LIKE '%,kategorie,%') ORDER BY entity")]
 
 
 def document_stamps(target):

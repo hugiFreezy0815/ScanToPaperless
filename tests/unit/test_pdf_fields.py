@@ -95,13 +95,37 @@ class PdfTest(folders.Pipeline):
         rules = importlib.import_module('ki_scan_rules')
         config = self.options[0]
         route = next(k for k, r in config['routes'].items() if r.get('entity') == 'text')
-        review = self.core.CategoryReview('KEINE_PASSENDE_KATEGORIE', [], {'route': route, 'entity': 'Korvi-4KT'})
+        review = self.core.CategoryReview('KEINE_PASSENDE_KATEGORIE', [], {'route': route, 'entity': 'Fremder-Wagen'})
         with patch.object(self.core, 'category', side_effect=review):
             pdf = self.process(folders.STATEMENT)
+        self.assertEqual(self.scan.read_xmp(pdf)['entity'], 'Fremder-Wagen')
         listed = set(rules.known_vehicles(config))
-        self.assertEqual(set(rules.known_vehicles(config, self.root)), listed)
+        self.assertEqual(set(rules.known_vehicles(config, self.root)), listed, 'proposal')
+        pages = [[*(line.replace('31. Maerz', '30. April').replace('Maerz', 'April') for line in page), 'Zenit Quasar']
+                 for page in folders.STATEMENT['pages']]
+        with patch.object(self.core, 'category', side_effect=lambda _pages, index, *_: {
+                **index, 'route': route, 'entity': 'Zenit Quasar'}):
+            by_model = self.process({**folders.STATEMENT, 'pages': pages}, date='2026-04-30',
+                                    subject=folders.STATEMENT['model']['subject'].replace('Maerz', 'April'))
+        xmp = self.scan.read_xmp(by_model)
+        self.assertEqual([xmp.get(k) for k in ('entity', 'categoryStatus', 'categorySource')],
+                         ['Zenit-Quasar', 'confirmed', 'ki'])
+        self.assertEqual(set(rules.known_vehicles(config, self.root)), listed, 'only the model')
         self.correct(pdf, route=route, entity='Muster-Wagen')
         self.assertEqual(set(rules.known_vehicles(config, self.root)) - listed, {'Muster Wagen'})
+
+    def test_who_confirms_a_vehicle(self) -> None:
+        kdb = importlib.import_module('ki_scan_db')
+        cases = {'User': ('confirmed', 'manuell', ''), 'Correction': ('confirmed', 'ki', 'betreff,kategorie'),
+                 'Rule': ('confirmed', 'regel', ''), 'Checked rule': ('confirmed', 'regel_geprueft', ''),
+                 'Model': ('confirmed', 'ki', 'keine'), 'Other field': ('confirmed', 'ki', 'absender,betreff'),
+                 'Hint': ('confirmed', 'hinweis_geprueft', ''), 'Open': ('unconfirmed', 'manuell', 'kategorie')}
+        kdb.put_documents(self.root, [
+            {'rel': f'{name}.pdf', 'xmp': {'entity': name, 'categoryStatus': status, 'categorySource': source,
+                                           'manualFields': fields}}
+            for name, (status, source, fields) in cases.items()] + [{'rel': 'old.pdf', 'xmp': {
+                'entity': 'No source', 'categoryStatus': 'confirmed'}}])
+        self.assertEqual(kdb.confirmed_vehicles(self.root), ['Checked rule', 'Correction', 'Rule', 'User'])
 
     def test_control_characters_do_not_keep_a_document_from_being_filed(self) -> None:
         settled = self.core.refresh_status
