@@ -1743,7 +1743,8 @@ def proposed(root, row, config, settings):
         try:
             _folder, stem, fields = sender_destination(root, row, cfg, settings)
         except (ValueError, KeyError) as exc:
-            note_name_problem(row, exc)
+            if not row.get('freigabe'):         # another reason for a review, such as hidden text, stays visible
+                note_name_problem(row, exc)
             return False, '', ''
         return fields['archiveStatus'] == 'assigned', fields['archivePath'], stem
     try:

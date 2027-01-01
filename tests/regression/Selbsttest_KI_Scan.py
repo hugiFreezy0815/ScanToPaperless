@@ -481,16 +481,18 @@ def main():
                     'Status mit Zeit je Dokument; Dateiname/XMP der Testkopien nicht als Eingabe; Testkopien unveraendert; '
                     'Seite-1-Start mit Erweiterung auf Seiten 1-2 vor 27b')
 
-        # --- R16: Auswertung - scheitert nur der Dateiname (R12), bleibt der bestimmte Archivpfad sichtbar
+        # --- R16: Auswertung - scheitert nur der Dateiname (R12), ist das der Grund; ein anderer Grund bleibt stehen
         long_subject = 'Monatsrechnung ' + ' '.join(f'Leistungsposition{i:02d}' for i in range(14))
         idx16 = {'absender': 'Mustertel AG', 'dokumentart': 'Monatsrechnung', 'betreff': long_subject, 'datum': '2026-12-01',
                  'precision': 'day', 'date_status': 'DATE_VALID'}
         row16 = {'status': 'IDENTITY_VALID', 'index': idx16, 'classified': {**idx16, 'route': 'wohnen_telekom', 'entity': None},
                  '_source': 'Mustertel AG ' + long_subject}
         set16 = base.load_settings(root)
-        auto16, rel16, stem16 = scan.proposed(root, row16, scan.runtime_config(root, set16), set16)
-        assert not auto16 and rel16 == '' and stem16 == '' and row16['freigabe']['code'] == 'PFAD_ZU_LANG', (rel16, row16)
-        ok('R16', 'Auswertung: Dateiname zu lang -> Grund PFAD_ZU_LANG')
+        for sichtbar, grund in ((True, 'PFAD_ZU_LANG'), (False, 'TEXT_VERBORGEN')):
+            row = dict(row16, sender_confirmed=True, text_visible=sichtbar)
+            assert scan.proposed(root, row, scan.runtime_config(root, set16), set16) == (False, '', ''), row
+            assert row['freigabe']['code'] == grund, (grund, row)
+        ok('R16', 'Auswertung: Dateiname zu lang -> Grund PFAD_ZU_LANG; verborgener Text bleibt der Grund')
 
         # --- Abnahmetest A: Korvi-Rechnung ohne KI ablegen
         reviews = actions.review_documents(root)
@@ -1829,6 +1831,9 @@ def k8_tests(base, core, rules, scan, args):
              ('k9_fall2', head + ['Korvi 4KT', 'Marke: Korvi', 'Modell: 4KT', 'Variante: Basis', 'Variante: Premium'], 'Korvi 4KT', None),
              ('pos_felder', head + ['Marke: Korvi', 'Modell: 4KT', 'Ausfuehrung: Privilege Launch Edition AWD', 'Kaufpreis CHF 55000.00'],
               full, 'Korvi-4KT')]
+    # nicht belegt: das Fahrzeug der KI steht nur als unbestaetigter Vorschlag in den Metadaten
+    vorschlag = {'neg_bmw_glc': 'BMW GLC', 'neg_korvi_7x': 'Korvi 4KT', 'neg_variante': 'Korvi-4KT',
+                 'k9_fall1': 'Korvi-4KT', 'k9_fall2': 'Korvi-4KT'}
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K8-', ignore_cleanup_errors=True) as tmp, ExitStack() as st:
         if args.portable:
             st.enter_context(patch.object(scan, 'publish', portable_publish))
@@ -1848,8 +1853,8 @@ def k8_tests(base, core, rules, scan, args):
             assert len(abgelegt) == 1 and not review, (name, abgelegt, review)    # die Kategorie haelt keine Ablage auf (D-13)
             assert abgelegt[0].parent == archiv / 'Autohaus Muster' and '2026-11-30' in abgelegt[0].name, abgelegt
             x = scan.read_xmp(abgelegt[0])
-            assert (x['categoryStatus'], x['entity'] if want else '') == (('confirmed', want) if want else ('unconfirmed', '')), \
-                (name, x)
+            assert (x['categoryStatus'], x['entity']) == (('confirmed', want) if want else ('unconfirmed', vorschlag[name])), (name, x)
+            assert abgelegt[0].name == '2026-11-30_Autohaus-Muster_Rechnung-Fahrzeugkauf.pdf', abgelegt    # ohne Fahrzeug
     ok('R21', 'Fahrzeug: Marke, Modell und Variante nur aus EINEM Eintrag (Wortfolge, Tabellenzeile, Feldblock); keine Kombination '
               'verschiedener Fahrzeuge (BMW X3 + Mercedes GLC -> kein BMW GLC; Korvi 7X/Leerzeile/4KT; Variante des 7X nicht dem 4KT); '
               'mehrere Modelle oder doppelte Felder -> FAHRZEUG_MEHRDEUTIG ohne Freigabe; Beilagen und Leerzeilen/Seitengrenzen trennen; '
