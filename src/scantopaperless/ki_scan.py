@@ -1613,9 +1613,10 @@ def proposed(root, row, config, settings):
     try:
         _folder, stem, fields = destination(root, row, config, settings)
     except (ValueError, KeyError) as exc:
-        code = 'PFAD_ZU_LANG' if 'Path budget' in str(exc) else 'DATEINAME_FEHLER'
-        row['freigabe'] = {'code': code, 'text': 'Dateiname ohne Informationsverlust zu lang fuer den Pfad'
-                           if code == 'PFAD_ZU_LANG' else 'Dateiname nicht bildbar'}
+        if not row.get('freigabe'):         # another reason for a review, such as hidden text, stays visible
+            code = 'PFAD_ZU_LANG' if 'Path budget' in str(exc) else 'DATEINAME_FEHLER'
+            row['freigabe'] = {'code': code, 'text': 'Dateiname ohne Informationsverlust zu lang fuer den Pfad'
+                               if code == 'PFAD_ZU_LANG' else 'Dateiname nicht bildbar'}
         return False, '', ''
     return fields['archiveStatus'] == 'assigned', fields['archivePath'], stem
 
