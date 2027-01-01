@@ -217,6 +217,12 @@ class LocationTest(Base):
         with self.assertRaises(self.installer.InstallError):
             self.installer.inventar(self.root)
 
+    def test_inventory_of_an_old_version(self) -> None:
+        self.file.unlink()
+        files = self.installer.inventar(self.root)
+        self.assertIn('Programm/ki_scan.py', files)
+        self.assertFalse([name for name in files if name.startswith('(Archivordner)')])
+
     def test_interrupted_write_leaves_no_damaged_file(self) -> None:
         path = self.root / 'Programm' / 'new.json'
         with patch.object(self.installer.os, 'replace', side_effect=OSError), self.assertRaises(OSError):

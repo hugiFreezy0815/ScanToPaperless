@@ -189,7 +189,7 @@ def inventar(root):
     Ein eigener Archivordner gehoert dazu; seine Dateien stehen unter ARCHIVE_AREA."""
     out = _inventar(root)
     try:
-        if location().is_separate(root):
+        if (Path(root) / 'Programm' / location().FILE).is_file():     # eine alte Version hat noch keinen
             out.update({f'{ARCHIVE_AREA}/{rel}': h for rel, h in _inventar(location().folder(root)).items()})
     except location().ArchiveLocationError as exc:
         raise InstallError(f'{exc} Bestandsvergleich nicht moeglich.') from exc
