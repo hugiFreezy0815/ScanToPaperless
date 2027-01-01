@@ -52,9 +52,9 @@ def prepare(root, sender, folder, tx=None):
     return current
 
 
-def recorded(root, sender):
-    """The folder that a sender has now, or None."""
-    return _own(_load(root)['folders'], sender, _registry(root))
+def recorded(root, sender, registry=None):
+    """The folder that a sender has now, or None; with `registry`, the one it would have with these names."""
+    return _own(_load(root)['folders'], sender, registry or _registry(root))
 
 
 def record(root, sender, folder, tx=None):

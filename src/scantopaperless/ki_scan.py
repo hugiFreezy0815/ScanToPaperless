@@ -1510,6 +1510,7 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
         return 0
     settings0 = load_settings(root)
     config = runtime_config(root, settings0)
+    confirmed_rules = learning.Context(root, settings0, config, hints=False) if settings0.get('kategorie_wiederverwenden') else None
     done = 0
     for rec in pending:
         if (limit is not None and done >= limit) or (stop is not None and stop()):
@@ -1550,7 +1551,7 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
                 if rec.get('felder') == ['datum']:
                     analyse_date_only(items, rec, config, call, settings, reporter)
                 else:
-                    analyse_items(items, config, call, registry, settings, lambda it: reporter.event, reporter, None, token)
+                    analyse_items(items, config, call, registry, settings, lambda it: reporter.event, reporter, confirmed_rules, token)
                     check_document_type(items[0], config['_document_types'])
                     apply_name_pattern(items[0], config)
             row = items[0]['row']

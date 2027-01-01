@@ -403,8 +403,12 @@ class Registry:
         self.validate()
 
     def confirm_separate(self, new, existing):
-        """`new` ist ein anderer Absender als der bestehende Eintrag `existing` (bestaetigt)."""
+        """`new` ist ein anderer Absender als der bestehende Eintrag `existing` (bestaetigt). War `new` bisher eine
+        Schreibweise von `existing`, endet diese Zuordnung (#9)."""
         dst = self._require_entry(existing, 'Bekannter Absender')
+        spellings = self.senders[dst]['varianten']
+        for spelling in [v for v in spellings if fold(v) == fold(new) != fold(dst)]:
+            del spellings[spelling]
         if fold(new) == fold(dst) or self.entry_of(new) == dst:
             raise NamesError(f'"{new}" ist bereits demselben Eintrag "{dst}" zugeordnet; zuerst trennen nicht moeglich')
         own = self.entry_of(new)

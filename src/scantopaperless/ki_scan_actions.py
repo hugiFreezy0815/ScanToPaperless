@@ -670,7 +670,7 @@ def short_name_preview(root, sender, short, settings, kind='Rechnung', subject='
     return f'2026-01-31_{part}_{naming.clean(subject, 10_000)}.pdf', how
 
 
-def set_short_name(root, sender, short):
+def set_short_name(root, sender, short, reason=''):
     """Kurzname setzen (short leer = entfernen). Transaktion im Korrekturjournal, rueckgaengig moeglich.
     Wirkt nur fuer kuenftige Dateinamen; bestehende Dateien werden nicht umbenannt."""
     _check(root)
@@ -695,16 +695,16 @@ def set_short_name(root, sender, short):
                                     'XMP behalten den vollen Namen. Bestehende Dateien werden nicht umbenannt.',
            'eintraege': dict(sorted(entries.items(), key=lambda kv: naming.fold(kv[0])))}
     with base.CorrectionJournal(root).transaction('kurzname', ('Kurzname ' + sender + ' -> ' + short) if short
-                                                   else ('Kurzname entfernt: ' + sender)) as tx:
+                                                   else ('Kurzname entfernt: ' + sender), grund=reason) as tx:
         tx.json_file(path, lambda: base.atomic_json(path, new))
         return tx.id
 
 
-def register_action(root, action, *args, override=False):
+def register_action(root, action, *args, override=False, reason=''):
     """Registeraenderung als Transaktion. Rueckgaengig nur, wenn das Register seither unveraendert ist (R08)."""
     _check(root)
     path = Path(root) / 'Programm' / base.NAMES_FILE
-    with base.CorrectionJournal(root).transaction('register', action + ': ' + ' | '.join(args)) as tx:
+    with base.CorrectionJournal(root).transaction('register', action + ': ' + ' | '.join(args), grund=reason) as tx:
         def write():
             reg = names.Registry.load(path)
             fn = {'gleich': reg.confirm_same, 'getrennt': reg.confirm_separate, 'umbenennen': reg.rename_sender,
