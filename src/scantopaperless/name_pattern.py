@@ -54,26 +54,19 @@ def create(tx, sender, kind, pattern, replaces=''):
     pattern = ' '.join(pattern.split())
     if text := problem(pattern):
         raise ValueError(text)
-    new = learning.new_id()
-    for rid, old in rules(learning.load(tx.journal.root)).items():
-        same = learning.key(old['aussteller'], old['dokumentart']) == learning.key(sender, kind)
-        if rid == replaces or same and _fixed(old['muster']) == _fixed(pattern):
-            tx.db_set('regeln', rid, {**old, 'aktiv': False, 'ersetzt_durch': new})
-    tx.db_set('regeln', new, {'art': KIND, 'aussteller': sender, 'dokumentart': kind, 'muster': pattern, 'aktiv': True,
-                              'erstellt': learning.now(), 'korrektur': tx.id, 'ersetzt_durch': None})
-    return new
+    return learning.store_rule(tx, {'art': KIND, 'aussteller': sender, 'dokumentart': kind, 'muster': pattern},
+                               lambda old: _fixed(old['muster']) == _fixed(pattern), replaces)
 
 
-def find(patterns, index, pages, registry, types=None):
+def find(patterns, index, pages, scope):
     """What the patterns mean for a document with these values: None, or a dict with `status` "angewendet" or "zweifel".
 
     "angewendet" comes with the new subject (`betreff`), "zweifel" with the reason for the review (`text`)."""
     sender, kind, subject = index['absender'], index['dokumentart'], index['betreff']
-    own = {rid: r for rid, r in patterns.items() if _same_sender(r['aussteller'], sender, registry)
-           and _same_type(r['dokumentart'], kind, types)}
+    own = {rid: r for rid, r in patterns.items() if scope.covers(r, sender, kind)}
     if not own:
         return None
-    terms = _terms(kind, types)
+    terms = _terms(kind, scope.types)
     named, text = _plain(subject), _plain(' '.join(pages))
     other = {w for w in named - NEUTRAL - _plain(sender) - terms if not w.isdigit()}
     fits, possible = {}, {}
@@ -153,19 +146,6 @@ def _terms(kind, types):
     entry = types.match(kind) if types else None
     words = _plain(' '.join([kind, *([entry['name'], *entry['synonyms']] if entry else [])]))
     return words | {start + word for start in FREQUENCY for word in words}
-
-
-def _same_sender(one, other, registry):
-    """Also after the sender was renamed: the old name stays a spelling of it."""
-    return learning.sender_key(registry.entry_of(one) or one) == learning.sender_key(registry.entry_of(other) or other)
-
-
-def _same_type(one, other, types):
-    """Also after the type was renamed or merged: the old name stays a synonym."""
-    if learning.key('', one) == learning.key('', other):
-        return True
-    found = [types.match(kind) for kind in (one, other)] if types else [None]
-    return None not in found and found[0]['name'] == found[1]['name']
 
 
 def example(pattern, subject):

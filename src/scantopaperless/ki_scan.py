@@ -13,6 +13,7 @@ Dateinamen nach AP5, Duplikaterkennung (AP5.10), Ergaenzungsliste fuer offene Da
 import csv
 from collections import Counter
 import datetime as dt
+import functools
 import json
 import logging
 import os
@@ -31,6 +32,7 @@ import zxingcpp
 from PIL import Image
 import archive_location
 import archive_routing as archive
+import date_rule
 import filing_decision
 import hidden_text
 import name_pattern
@@ -54,6 +56,7 @@ import possible_duplicates
 import document_types
 import history
 from analysis_basics import SMALL, LARGE
+from rule_scope import Scope
 
 VERSION = base.VERSION
 ROOT = base.ROOT
@@ -197,7 +200,10 @@ def runtime_config(root, settings):
     config = cats.load_config(root, settings)
     config['_root'] = Path(root)
     config['_document_types'] = document_types.load(root)
-    config['_name_patterns'] = name_pattern.rules(learning.load(root))
+    learned = learning.load(root)
+    config['_rule_scope'] = Scope.load(root)
+    config['_name_patterns'] = name_pattern.rules(learned)
+    config['_date_rules'] = functools.partial(date_rule.find, date_rule.rules(learned), config['_rule_scope'])
     config['_fahrzeugvarianten'] = settings.get('fahrzeugvarianten', 'pruefen')
     return config
 
@@ -604,13 +610,13 @@ def check_document_type(item, types, payroll=False):
             check_date(row)
 
 
-def apply_name_pattern(item, config, registry):
+def apply_name_pattern(item, config):
     """Give a document that could be filed the subject that the user confirmed for its sender and type (#9)."""
     row = item['row']
     if row['status'] not in core.VALID or not config['_name_patterns']:
         return
     index = row['index']
-    found = name_pattern.find(config['_name_patterns'], index, item['pages'], registry, config['_document_types'])
+    found = name_pattern.find(config['_name_patterns'], index, item['pages'], config['_rule_scope'])
     if not found:
         return
     row['namensmuster'] = found
@@ -734,13 +740,13 @@ def analyse_date_only(items, rec, config, call, settings, reporter):
     model_id = core.LARGE if strategy == 'nur_27b' else core.SMALL
     if isinstance(call, model.Model):
         call.begin_document(teil=item['n'], phase='A', grund='NUR_DATUM')
-    core.run_date(item, model_id, call, reporter.event, True, limited=limited)
+    core.run_date(item, model_id, call, reporter.event, True, limited=limited, confirmed=config['_date_rules'])
     if strategy == '9b_dann_27b' and index.get('date_status') != 'DATE_VALID' \
             and index.get('date_grund') not in core.NO_DATE_ESCALATION:
         stages.append('27b')
         if isinstance(call, model.Model):
             call.begin_document(teil=item['n'], phase='B', grund='DATUM_OFFEN')
-        core.run_date(item, core.LARGE, call, reporter.event, True, limited=limited)
+        core.run_date(item, core.LARGE, call, reporter.event, True, limited=limited, confirmed=config['_date_rules'])
     reporter.finish_doc()
     valid = index.get('date_status') == 'DATE_VALID'
     item['row'].update(status='IDENTITY_VALID' if valid else 'IDENTITY_VALID_DATE_PENDING',
@@ -1349,7 +1355,7 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                     n, row, best = item['n'], item['row'], item['best']
                     try:
                         check_document_type(item, config['_document_types'], profiles['lohnabrechnung'])
-                        apply_name_pattern(item, config, registry)
+                        apply_name_pattern(item, config)
                         if row['status'] not in core.VALID:
                             raise core.Review('Identity or OCR requires review')
                         with timer.step('dateiname'):
@@ -1546,7 +1552,7 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
                 else:
                     analyse_items(items, config, call, registry, settings, lambda it: reporter.event, reporter, None, token)
                     check_document_type(items[0], config['_document_types'])
-                    apply_name_pattern(items[0], config, registry)
+                    apply_name_pattern(items[0], config)
             row = items[0]['row']
             a = row.get('index') or {}
             filed_under = (rec.get('alt') or {}).get('absender', '') if rec.get('bereich') == 'archiv' else ''

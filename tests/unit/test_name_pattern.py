@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src' / 'scantopape
 import test_sender_folders as folders  # noqa: E402 - found through the path added above
 
 name_pattern = importlib.import_module('name_pattern')
+rule_scope = importlib.import_module('rule_scope')
 document_types = importlib.import_module('document_types')
 names = importlib.import_module('ki_scan_names')
 SENDER, STATEMENT = folders.SENDER, folders.STATEMENT
@@ -64,8 +65,8 @@ class FindTest(unittest.TestCase):
                   for n, p in enumerate(patterns)}
         index = {'absender': options.get('sender', INSURER), 'dokumentart': options.get('kind', 'Rechnung'),
                  'betreff': subject}
-        return name_pattern.find(stored, index, [text], options.get('registry', registry()), options.get('types')) \
-            or {'status': ''}
+        scope = rule_scope.Scope(options.get('registry', registry()), options.get('types'))
+        return name_pattern.find(stored, index, [text], scope) or {'status': ''}
 
     def test_different_wording_gives_the_same_subject(self) -> None:
         text = 'Muster Versicherung\nHausratversicherung\nRechnung 2026'
@@ -239,6 +240,7 @@ class WindowTest(PipelineCase):
     def test_changed_pattern_replaces_the_old_one(self) -> None:
         self.learn('Girokonto {Zeitraum}')
         learning, dialogs = importlib.import_module('ki_scan_learning'), self.dialogs
+        rule_dialogs = importlib.import_module('rule_dialogs')
         window = dialogs.NamePatternDialogs()
         window.ROOT = self.root
         [(rid, rule)] = learning.load(self.root)['regeln'].items()
@@ -248,24 +250,24 @@ class WindowTest(PipelineCase):
                                             [('Giro {Zeitraum}', True), ('Girokonto {Zeitraum}', False)])):
             with self.subTest(answers, confirmed=confirmed), \
                     patch.object(dialogs.simpledialog, 'askstring', side_effect=answers), \
-                    patch.object(dialogs.messagebox, 'askyesno', return_value=confirmed):
+                    patch.object(rule_dialogs.messagebox, 'askyesno', return_value=confirmed):
                 window.change_pattern(rid, rule)
                 self.assertEqual(self.rules(), stored)
         with patch.object(dialogs.simpledialog, 'askstring', return_value='Anders'), \
-                patch.object(dialogs.messagebox, 'askyesno', return_value=True), \
+                patch.object(rule_dialogs.messagebox, 'askyesno', return_value=True), \
                 self.assertRaisesRegex(ValueError, 'gilt nicht mehr'):
             window.change_pattern(rid, rule)
 
     def test_confirmation_shows_scope_and_example(self) -> None:
         self.process({**STATEMENT, 'setup': {}})
-        dialogs = self.dialogs
+        dialogs, rule_dialogs = self.dialogs, importlib.import_module('rule_dialogs')
         window = dialogs.NamePatternDialogs()
         window.ROOT = self.root
         [window.current] = self.actions.review_documents(self.root)
         window.config_data, window.settings = self.options
         values = {**window.current['werte'], 'route': '', 'entity': '', 'dateiname': 'x'}
         with patch.object(dialogs.simpledialog, 'askstring', return_value='Giro {Jahr}'), \
-                patch.object(dialogs.messagebox, 'askyesno', return_value=True) as ask:
+                patch.object(rule_dialogs.messagebox, 'askyesno', return_value=True) as ask:
             self.assertEqual(window.confirm_review_pattern(values), 'Giro {Jahr}')
         text = ask.call_args.args[1]
         for part in (SENDER, 'Kontoauszug', 'Giro {Jahr}', '_Kontoauszug-Giro-2026.pdf', 'nur fuer kuenftige'):

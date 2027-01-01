@@ -18,6 +18,7 @@ from category_review_gui import CategoryReviewWindow
 from document_types_gui import DocumentTypesTab
 from sender_folders_gui import SenderFoldersBox
 from set_aside_gui import SetAsideButtons
+from date_rule_gui import DateRuleDialogs
 from name_pattern_gui import NamePatternDialogs
 from name_template_gui import NameTemplateRow
 import name_template
@@ -27,6 +28,7 @@ import ki_scan_archive as arc
 import ki_scan_base as base
 import ki_scan_betrieb as betrieb
 import ki_scan_categories as cats
+import ki_scan_learning as learning
 import ki_scan_gui_archive as k15
 import ki_scan_gui_reanalysis as k16
 import ki_scan_bestand as bestand
@@ -228,8 +230,8 @@ def scroll_x(widget):
             widget.column(c, stretch=False)
 
 
-class App(DocumentTypesTab, NamePatternDialogs, NameTemplateRow, SenderFoldersBox, SetAsideButtons, CategoryReviewWindow,
-          k16.K16Mixin, k15.K15Mixin, tk.Tk):
+class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow, SenderFoldersBox, SetAsideButtons,
+          CategoryReviewWindow, k16.K16Mixin, k15.K15Mixin, tk.Tk):
     ROOT, PROGRAM = ROOT, PROGRAM
     PagePreviewClass = PagePreview
     split_panes = staticmethod(split)
@@ -565,6 +567,8 @@ class App(DocumentTypesTab, NamePatternDialogs, NameTemplateRow, SenderFoldersBo
             ttk.Radiobutton(lf, text=lab, value=key, variable=self.review_learn).pack(side='top', anchor='w')
         self.review_pattern = tk.BooleanVar()
         ttk.Checkbutton(lf, text='Betreff als Namensmuster merken ...', variable=self.review_pattern).pack(side='top', anchor='w')
+        self.review_date = tk.BooleanVar()
+        ttk.Checkbutton(lf, text='Stelle des Datums merken ...', variable=self.review_date).pack(side='top', anchor='w')
         buttons = ttk.Frame(mid)
         buttons.pack(fill='x', pady=8)
         for text, cmd in (('Vorschau', self.preview), ('Ablegen', self.archive_review), ('Dokument oeffnen', lambda: self.current and open_path(self.current['pdf'])),
@@ -601,6 +605,7 @@ class App(DocumentTypesTab, NamePatternDialogs, NameTemplateRow, SenderFoldersBo
         self.unknown_date.set(False)
         self.review_learn.set('keins')
         self.review_pattern.set(False)
+        self.review_date.set(False)
         self.reason.configure(text='')
         self.show_twin_button()
         self.target_label.configure(text='')
@@ -657,6 +662,7 @@ class App(DocumentTypesTab, NamePatternDialogs, NameTemplateRow, SenderFoldersBo
         self.unknown_date.set(False)
         self.review_learn.set('keins')
         self.review_pattern.set(False)
+        self.review_date.set(False)
         p = r.get('kategorie_vorschlag') or {}
         if p.get('art') == 'neu':
             self.proposal_label.configure(text=f"Vorschlag neue Unterkategorie: {p.get('haupt') or '?'} / {p.get('name', '')} "
@@ -700,10 +706,17 @@ class App(DocumentTypesTab, NamePatternDialogs, NameTemplateRow, SenderFoldersBo
             if not messagebox.askyesno('Ablegen', f"Ablegen nach\n{self.target_label.cget('text')}\nals {v['dateiname']}.pdf ?"):
                 return
             regel = None if self.review_learn.get() == 'keins' else self.review_learn.get()
-            pattern = self.confirm_review_pattern(v) if self.review_pattern.get() else ''
-            if pattern is None:
+            if regel and not v['route']:
+                raise ValueError('Fuer diese Regel bitte zuerst eine Kategorie waehlen.')
+            if regel and not k15.confirm_category_rule(self.config_data, [(
+                    v['absender'].strip(), v['dokumentart'].strip() if regel == learning.SPECIFIC else '', v['route'])]):
                 return
-            dest, corr = actions.finalize_review(ROOT, self.current, v, self.config_data, self.settings, regel=regel, muster=pattern)
+            pattern = self.confirm_review_pattern(v) if self.review_pattern.get() else ''
+            label = self.confirm_review_date(v) if pattern is not None and self.review_date.get() else ''
+            if pattern is None or label is None:
+                return
+            dest, corr = actions.finalize_review(ROOT, self.current, v, self.config_data, self.settings, regel=regel, muster=pattern,
+                                                 beschriftung=label)
             self.config_data = cats.load_config(ROOT, self.settings)
             messagebox.showinfo('Abgelegt', f'{dest.name}\nKorrektur {corr} (rueckgaengig im Bereich Korrekturen).')
             self.load_reviews()
@@ -911,7 +924,8 @@ class App(DocumentTypesTab, NamePatternDialogs, NameTemplateRow, SenderFoldersBo
     DATE_REASON = {'DATUM_KEINE_KANDIDATEN': 'kein Datum gefunden', 'DATUM_NUR_ZWEITE_LESART': 'nur andere OCR-Lesart',
                    'DATUM_OCR_KONFLIKT': 'OCR-Lesarten widersprechen sich', 'DATUM_ROLLE_MEHRDEUTIG': 'mehrere moegliche Daten',
                    'DATUM_ROLLE_UNSICHER': 'Datum erkannt, bitte bestaetigen (Vorschlag zuerst)',
-                   'DATUM_INVENTAR_ZU_GROSS': 'zu viele Daten', 'DATUM_IN_ZUKUNFT': 'Datum in der Zukunft',
+                   'DATUM_INVENTAR_ZU_GROSS': 'zu viele Daten', 'DATUM_REGEL_UNKLAR': 'Datumsregel passt nicht eindeutig',
+                   'DATUM_IN_ZUKUNFT': 'Datum in der Zukunft',
                    'DATUM_ANTWORT_UNGUELTIG': 'ungueltige KI-Antwort', 'DATUM_TECHNISCHER_FEHLER': 'technischer Fehler',
                    'BEWUSST_UNBEKANNT': 'bewusst unbekannt',
                    'ALTE_ENTSCHEIDUNG_BESTAETIGEN': 'alt "unbekannt": bestaetigen',

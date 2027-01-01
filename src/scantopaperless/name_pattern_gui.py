@@ -1,11 +1,12 @@
 """Entering, confirming and changing a pattern for the subject (#9). Mixin for ki_scan_gui.App."""
 
-from tkinter import messagebox, simpledialog
+from tkinter import simpledialog
 
 import ki_scan_actions as actions
-import ki_scan_base as base
-import ki_scan_learning as learning
 import name_pattern
+from rule_dialogs import confirm_rule, replace_rule
+
+DOUBT = 'Passt ein Dokument nicht eindeutig, kommt es in die Pruefung.'
 
 
 class NamePatternDialogs:
@@ -35,20 +36,11 @@ class NamePatternDialogs:
                 return pattern.strip()
 
     def confirm_pattern(self, sender, kind, pattern, example=''):
-        return messagebox.askyesno(
-            'Namensmuster bestaetigen', f'Dauerhafte Regel speichern?\n\nAussteller: {sender}\nDokumentart: {kind}\n'
-            f'Betreff: {pattern}{example}\n\nSie gilt nur fuer kuenftige Dokumente. Ordner und abgelegte Dokumente '
-            'bleiben unveraendert. Passt ein Dokument nicht eindeutig, kommt es in die Pruefung. Die Regel kann im Tab '
-            'Kategorien geaendert und widerrufen werden.')
+        return confirm_rule([(sender, kind)], f'Betreff: {pattern}{example}', DOUBT)
 
     def change_pattern(self, rid, rule):
-        """Replace a pattern after a second confirmation; the old rule stays in the list as inactive."""
-        pattern = self.ask_pattern(rule['aussteller'], rule['dokumentart'], rule['muster'])
-        if not pattern or pattern == rule['muster'] or \
-                not self.confirm_pattern(rule['aussteller'], rule['dokumentart'], pattern):
-            return
-        base.assert_writable(self.ROOT)
-        with base.CorrectionJournal(self.ROOT).transaction('regel_geaendert', f'{rid} -> {pattern}') as tx:
-            if not (learning.load(self.ROOT)['regeln'].get(rid) or {}).get('aktiv'):
-                raise ValueError('Diese Regel gilt nicht mehr. Bitte die Liste neu laden.')
-            name_pattern.create(tx, rule['aussteller'], rule['dokumentart'], pattern, rid)
+        """Replace a pattern after a second confirmation."""
+        sender, kind = rule['aussteller'], rule['dokumentart']
+        pattern = self.ask_pattern(sender, kind, rule['muster'])
+        if pattern and pattern != rule['muster'] and self.confirm_pattern(sender, kind, pattern):
+            replace_rule(self.ROOT, rid, pattern, lambda tx: name_pattern.create(tx, sender, kind, pattern, rid))

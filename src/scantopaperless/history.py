@@ -17,6 +17,7 @@ import sqlite3
 from pathlib import Path
 
 import archive_location
+import date_rule
 import ki_scan_base as base
 import ki_scan_db as kdb
 import ki_scan_naming as naming
@@ -101,7 +102,7 @@ VALUES_HOLD = (
     'REVIEW_DATE_IMPLAUSIBLE',
     'REVIEW_NAME_PATTERN',
 )
-CONFLICTING_DATE = ('DATUM_OCR_KONFLIKT', 'DATUM_ROLLE_MEHRDEUTIG')
+CONFLICTING_DATE = ('DATUM_OCR_KONFLIKT', 'DATUM_ROLLE_MEHRDEUTIG', 'DATUM_REGEL_UNKLAR')
 # Fields in the XMP metadata of a filed document, and their names in `manualFields`.
 XMP = {
     'sender': 'provider',
@@ -321,9 +322,7 @@ def correction(entry, root, read_xmp):
             before[document_id(fields)] = fields
     stored = [s['nachher'] for s in entry['schritte'] if s['art'] == 'db' and s['bereich'] == 'regeln']
     kinds = {rule['art'] for rule in stored if isinstance(rule, dict) and rule.get('aktiv')}
-    by_rule = {'subject'} if name_pattern.KIND in kinds else set()
-    if kinds - {name_pattern.KIND}:
-        by_rule.add('category')
+    by_rule = {{name_pattern.KIND: 'subject', date_rule.KIND: 'date'}.get(kind, 'category') for kind in kinds}
     for path in dict.fromkeys(
         s['pfad'] for s in entry['schritte'] if s['art'] in ('ablage', 'ersetzen') and s.get('erledigt')
     ):

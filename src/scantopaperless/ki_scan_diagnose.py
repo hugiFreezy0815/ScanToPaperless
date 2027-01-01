@@ -64,7 +64,7 @@ STEPS = {'gegenpruefung', 'ergebnis', 'selbstkorrektur'}
 ROUNDS = {'Seiten 1-2', 'alle Seiten'}
 PRECISION = {'day', 'month', 'year', 'unknown'}
 ROLES = {'issue', 'version', 'revision', 'transmission', 'uncertain'}
-DATE_SOURCE = {'regel+modell', 'modell', 'modell_belegt', ''}
+DATE_SOURCE = {'regel', 'regel+modell', 'modell', 'modell_belegt', ''}
 DATE_STATUS = {'DATE_VALID', 'DATE_PENDING'}
 MATCH = {'neu', 'orthografisch', 'modell_inhalt_geprueft', 'aenderung_nicht_bestaetigt', 'unveraendert', 'offen', '',
          'abschnitt_register', 'abschnitt_ueberschrift', 'abschnitt_mehrdeutig', 'abschnitt_offen',
@@ -76,7 +76,7 @@ PHASES = {'category_memory_rejected', 'date_options_prioritized', 'category_vali
           'type_change_check_blocked', 'type_change_check_invalid', 'visual_ocr_retry', 'category_decision'}
 # K15 (B05/B06, Nachtrag 5): Entscheidungswege der Kategorie - nur Codes und Zahlen
 WEGE = {'regel', 'hinweis', 'ki'}
-SPERREN = {'identitaet_unklar', 'dokumentart_strittig', 'ziel_ungueltig', 'fahrzeugroute'}
+SPERREN = {'identitaet_unklar', 'dokumentart_strittig', 'ziel_ungueltig', 'fahrzeugroute', 'regeln_widersprechen'}
 GEGENBELEGE = {'dokumentart_nicht_im_hauptdokument', 'fahrzeug_im_text', 'dokumentart_keine_vorsorge', 'kein_vorsorgedokument',
                'hauptueberschrift'}
 KANDIDATEN_ART = {'alle', 'vorauswahl', 'rueckfall_alle'}
@@ -100,7 +100,7 @@ PATHS = {'9b_frei', '9b_pruefung', '9b_27b_frei', '9b_27b_pruefung', '27b_frei',
 LAYER_CODES = {'TEXTEBENE_SEITENZAHL', 'TEXTEBENE_SEITENBILD', 'TEXTEBENE_ANDERE_SEITE', 'TEXTEBENE_DOPPELT', 'TEXTEBENE_KEIN_OCR_TEXT',
                'TEXTEBENE_ABWEICHUNG', 'TEXTEBENE_FEHLENDE_ANGABEN', 'TEXTEBENE_ZEICHEN', 'TEXTEBENE_NICHT_DURCHSUCHBAR', 'TEXTEBENE_GEDREHT',
                'TEXTEBENE_ZWEITER_DURCHGANG', 'TEXTEBENE_SCHREIBFEHLER', 'TEXTEBENE_ANDERER', 'TEXTEBENE_SIGNIERT'}
-DATE_CODES = {'DATUM_KEINE_KANDIDATEN', 'DATUM_ROLLE_UNSICHER', 'DATUM_NUR_ZWEITE_LESART', 'DATUM_OCR_KONFLIKT', 'DATUM_ROLLE_MEHRDEUTIG', 'DATUM_INVENTAR_ZU_GROSS',
+DATE_CODES = {'DATUM_REGEL_UNKLAR', 'DATUM_KEINE_KANDIDATEN', 'DATUM_ROLLE_UNSICHER', 'DATUM_NUR_ZWEITE_LESART', 'DATUM_OCR_KONFLIKT', 'DATUM_ROLLE_MEHRDEUTIG', 'DATUM_INVENTAR_ZU_GROSS',
               'DATUM_IN_ZUKUNFT', 'DATUM_ANTWORT_UNGUELTIG', 'DATUM_TECHNISCHER_FEHLER', 'DATUM_KEINE_NEUE_INFORMATION'}
 DOC_VERDICTS = {'belegt', 'nur_text', 'unbelegt', 'unbekannt', 'abweichend', 'register_bestaetigt', 'register_vereinheitlicht',
                 'abschnitt_register'}

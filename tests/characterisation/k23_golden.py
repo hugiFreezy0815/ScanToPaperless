@@ -288,7 +288,7 @@ def _prepare_root(mods: dict[str, Any], root: Path, case: Case) -> None:
     if 'rule_employer_a' in case.setup:
         learning = mods['learning']
         with base.CorrectionJournal(root).transaction('test', 'confirmed rule') as tx:
-            learning.create_rule(tx, root, learning.SPECIFIC, EMPLOYER_A, 'Lohnabrechnung', 'arbeit_lohn')
+            learning.create_rule(tx, learning.SPECIFIC, EMPLOYER_A, 'Lohnabrechnung', 'arbeit_lohn')
     if 'payroll_profile' in case.setup:
         base.atomic_json(root / 'Programm' / mods['naming'].PROFILE_FILE, {'lohnabrechnung': True})
     if 'similar_folder' in case.setup:

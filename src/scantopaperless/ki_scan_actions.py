@@ -18,6 +18,7 @@ import pymupdf
 import archive_routing as archive
 import document_types
 import filing_decision
+import date_rule
 import name_pattern
 import name_template
 import pdf_fields
@@ -91,6 +92,13 @@ def publish(src, folder, stem):
 
 
 # ---------------------------------------------------------------- Pflichtpruefung (AP6.04, AP6.05)
+def document_text(pdf):
+    """The text of each page of a document in review."""
+    _check_safe(pdf)
+    with pymupdf.open(pdf) as doc:
+        return [page.get_text() for page in doc]
+
+
 def reason_text(data, code):
     """Everything that keeps the document in review, most important first."""
     others = [c for c in (data.get('decision') or {}).get('reasons', ()) if c != code]
@@ -227,7 +235,7 @@ def xmp_item(pdf):
             'kategorie': {'route': x.get('archiveRoute', ''), 'entity': x.get('entity', '')}, 'hindernis': {}}
 
 
-def finalize_review(root, item, values, config, settings, kind='pruefung_abgeschlossen', learn=True, regel=None, muster=''):
+def finalize_review(root, item, values, config, settings, kind='pruefung_abgeschlossen', learn=True, regel=None, muster='', beschriftung=''):
     """AP6.06 als Transaktion (R07): Zielpfad pruefen, Name bilden, Kollision pruefen, XMP schreiben und pruefen,
     ablegen, Quelle entfernen, Pruefstatus schliessen, Lernen. Jeder Schritt ist im Journal, bevor er ausgefuehrt wird;
     bei Fehler oder Abbruch wird der Ausgangszustand wiederhergestellt. Keine KI-Analyse."""
@@ -298,9 +306,11 @@ def finalize_review(root, item, values, config, settings, kind='pruefung_abgesch
                 learning.observe(root, doc, a['absender'], a['dokumentart'], values['route'],
                                  pv['entity'] if route_entity == 'text' else None, 'manuell', tx=tx, correction=tx.id)
             if regel and values.get('route'):   # Zustand 3: nur ausdruecklich freigegeben
-                learning.create_rule(tx, root, regel, a['absender'], a['dokumentart'], values['route'], None, tx.id)
+                learning.create_rule(tx, regel, a['absender'], a['dokumentart'], values['route'])
             if muster:
                 name_pattern.create(tx, a['absender'], a['dokumentart'], muster)
+            if beschriftung:
+                date_rule.create(tx, a['absender'], a['dokumentart'], beschriftung)
             _fault('lernregister')
             if learn_alias and learn:
                 tx.json_set(cfg_path, ['shared_auto_aliases', values['fahrzeug_dokument']], archive.segment(values['entity']))

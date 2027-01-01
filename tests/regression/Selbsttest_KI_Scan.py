@@ -2827,7 +2827,7 @@ def k15_tests(base, scan, core, rules):
                           'Hausrat zu. Bitte pruefen Sie die Angaben.'], 'row': {'status': 'IDENTITY_VALID', 'index': {
             'absender': 'Versicherung X AG', 'dokumentart': 'Police', 'betreff': 'Police'}}}
         assert learning.decide(it_x, cfg2, data)['gegenbeleg'] == 'dokumentart_nicht_im_hauptdokument'
-        # Schattenbetrieb (Standard): Regel wird vom 9b gegengeprueft und protokolliert; direkt: null Kategorie-Aufrufe
+        # Schattenbetrieb: Regel wird vom 9b gegengeprueft und protokolliert; direkt: null Kategorie-Aufrufe
         n_calls = []
 
         def shadow(m, system, payload, schema):
@@ -2986,11 +2986,11 @@ def k16_tests(base, scan, core, rules):
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
         root = new_root(t)
         with base.CorrectionJournal(root).transaction('test', 'Regel 1') as tx:
-            r1 = learning.create_rule(tx, root, learning.SPECIFIC, 'Muster AG', 'Police', 'vers_hausrat')
+            r1 = learning.create_rule(tx, learning.SPECIFIC, 'Muster AG', 'Police', 'vers_hausrat')
         b1 = kdb.daily(root)
         assert b1 and b1.exists() and kdb.daily(root) is None and kdb._verify(b1)       # einmal je Tag
         with base.CorrectionJournal(root).transaction('test', 'Regel 2') as tx:
-            r2 = learning.create_rule(tx, root, learning.GENERAL, 'Andere AG', '', 'bank')
+            r2 = learning.create_rule(tx, learning.GENERAL, 'Andere AG', '', 'bank')
         c3 = learning.revoke_rule(root, r1)
         base.CorrectionJournal(root).undo(c3)                                         # nach der Sicherung: aus und wieder an
         with patch.dict(kdb.KEEP, {'manuell': 2}):
@@ -3467,7 +3467,7 @@ def k19_tests(base, scan, core, rules, portable):
             if what.startswith('Auslieferung'):
                 base.atomic_json(cats.user_path(root), user)
                 with base.CorrectionJournal(root).transaction('test', 'K19-Regel') as tx:
-                    learning.create_rule(tx, root, learning.SPECIFIC, 'Völlig Neuer Aussteller & Co', 'Unbekannte Dokumentart',
+                    learning.create_rule(tx, learning.SPECIFIC, 'Völlig Neuer Aussteller & Co', 'Unbekannte Dokumentart',
                                          'benutzer_1')
             routes, _aliases = konfiguration_pruefen(cfg_path)
             cfg = cats.load_config(root, base.load_settings(root))

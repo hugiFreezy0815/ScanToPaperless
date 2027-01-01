@@ -14,7 +14,9 @@ import ki_scan_betrieb as betrieb
 import ki_scan_learning as learning
 import ki_scan_names as names
 import ki_scan_naming as naming
+import date_rule
 import name_pattern
+from rule_dialogs import confirm_rule
 
 # ---------------------------------------------------------------- B01: Einstellungen, verstaendlich beschriftet
 # key: (Bereich, Beschriftung, Hilfetext, Einheit, {Wert: Anzeige})
@@ -92,7 +94,17 @@ LEARN = (('keins', 'Nur Auswahl aendern'), (learning.SPECIFIC, 'Regel: Ausstelle
          (learning.GENERAL, 'Regel: gesamter Aussteller'))
 
 RULE_KINDS = {learning.SPECIFIC: 'Aussteller + Dokumentart', learning.GENERAL: 'Gesamter Aussteller',
-              name_pattern.KIND: 'Namensmuster'}
+              name_pattern.KIND: 'Namensmuster', date_rule.KIND: 'Datumsregel'}
+
+
+def confirm_category_rule(config, entries, parent=None):
+    """Second confirmation for category rules; entries: (sender, type or '', route)."""
+    by_route = {}
+    for sender, kind, route in dict.fromkeys(entries):
+        by_route.setdefault(route, []).append((sender, kind))
+    return all(confirm_rule(scopes, 'Kategorie: ' + cats.label(config, route),
+                            'Ordner und Dateiname haengen nicht davon ab. Eine Regel fuer eine einzelne Dokumentart geht vor.',
+                            parent) for route, scopes in by_route.items())
 
 
 def flow(frame):
@@ -472,6 +484,9 @@ class K15Mixin:
 
         def run():
             if not messagebox.askyesno('Bestaetigen', f"{s['aenderungen']} Dokument(e) aendern?", parent=win):
+                return
+            entries = learning.rule_entries(items, self.arc_learn.get())
+            if not confirm_category_rule(self.config_data, entries, win):
                 return
             try:
                 res, corr = arc.apply(self.ROOT, items, 'sammelkorrektur' if s['aenderungen'] > 1 else 'archivkorrektur',
@@ -1049,7 +1064,7 @@ class K15Mixin:
         for rid, r in sorted(learning.load(self.ROOT)['regeln'].items(), key=lambda kv: kv[1].get('erstellt', '') if isinstance(kv[1], dict) else '', reverse=True):
             if not isinstance(r, dict):
                 continue
-            effect = r.get('muster') or (cats.label(self.config_data, r['route']) if r['route'] in self.config_data['routes']
+            effect = r.get('muster') or r.get('beschriftung') or (cats.label(self.config_data, r['route']) if r['route'] in self.config_data['routes']
                                          else r['route'])
             t.insert('', 'end', iid=rid, values=(RULE_KINDS[r['art']], r['aussteller'], r.get('dokumentart', ''), effect,
                                                  'ja' if r.get('aktiv') else 'nein', r.get('erstellt', '')[:19]))
@@ -1068,15 +1083,16 @@ class K15Mixin:
         if not sel:
             return
         rule = learning.load(self.ROOT)['regeln'][sel[0]]
-        if rule['art'] == name_pattern.KIND:
+        change = {name_pattern.KIND: self.change_pattern, date_rule.KIND: self.change_label}.get(rule['art'])
+        if change:
             try:
-                self.change_pattern(sel[0], rule)
+                change(sel[0], rule)
                 self.load_rules()
             except Exception as exc:
                 self.error(exc)
             return
         target = choose_category(self, self.config_data, 'Regel aendern: neue Kategorie waehlen')
-        if target:
+        if target and confirm_category_rule(self.config_data, [(rule['aussteller'], rule['dokumentart'], target)]):
             try:
                 learning.change_rule(self.ROOT, sel[0], target)
                 self.load_rules()

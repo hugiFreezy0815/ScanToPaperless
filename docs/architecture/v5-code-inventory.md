@@ -98,7 +98,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `pdf_update` | 136 | Changes a PDF by appending to a byte copy, so that the original bytes and a signature stay intact (ADR-0003); used by every place that writes metadata or a text layer | **Reuse** | #4 |
 | `pdf_check` | 180 | Size and time limits; tries out a PDF in a separate process, so that a hang or crash in MuPDF sends the file to review instead of stopping the program | **Reuse** | #14 |
 | `possible_duplicates` | 77 | Compares a document with filed documents of the same date and sender; nearly the same text sends it to review with the name of the filed document | **Reuse** | #4, #13 |
-| `history` | 542 | Decision history in the program database: per run and field the value, status, source, candidates, check and correction; restored from the journals if the database is lost | **Reuse** | #5 |
+| `history` | 541 | Decision history in the program database: per run and field the value, status, source, candidates, check and correction; restored from the journals if the database is lost | **Reuse** | #5 |
 | `document_types` | 260 | Controlled list of document types with synonyms and the period rule; maps the AI's words to one entry or to review. On in a new installation, elsewhere off until turned on, because rules of a V4.8 archive use free texts | **Reuse** | #6 |
 | `archive_location` | 139 | Where the filed documents are: `01_Fertig` or a separate folder (D-06), with the checks that protect it | **Reuse** | #8 |
 | `sender_folders` | 242 | One readable folder per sender, optionally per year, and the register that keeps it stable (ADR-0004); category as metadata | **Reuse** | #8 |
@@ -114,8 +114,12 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `set_aside_gui` | 49 | Its buttons on the review tab, and the one that opens the document to compare with | **Reuse** | #9 |
 | `category_review` | 64 | Confirms or changes the category of filed documents; changes the metadata only | **Reuse** | #9 |
 | `category_review_gui` | 98 | Its window, opened from the tab for additions | **Reuse** | #9 |
-| `name_pattern` | 174 | Patterns for the subject by sender and document type, confirmed by the user | **Reuse** | #9 |
-| `name_pattern_gui` | 54 | Its dialogs, opened from the review and the list of rules | **Reuse** | #9 |
+| `name_pattern` | 154 | Patterns for the subject by sender and document type, confirmed by the user | **Reuse** | #9 |
+| `name_pattern_gui` | 46 | Its dialogs, opened from the review and the list of rules | **Reuse** | #9 |
+| `date_rule` | 117 | Date taken from behind a label that the user confirmed, by sender and document type | **Reuse** | #9 |
+| `date_rule_gui` | 50 | Its dialogs, opened from the review and the list of rules | **Reuse** | #9 |
+| `rule_scope` | 39 | Which documents a rule is for, also after a rename | **Reuse** | #9 |
+| `rule_dialogs` | 26 | Second confirmation and replacing a rule, for all kinds of rules | **Reuse** | #9 |
 | `document_types_gui` | 113 | Tab to edit the list | **Reuse** | #6 |
 | `ki_scan_text_v46` | 81 | Text windows; moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_date` | 91 | Date evidence recognition | **Reuse** | #6 |
@@ -355,7 +359,7 @@ the window.
 | `fahrzeugvarianten` | `pruefen` | `pruefen`, `automatisch` | New vehicle variants | Keep |
 | `kategorie_unsicher` | `pruefen` | `pruefen`, `absender_ordner` | Uncertain category: review or `Unsortiert` folder | **Removed**: category never blocks (D-03) |
 | `kategorie_wiederverwenden` | `true` | on/off | Reuse a sender's category | Keep (#6 determination order) |
-| `regeln_direkt` | `false` | on/off | Learned rules active or shadow mode | Keep (#9) |
+| `regeln_direkt` | `true` (K23: `false`) | on/off | Confirmed rules decide, or the AI checks them (shadow mode) | Keep (#9) |
 | `unterkategorien_automatisch` | `false` | on/off | Create subcategories automatically | Keep, metadata only |
 | `freigegebene_hauptkategorien` | `[]` | up to 20 names | Main categories released for automatic subcategories | Keep |
 | `ki_kandidaten_max` | 45 | 20–200 | Category candidates offered to the AI | Keep |

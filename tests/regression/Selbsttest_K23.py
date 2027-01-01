@@ -439,7 +439,7 @@ def regel_anlegen(base, root):
     import ki_scan_learning as learning
     kdb.startup(root)
     with base.CorrectionJournal(root).transaction('test', 'bestaetigte Regel') as tx:
-        learning.create_rule(tx, root, learning.SPECIFIC, ARBEITGEBER_A, 'Lohnabrechnung', 'arbeit_lohn')
+        learning.create_rule(tx, learning.SPECIFIC, ARBEITGEBER_A, 'Lohnabrechnung', 'arbeit_lohn')
 
 
 def stand_nach(base, root):
