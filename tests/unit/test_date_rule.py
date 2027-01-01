@@ -40,6 +40,14 @@ class LabelTest(unittest.TestCase):
                 ('Saldo 2026', 'Saldo', ['2026-00-00']),
                 ('Saldo per 01.03.2026\nSaldo per 31.03.2026', 'Saldo per', ['2026-03-01', '2026-03-31']),
                 ('Saldo per 31.03.2026\nSaldo per 31.03.2026', 'Saldo per', ['2026-03-31']),
+                ('Briefkopf 1\nDatum\nFaellig am\n01.03.2026\n31.03.2026', 'Datum', ['2026-03-01']),
+                ('Briefkopf 1\nDatum\nFaellig am\n\n1. März 2026\n31.03.2026', 'Faellig am', ['2026-03-31']),
+                ('Datum\nFaellig am\nBetrag\n01.03.2026\n31.03.2026\nCHF 20.00', 'Faellig am', ['2026-03-31']),
+                ('Muster Bank\nDatum\nFaellig am\n01.03.2026\n31.03.2026', 'Faellig am', []),
+                ('Muster Bank\nDatum\nFaellig am\n01.03.2026\n31.03.2026', 'Datum', []),
+                ('Muster Bank\nDatum\n31.03.2026\nGuten Tag', 'Datum', ['2026-03-31']),
+                ('Saldo per 31.03.26\nVormonat Saldo per 28.02.2026', 'Saldo per', ['31.03.26', '2026-02-28']),
+                ('Saldo per 31.03.2026\nRechnung 12.3.26', 'Saldo per', ['2026-03-31']),
                 ('Kein Saldo am 31.03.2026', 'Saldo', []),
                 ('Beilage\nSaldo per 31.03.2026', 'Saldo per', [])):
             with self.subTest(text, label=label):
@@ -52,6 +60,7 @@ class LabelTest(unittest.TestCase):
                             ('Ihre Bank, Fälligkeit (Valuta) 31.03.2026', 'Valuta'),
                             ('eins zwei drei vier fünf 31.03.2026', 'zwei drei vier fünf'),
                             ('31.03.2026\n' + 'Text ' * 20 + '\nZahlbar bis 31.03.2026', 'Zahlbar bis'),
+                            ('Brief 1\nDatum\nFaellig am\n31.03.2026\n30.04.2026', 'Datum'),
                             ('31.03.2026', ''), ('1.4.2026', '')):
             with self.subTest(text):
                 self.assertEqual(date_rule.suggest([text], '2026-03-31'), label)
@@ -83,6 +92,8 @@ class FindTest(unittest.TestCase):
         for pages, alt, reason in ((['Datum 31.03.2026'], None, 'DATUM_REGEL_UNKLAR'),
                                    (['Saldo per 31.03.2026', 'Saldo per 30.04.2026'], None, 'DATUM_REGEL_UNKLAR'),
                                    (['Saldo per 31.03.2026'], ['Saldo per 21.03.2026'], 'DATUM_OCR_KONFLIKT'),
+                                   (['Saldo per 31.03.26'], None, 'DATUM_REGEL_UNKLAR'),
+                                   (['Saldo per 31.03.2026'], ['Saldo per 31.03.26'], 'DATUM_OCR_KONFLIKT'),
                                    ([f'Saldo per {tomorrow:%d.%m.%Y}'], None, 'DATUM_IN_ZUKUNFT')):
             with self.subTest(pages, alt=alt):
                 found = self.find(pages, alt)
@@ -137,6 +148,18 @@ class RulesTest(RulesCase):
         self.assertEqual(item['datum_vorschlag']['wert'], '2026-04-30')
         self.assertEqual(self.date_of(pdf)['status'], 'conflicting')
 
+    def test_analysis_of_the_date_only_follows_the_rule(self) -> None:
+        self.learn_date()
+        pdf = self.statement('April', 'Kontoauszug Girokonto', 'Saldo per 31.03.2026')
+        self.correct(pdf, datum='2026-04-30')
+        pdf = next(p for p in self.pdfs() if p.name.startswith('2026-04-30'))
+        self.reanalysis.request(self.root, [self.archive.rel_of(self.root, pdf)], schutz=False, felder=['datum'])
+        with patch.object(self.core, 'date_search', side_effect=AssertionError('the AI must not be asked')):
+            self.scan.reanalyse_pending(self.root, patterns.folders.reference_run.simulated_model(
+                self.mods, {**STATEMENT['model'], 'date': '2026-04-30'}))
+        [request] = self.reanalysis.records(self.root)
+        self.assertEqual(request['neu']['datum'], '2026-03-31')
+
     def test_revocation_ends_the_rule(self) -> None:
         first = self.learn_date()
         [(rid, rule)] = learning.load(self.root)['regeln'].items()
@@ -163,9 +186,20 @@ class RulesTest(RulesCase):
     def test_category_rule_of_the_user_beats_the_ai(self) -> None:
         self.process({**STATEMENT, 'setup': {}})
         self.finish(regel=learning.GENERAL, route='vers_hausrat')
-        pdf = self.statement('April')       # the AI still proposes the category for banks
+        with patch.object(self.core, 'category', side_effect=AssertionError('the AI must not be asked')), \
+                patch.object(self.core, 'memory_category', side_effect=AssertionError('the AI must not be asked')):
+            pdf = self.statement('April')
         self.assertEqual(self.category_of(pdf), ('vers_hausrat', 'confirmed'))
         self.assertEqual(pdf.parent, self.documents / SENDER)
+
+    def test_contradicting_rules_leave_the_category_open(self) -> None:
+        self.process({**STATEMENT, 'setup': {}})
+        self.finish(regel=learning.GENERAL, route='vers_hausrat')
+        [rule] = learning.load(self.root)['regeln'].values()
+        with self.base.CorrectionJournal(self.root).transaction('test', 'x') as tx:     # as after merging two senders
+            tx.db_set('regeln', 'r_old', {**rule, 'route': STATEMENT['model']['route'], 'erstellt': '2026'})
+        pdf = self.statement('April')
+        self.assertEqual(self.scan.read_xmp(pdf)['categoryStatus'], 'unconfirmed')
 
     def test_rule_for_one_type_beats_the_default_of_the_sender(self) -> None:
         def rule(art: str, kind: str, route: str) -> dict[str, Any]:

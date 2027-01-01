@@ -95,6 +95,11 @@ class ChangesTest(RuleCase):
                     rule_changes.revoke(self.root, rid, 'Test')
                 rule_changes.revoke(self.root, other, 'Test')
 
+    def test_new_rule_never_overwrites_another_one(self) -> None:
+        with patch.object(learning, 'new_id', side_effect=['r_1', 'r_1', 'r_2']):
+            first, second = self.add_pattern(), self.add_pattern('Depot')
+        self.assertEqual((first, second, self.states()), ('r_1', 'r_2', {'r_1': 'gilt', 'r_2': 'gilt'}))
+
     def test_every_change_needs_a_usable_reason(self) -> None:
         rid = self.add_category()
         for reason in ('', ' \n ', 'a\x07b', 'x' * 201):
@@ -206,6 +211,19 @@ class ListTest(RuleCase):
                 self.window.rule_change()
                 self.assertEqual({row[3] for row in self.rows()}, shown)
         self.window.error.assert_not_called()
+
+    def test_rule_of_a_later_version_can_only_be_revoked(self) -> None:
+        with self.base.CorrectionJournal(self.root).transaction('test', 'test') as tx:
+            tx.db_set('regeln', 'r1', {'art': 'neue_art', 'aussteller': SENDER, 'route': '', 'aktiv': True})
+        self.assertEqual(self.rows(), [('neue_art', SENDER, '', '', 'gilt')])
+        self.select('r1')
+        for step in (self.window.rule_change, self.window.rule_switch):
+            self.window.error.reset_mock()
+            step()
+            self.assertIn('neueren Version', str(self.window.error.call_args.args[0]))
+        with self.answers('unbekannt'):
+            self.window.rule_revoke()
+        self.assertEqual(self.states(), {'r1': 'widerrufen'})
 
     def test_nothing_selected(self) -> None:
         self.select(None)

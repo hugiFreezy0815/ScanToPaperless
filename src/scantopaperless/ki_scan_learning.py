@@ -170,6 +170,8 @@ def store_rule(tx, rule, ends=lambda old: True, replaces=''):
     and so does the rule `replaces`. All others stay as they are. Each rule has a category, if only an empty one: the
     list of rules of an earlier build expects it."""
     data, scope, new = load(tx.journal.root), Scope.load(tx.journal.root), new_id()
+    while new in data['regeln']:        # two rules of the same second; never overwrite a confirmed one
+        new = new_id()
     for rid, old in active_rules(data).items():
         if rid == replaces or same_place(old, rule, scope) and ends(old):
             tx.db_set('regeln', rid, {**old, 'aktiv': False, 'ersetzt_durch': new})

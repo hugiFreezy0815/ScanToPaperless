@@ -37,25 +37,36 @@ class RuleList:
         rules = {rid: r for rid, r in learning.load(self.ROOT)['regeln'].items() if isinstance(r, dict)}
         for rid, rule in sorted(rules.items(), key=lambda entry: entry[1].get('erstellt', ''), reverse=True):
             self.rule_tree.insert('', 'end', iid=rid, values=(
-                KINDS[rule['art']], rule['aussteller'], rule.get('dokumentart', ''), self.rule_effect(rule),
+                KINDS.get(rule['art'], rule['art']), rule['aussteller'], rule.get('dokumentart', ''),
+                self.rule_effect(rule),
                 rule_changes.state(rule), rule.get('erstellt', '')[:16].replace('T', ' ')))
 
     def rule_effect(self, rule):
-        return rule.get('muster') or rule.get('beschriftung') or categories.label(self.config_data, rule['route'])
+        route = rule['route']
+        return rule.get('muster') or rule.get('beschriftung') or \
+            (categories.label(self.config_data, route) if route in self.config_data['routes'] else route)
 
     def selected_rule(self):
         """Number and content of the selected rule; (None, None) if none is selected."""
         [rid] = self.rule_tree.selection()[:1] or [None]
         return rid, learning.load(self.ROOT)['regeln'].get(rid)
 
-    def rule_change(self):
+    def changeable_rule(self):
+        """Like `selected_rule`, but not a kind of rule that this version does not know, as after a rollback."""
         rid, rule = self.selected_rule()
+        if rule and rule['art'] not in KINDS:
+            self.error(ValueError('Diese Regel stammt von einer neueren Version und kann hier nur widerrufen werden.'))
+            return None, None
+        return rid, rule
+
+    def rule_change(self):
+        rid, rule = self.changeable_rule()
         if rule:
             change = {name_pattern.KIND: self.change_pattern, date_rule.KIND: self.change_label}
             self.run_rule_step(lambda: change.get(rule['art'], self.change_category_rule)(rid, rule))
 
     def rule_switch(self):
-        rid, rule = self.selected_rule()
+        rid, rule = self.changeable_rule()
         if rule:
             on = rule_changes.state(rule) != rule_changes.ACTIVE
             step = rule_changes.switch_on if on else rule_changes.switch_off

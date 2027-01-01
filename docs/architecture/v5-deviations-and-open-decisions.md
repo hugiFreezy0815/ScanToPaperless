@@ -281,8 +281,10 @@ changed, revoked and undone.
 document type, for example `Abrechnung per`. The label must give the confirmed date of the document in review.
 
 - If exactly one date stands behind the label, or below it, this is the date of the document. The AI is not asked.
-- If there is none or more than one, if the two OCR readings disagree, or if the date is in the future, the document
-  goes to review. The date that the AI finds is then shown as a proposal.
+- If there is none or more than one, if the two OCR readings disagree, if the year has only two digits, or if the date
+  is in the future, the document goes to review. The date that the AI finds is then shown as a proposal.
+- The text of a PDF can list all heads of a table first and then all values. They are only assigned to each other if
+  there are as many heads as values.
 
 **Category rules, changed (#9).** A confirmed rule for a sender, or for a sender and document type, decides the category;
 the AI is not asked. K23 let the AI reject it unless the setting `regeln_direkt` was on; this is now the default. If the

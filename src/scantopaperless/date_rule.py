@@ -9,10 +9,15 @@ import re
 
 import ki_scan_core as core
 import ki_scan_learning as learning
+import ki_scan_naming as naming
 import pdf_fields
 
 KIND = 'datumsregel'        # kind of the rule
 MAX_LENGTH, MAX_WORDS = 40, 4
+SHORT_YEAR = re.compile(r'(?<![\d.,/-])\d{1,2}([./-])\s?\d{1,2}\1\s?\d{2}(?![\d.,/-]*\d)')
+# Letters that may stand in a cell with nothing but a date or an amount.
+VALUE_WORDS = re.compile('|'.join([*sorted(naming.MONTH_NUMBERS, key=len, reverse=True), 'chf', 'eur', 'usd']),
+                         re.IGNORECASE)
 
 
 def problem(label):
@@ -55,7 +60,9 @@ def create(tx, sender, kind, label, replaces=''):
 
 
 def values(label, pages):
-    """The dates behind this label on the pages of the main document, as YYYY-MM-DD with 00 for an unknown part."""
+    """The dates behind this label on the pages of the main document, as YYYY-MM-DD with 00 for an unknown part.
+
+    A date with a two-digit year is not read, but given as it is printed: it must not be passed over."""
     return list(dict.fromkeys(found['value'] for found in _labelled(label, pages)))
 
 
@@ -65,7 +72,7 @@ def find(stored, scope, index, pages, alt_pages=None):
     if not own:
         return None
     found = {hit['value']: (rid, hit) for rid, r in own.items() for hit in _labelled(r['beschriftung'], pages)}
-    if len(found) != 1:
+    if len(found) != 1 or any(SHORT_YEAR.fullmatch(value) for value in found):
         return core.pending('DATUM_REGEL_UNKLAR')
     [(value, (rid, hit))] = found.items()
     other = {v for r in own.values() for v in values(r['beschriftung'], alt_pages or [])}
@@ -86,6 +93,12 @@ def _labelled(label, pages):
 
 def _dates(pages):
     """Each date of the main document with the texts that may be its label."""
+    for page in pages:
+        if not core.attachment_page(page):
+            lines = page.split('\n')
+            for row, line in enumerate(lines):
+                for short in SHORT_YEAR.finditer(line):
+                    yield {'value': short.group()}, _in_front(lines, row, short.start())
     for found in core.date_candidates(pages):
         page = pages[found['page'] - 1]
         if core.attachment_page(page):
@@ -99,6 +112,8 @@ def _dates(pages):
 
 def _in_front(lines, row, column):
     """The text in front of a date in its line, the head of its column, or the line above if the date stands alone."""
+    if (column_head := _head_in_list(lines, row)) is not None:
+        return column_head
     left = lines[row][:column]
     texts = [left] if left.strip() else []
     above = next((line for line in reversed(lines[max(0, row - 1 - core.LABEL_MAX_GAP):row]) if line.strip()), '')
@@ -109,6 +124,32 @@ def _in_front(lines, row, column):
     elif not texts and len(head) == len(cells) == 1:
         texts = head
     return texts
+
+
+def _head_in_list(lines, row):
+    """The head for a date in a table whose cells all stand on lines of their own, first the heads and then the values.
+
+    None if the date is not in such a list, [] if the heads cannot be assigned: there must be as many as values."""
+    first = last = row
+    while first and _is_value(lines[first - 1]):
+        first -= 1
+    while last + 1 < len(lines) and _is_value(lines[last + 1]):
+        last += 1
+    if first == last or not _is_value(lines[row]):
+        return None
+    end = first
+    while end and first - end < core.LABEL_MAX_GAP and not lines[end - 1].strip():
+        end -= 1
+    start = end
+    while start and len(_cells(lines[start - 1])) == 1 and not re.search(r'\d', lines[start - 1]):
+        start -= 1
+    return [lines[start + row - first]] if end - start == last - first + 1 else []
+
+
+def _is_value(line):
+    """Whether a line has nothing but one date, amount or number."""
+    letters = re.search(r'[^\W\d_]', VALUE_WORDS.sub('', line))
+    return len(_cells(line)) == 1 and bool(re.search(r'\d', line)) and not letters
 
 
 def _cells(line):
