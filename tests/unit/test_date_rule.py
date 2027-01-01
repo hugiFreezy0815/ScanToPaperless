@@ -59,7 +59,7 @@ class LabelTest(unittest.TestCase):
                     self.assertEqual(date_rule.values(label, [text]), ['2026-03-31'])
 
     def test_labels_that_cannot_be_used(self) -> None:
-        for label in ('', ' - ', 'a', 'Seite 2', 'x' * 41):
+        for label in ('', ' - ', 'a', 'Seite 2', 'Da\x07tum', 'x' * 41):
             with self.subTest(label):
                 self.assertTrue(date_rule.problem(label))
         self.assertEqual(date_rule.problem('Abrechnung per'), '')
@@ -144,7 +144,7 @@ class RulesTest(RulesCase):
         pdf = self.statement('April', 'Kontoauszug Girokonto', 'Saldo per 31.03.2026')
         self.assertEqual(pdf.name[:10], '2026-04-30')
         self.assertTrue(first.exists())
-        self.assertEqual((rule['art'], rule['beschriftung']), (date_rule.KIND, 'Saldo per'))
+        self.assertEqual((rule['art'], rule['beschriftung'], rule['route']), (date_rule.KIND, 'Saldo per', ''))
 
     def test_new_label_replaces_the_old_one(self) -> None:
         self.learn_date()

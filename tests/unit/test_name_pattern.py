@@ -35,10 +35,11 @@ class PatternTest(unittest.TestCase):
 
     def test_patterns_that_cannot_be_used(self) -> None:
         for pattern in ('', '  ', '-', 'Hausrat {Monat}', 'Hausrat {Jahr', '{Jahr} {Zeitraum}', '{Jahr} {Jahr}',
-                        'Hausrat 2026', 'Strom Maerz {Jahr}', 'x' * 61):
+                        'Hausrat 2026', 'Strom Maerz {Jahr}', 'x' * 61,
+                        '/ {Jahr}', '--- {Jahr}', 'Haus\x07rat', '..\\..\\Hausrat {Jahr}'):
             with self.subTest(pattern):
                 self.assertTrue(name_pattern.problem(pattern))
-        for pattern in ('Hausrat', 'Hausrat {Jahr}', '{Zeitraum}', 'Strom Zähler 12 {Zeitraum}'):
+        for pattern in ('Hausrat', 'Hausrat {Jahr}', '{Zeitraum}', 'Strom Zähler 12 {Zeitraum}', 'Strom/Gas {Jahr}'):
             with self.subTest(pattern):
                 self.assertEqual(name_pattern.problem(pattern), '')
 
@@ -46,7 +47,7 @@ class PatternTest(unittest.TestCase):
         for subject, pattern in (('Kreditkarte März 2026', 'Kreditkarte {Zeitraum}'),
                                  ('Hausrat 2026', 'Hausrat {Jahr}'),
                                  ('Hausrat Nr. 4711/2', 'Hausrat Nr.'), ('Hausrat', 'Hausrat'),
-                                 ('Maerz 2026', '{Zeitraum}')):
+                                 ('Hausrat (Police 12) 2026', 'Hausrat {Jahr}'), ('Maerz 2026', '{Zeitraum}')):
             with self.subTest(subject):
                 self.assertEqual(name_pattern.suggest(subject), pattern)
 
@@ -86,9 +87,29 @@ class FindTest(unittest.TestCase):
 
     def test_words_inside_a_longer_word(self) -> None:
         for subject, pattern, status in (('Grundsteuer 2026', 'Steuer {Jahr}', ''), ('Automat 2026', 'Auto {Jahr}', ''),
+                                         ('Kreditkarte 2026', 'Kredit {Jahr}', ''),
+                                         ('Motorrad 2026', 'Motor {Jahr}', ''),
+                                         ('Haftpflichtpolice 2026', 'Haftpflicht {Jahr}', 'angewendet'),
                                          ('Steuererklärung 2026', 'Steuer {Jahr}', 'angewendet')):
             with self.subTest(subject):
                 self.assertEqual(self.find(subject, subject, pattern)['status'], status)
+
+    def test_subject_that_says_more_than_the_pattern(self) -> None:
+        for subject, word in (('Hausrat und Autoversicherung 2026', 'autoversicherung'),
+                              ('Hausrat Storno 2026', 'storno')):
+            with self.subTest(subject):
+                found = self.find(subject, subject, 'Hausrat {Jahr}')
+                self.assertEqual(found['status'], 'zweifel')
+                self.assertIn(f'"{word}"', found['text'])
+
+    def test_document_that_names_another_product(self) -> None:
+        for text, status in (('Autoversicherung\nUnser Tipp: Hausrat', 'zweifel'),
+                             ('Hausrat\nIhre Kreditkarte', 'zweifel'), ('Hausrat\nBankkonto', 'angewendet'),
+                             ('Hausratversicherung\nVersicherung', 'angewendet')):
+            with self.subTest(text):
+                self.assertEqual(self.find('Rechnung 2026', f'{text}\n2026', 'Hausrat {Jahr}')['status'], status)
+        self.assertEqual(self.find('Hausrat 2026', 'Hausrat 2026\nAutoversicherung', 'Hausrat {Jahr}')['status'],
+                         'angewendet')
 
     def test_two_patterns(self) -> None:
         text = 'Hausrat Haftpflicht Nachtrag 2026'
@@ -113,6 +134,8 @@ class FindTest(unittest.TestCase):
                 ('Strom', 'Rechnung Strom für März 2026', 'Strom {Zeitraum}', 'Strom März 2026'),
                 ('Strom', 'Rechnung Strom März 2026\nRechnung Strom April 2026', 'Strom {Zeitraum}', None),
                 ('Strom', 'Rechnung Strom zahlbar im März 2026', 'Strom {Zeitraum}', None),
+                ('Strom', 'Wir melden uns im März 2026\nStrom', 'Strom {Zeitraum}', None),
+                ('Strom', 'Strom März 2026', 'Strom {Zeitraum}', None),
                 ('Strom', 'Strom', 'Strom', 'Strom')):
             with self.subTest(subject, text=text, pattern=pattern):
                 found = self.find(subject, text, pattern)
@@ -196,6 +219,31 @@ class PipelineTest(PipelineCase):
         _, correction = self.learn('Girokonto {Zeitraum}')
         self.base.CorrectionJournal(self.root).undo(correction)
         self.assertEqual(self.rules(), [])
+
+    def test_pattern_with_the_same_words_replaces_the_old_one(self) -> None:
+        self.learn('Girokonto {Zeitraum}')
+        types = document_types.read(self.root)
+        types.data['enabled'] = True
+        types.rename('Kontoauszug', 'Bankauszug')
+        document_types.save(self.root, types, 'test')
+        for kind, pattern in (('Kontoauszug', 'Girokonto {Jahr}'), ('Bankauszug', 'Girokonto')):
+            with self.base.CorrectionJournal(self.root).transaction('test', 'test') as tx:
+                name_pattern.create(tx, SENDER, kind, pattern)
+            with self.subTest(kind):
+                self.assertEqual([muster for muster, active in self.rules() if active], [pattern])
+
+    def test_earlier_build_can_read_the_rule(self) -> None:
+        self.learn('Girokonto {Zeitraum}')
+        [rule] = importlib.import_module('ki_scan_learning').load(self.root)['regeln'].values()
+        self.assertEqual(rule['route'], '')         # its list of rules needs this field
+
+    def test_document_analysed_again_follows_the_pattern(self) -> None:
+        pdf, _ = self.learn('Girokonto {Zeitraum}')
+        self.reanalysis.request(self.root, [self.archive.rel_of(self.root, pdf)], schutz=False)
+        answer = {**STATEMENT['model'], 'subject': 'Kontoauszug Maerz 2026'}
+        self.scan.reanalyse_pending(self.root, folders.reference_run.simulated_model(self.mods, answer))
+        [request] = self.reanalysis.records(self.root)
+        self.assertEqual(request['neu']['betreff'], 'Girokonto März 2026')
 
     def test_unusable_pattern_files_nothing(self) -> None:
         with self.assertRaisesRegex(ValueError, 'Erlaubt'):

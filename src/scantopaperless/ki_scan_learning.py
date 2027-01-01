@@ -161,14 +161,15 @@ def rule_for(data, cfg, sender, doc_type, scope=None):
 
 def store_rule(tx, rule, ends=lambda old: True, replaces=''):
     """Store a confirmed rule in a correction. Rules of the same kind and scope for which `ends` is true end with it,
-    and so does the rule `replaces`. All others stay as they are."""
+    and so does the rule `replaces`. All others stay as they are. Each rule has a category, if only an empty one: the
+    list of rules of an earlier build expects it."""
     data, scope, new = load(tx.journal.root), Scope.load(tx.journal.root), new_id()
     for rid, old in active_rules(data).items():
         same = old['art'] == rule['art'] and bool(old.get('dokumentart')) == bool(rule['dokumentart']) and \
             scope.covers(old, rule['aussteller'], rule['dokumentart']) and ends(old)
         if rid == replaces or same:
             tx.db_set('regeln', rid, {**old, 'aktiv': False, 'ersetzt_durch': new})
-    tx.db_set('regeln', new, {**rule, 'aktiv': True, 'erstellt': now(), 'korrektur': tx.id, 'ersetzt_durch': None})
+    tx.db_set('regeln', new, {'route': '', **rule, 'aktiv': True, 'erstellt': now(), 'korrektur': tx.id, 'ersetzt_durch': None})
     return new
 
 

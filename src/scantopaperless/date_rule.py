@@ -9,6 +9,7 @@ import re
 
 import ki_scan_core as core
 import ki_scan_learning as learning
+import pdf_fields
 
 KIND = 'datumsregel'        # kind of the rule
 MAX_LENGTH, MAX_WORDS = 40, 4
@@ -17,6 +18,8 @@ MAX_LENGTH, MAX_WORDS = 40, 4
 def problem(label):
     """Why this label cannot be used, or ''."""
     words = _words(label)
+    if pdf_fields.clean(label) != ' '.join(label.split()):
+        return 'Die Beschriftung enthaelt unzulaessige Zeichen.'
     if any(re.search(r'\d', word) for word in words):
         return 'Die Beschriftung darf keine Ziffern enthalten.'
     if not any(len(word) > 1 for word in words):
