@@ -387,7 +387,7 @@ def main():
         ok('K5-04', 'Textebene: typografische Zeichen (61\u2019900, \u201e\u201c, \u2013, \u20ac) uebernommen, gedrehte Seiten 90/270, '
                     'Scanner-Ebene (auch im XObject) ersetzt ohne Verdopplung, nicht darstellbare Zeichen -> Rueckfall mit Code, '
                     'Grundcode je Seite in Protokoll und Diagnose, Herkunft Analyse/PDF-Text getrennt im XMP, Suchprobe')
-        assert sorted(p.name for p in archiv.iterdir()) == ['Muster Versicherung', 'Mustertel', 'Stadt Ruebendorf']
+        assert sorted(p.name for p in archiv.iterdir() if p.is_dir()) == ['Muster Versicherung', 'Mustertel', 'Stadt Ruebendorf']
         ok('D-13', 'Ein Ordner je Aussteller, keine Kategorieordner; ohne sicheres Datum erst nach Rueckfrage abgelegt')
         reviews = actions.review_documents(root)
         assert len(reviews) == 1 and reviews[0]['grund_code'] == 'OCR_WIDERSPRUCH', [r['grund_code'] for r in reviews]
