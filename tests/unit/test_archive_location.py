@@ -174,6 +174,7 @@ class LocationTest(Base):
         self.assertIn('ein anderes Ziel', self.location.problem_for_new(old, self.documents))
 
     def test_reset_never_removes_the_only_program(self) -> None:
+        (self.root / 'Programm' / 'ki_scan_base.py').write_text("BUILD = 'installed'\n", encoding='utf-8')
         backups = self.root / 'Sicherungen'
         for number, before in enumerate(('neu', 'V4.8.0'), 1):
             backup = backups / f'V480-Installation-{number}'
