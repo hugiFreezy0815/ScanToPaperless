@@ -44,7 +44,7 @@ REASON_TEXT = {
     'FAHRZEUG_UNBEKANNT': 'Neue Variante eines bekannten Fahrzeugs - einmal bestaetigen',
     'FAHRZEUG_OCR_WIDERSPRUCH': 'Fahrzeug nur in einer OCR-Lesart belegt - bitte am Bild pruefen',
     'FAHRZEUG_MEHRDEUTIG': 'Mehrere Fahrzeuge bzw. Modelle im Dokument - bitte Fahrzeug bestaetigen',
-    'DOKUMENTART_NICHT_BELEGT': filing_decision.TEXTS['DOKUMENTART_NICHT_BELEGT'], 'MEHRDEUTIGER_ARCHIVORDNER': 'Mehrdeutiger Archivordner',
+    'DOKUMENTART_NICHT_BELEGT': filing_decision.TEXTS['DOKUMENTART_NICHT_BELEGT'],
     'NAMENSKONFLIKT_ORDNER': 'Aehnlicher Archivordner vorhanden - Alias klaeren', 'PFAD_ZU_LANG': 'Archivpfad zu lang', 'DATEINAME_FEHLER': 'Dateiname nicht bildbar',
     'ANALYSE_ZEITLIMIT': scan.model.TIME_LIMIT_REASON,
     'PDF_SIGNATUR_SPERRT': 'Signatur erlaubt keine Aenderung - Dokument bleibt unveraendert',

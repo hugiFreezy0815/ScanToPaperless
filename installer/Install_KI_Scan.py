@@ -71,6 +71,8 @@ NEW_FILES = ['ki_scan_base.py', 'ki_scan_ocr.py', 'ki_scan_model.py', 'ki_scan_r
              'filing_decision.py', 'hidden_text.py', 'set_aside.py',
              'set_aside_gui.py', 'category_review.py', 'category_review_gui.py', 'archive_routing.py', 'ki_scan_date.py',
              'name_pattern.py', 'name_pattern_gui.py']
+# Shipped by an earlier build of V5, no longer needed. An update removes them, a rollback brings them back.
+REMOVED_FILES = ['Test_K18_T_Ordnervorschau.py']
 DATA_FILES = ['ki_scan_v480_einstellungen.json', 'namen_v472.json', 'kategorien.json',
               'kategorie_lernen_v480.json', 'ergaenzungen_v480.json', 'abkuerzungen_v480.json', 'migrationen.json', 'korrekturen_v480.jsonl',
               'kurznamen_v480.json', 'namensprofile_v480.json', 'document_types.json', 'archive_location.json', 'sender_folders.json',
@@ -380,7 +382,7 @@ def plan(root):
     done = read_migrations(prog)
     dirs = [d for d in ('Programm/Stapel', 'Programm/Korrektur-Sicherungen', 'Programm/Pruefabschluss', 'Sicherungen')
             if not (root / d).exists()]
-    backups = [f for f in NEW_FILES + DATA_FILES if (prog / f).exists()]
+    backups = [f for f in NEW_FILES + REMOVED_FILES + DATA_FILES if (prog / f).exists()]
     backups += startdateien(prog)   # K19: vorhandene Startdateien sichern - eine Rueckstellung stellt sie wieder her
     return {'dateien': files, 'migrationen_offen': [m for m in MIGRATIONS if m not in done], 'ordner_neu': dirs,
             'sicherung': backups, 'einstellungen': settings_preview(prog),
@@ -1110,6 +1112,8 @@ def _install(root, log, require_models, fail_after_switch, run_selftests, archiv
                 os.replace(tmp, prog / f)
                 if i == 3:
                     _fault('umschaltung')
+            for f in REMOVED_FILES:             # saved by backup()
+                (prog / f).unlink(missing_ok=True)
             if fail_after_switch:
                 raise InstallError('Simulierter Fehler nach der Umschaltung')
             save_state(prog, phase='migration')

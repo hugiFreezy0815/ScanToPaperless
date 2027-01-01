@@ -3,7 +3,7 @@
 Aufruf:  python -B Testdaten.py --ausgabe ORDNER [--ins-archiv TESTINSTALLATION]
 
 ORDNER muss neu oder leer sein. --ins-archiv legt zusaetzlich EINE Scan-PDF ohne Textebene in
-TESTINSTALLATION\\01_Fertig\\Testdaten-K23 ab (fuer die nachtraegliche OCR). Ziele in einem Ordner "KI-Scan"
+ARCHIVORDNER\\Testdaten-K23 ab (fuer die nachtraegliche OCR). Ziele in einem Ordner "KI-Scan"
 (Produktion) werden abgelehnt; vorhandene Dateien werden nie ueberschrieben. Alle Namen und Werte sind erfunden.
 """
 import argparse
@@ -66,12 +66,13 @@ def vergleichsliste():
                  f'{datum}_{kurz}_Lohnabrechnung-{monat.replace("ä", "ae")}-2026.pdf')
     z += ['  Betreff je Datei: "Lohnabrechnung <Monat> 2026" (ohne Empfaengernamen; im Dateinamen steht "Maerz").',
           '  Zielordner: je Aussteller einer; Januar bis Oktober derselbe, November ein anderer.',
-          '  Eine Datei in "02_Pruefen" ist zulaessig, wenn dort ein nachvollziehbarer Grund steht (bitte notieren);',
-          '  eine falsche Zuordnung in "01_Fertig" ist nicht zulaessig.', '',
+          '  Beim ersten Dokument eines neuen Ausstellers fragt KI-Scan nach ("02_Pruefen"): dort bestaetigen.',
+          '  Eine andere Datei in "02_Pruefen" ist zulaessig, wenn dort ein nachvollziehbarer Grund steht (bitte notieren);',
+          '  eine falsche Zuordnung im Archivordner ist nicht zulaessig.', '',
           'STICHPROBE 3 - Abbruch, Wiederanlauf, Ruecknahme (Ordner 3_Abbruch, 4 Dateien in 00_Eingang)',
           '  1. Waehrend die zweite oder dritte Datei verarbeitet wird, im Task-Manager alle "Python"-Prozesse beenden.',
           '  2. KI-Scan neu starten: Reiter "Status" meldet den unterbrochenen Stapel; "Fortsetzen".',
-          '  3. Erwartet: am Ende genau 4 Ergebnisse (01_Fertig oder 02_Pruefen), keine Datei doppelt, keine fehlt,',
+          '  3. Erwartet: am Ende genau 4 Ergebnisse (Archivordner oder 02_Pruefen), keine Datei doppelt, keine fehlt,',
           '     00_Eingang leer, die Originale in 03_Originale vorhanden.',
           '  4. Bei einem Ergebnis im Reiter "Archiv" den Betreff aendern ("Vorschau und Ausfuehren"), dann im Reiter',
           '     "Korrekturen" diese Korrektur',
