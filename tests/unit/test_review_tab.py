@@ -126,7 +126,7 @@ class PlaceTest(unittest.TestCase):
         self.assertEqual(self.pdf.read_bytes(), before)
 
 
-class TabTest(date_rules.RulesCase):
+class TabCase(date_rules.RulesCase):
     """The real window with one document of a new sender in review."""
 
     def setUp(self) -> None:
@@ -167,6 +167,9 @@ class TabTest(date_rules.RulesCase):
 
     def filed(self) -> list[str]:
         return [p.name for p in self.documents.rglob('*.pdf')]
+
+
+class TabTest(TabCase):
 
     def test_one_click_files_what_is_shown(self) -> None:
         self.assertIn('absender', self.visible())

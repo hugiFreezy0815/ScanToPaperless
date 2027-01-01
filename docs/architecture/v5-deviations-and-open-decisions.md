@@ -305,6 +305,14 @@ is marked if the text is found there. The other fields are shown on request. "Ab
 shown, without a further question; the correction can be undone. If they changed just before the click, nothing is filed.
 A document without any date is only filed if the user ticks that the date stays unknown.
 
+**Names of senders, implemented (#9).** Every decision about a name (same sender, different sender, rename, short name)
+shows its effect on name and folder and asks before it is stored; a change in the tabs also asks for a reason. In the
+review, the spelling found in a document can be remembered for a known sender, or separated from a similar one. A
+confirmed spelling is taken back by separating the two names. A confirmed separation is never merged.
+
+**Another analysis, changed (#9).** It now follows confirmed category rules, like the first analysis. Earlier decisions
+about single documents are not used there, because a document would confirm itself.
+
 The longest path (`path_limit`, 120 to 240 characters, default 240) is stored in the same file. More than 240 is not
 possible: many Windows programs fail above 260, and a backup adds its own folder. It also holds for names that the user
 types and for moves to another folder; such a document is left out of the correction with a message.

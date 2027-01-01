@@ -15,6 +15,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from category_review_gui import CategoryReviewWindow
 from document_types_gui import DocumentTypesTab
 from sender_folders_gui import SenderFoldersBox
+from sender_names_gui import SenderNames
 from set_aside_gui import SetAsideButtons
 from date_rule_gui import DateRuleDialogs
 from name_pattern_gui import NamePatternDialogs
@@ -32,7 +33,6 @@ import ki_scan_categories as cats
 import ki_scan_gui_archive as k15
 import ki_scan_gui_reanalysis as k16
 import ki_scan_bestand as bestand
-import ki_scan_names as names
 import ki_scan_naming as naming
 import ki_scan_ocr as ocr
 
@@ -162,7 +162,7 @@ def scroll_x(widget):
 
 
 class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow, SenderFoldersBox, SetAsideButtons,
-          CategoryReviewWindow, ReviewTab, RuleList, k16.K16Mixin, k15.K15Mixin, tk.Tk):
+          CategoryReviewWindow, ReviewTab, RuleList, SenderNames, k16.K16Mixin, k15.K15Mixin, tk.Tk):
     ROOT, PROGRAM = ROOT, PROGRAM
     PagePreviewClass = PagePreview
     split_panes = staticmethod(split)
@@ -631,75 +631,9 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
                                 '(nur neue Dokumente; Monat nur, wenn er im Dokument steht)',
                         variable=self.payroll_profile, command=self.save_payroll_profile).pack(anchor='w', pady=(4, 0))
         self.build_name_template(f)
-        # K11: Kurznamensregister (nur Dateiname; Ordner, Register und XMP behalten den vollen Namen)
-        box = ttk.LabelFrame(f, text='Kurznamen fuer Absender (nur kuenftige Dateinamen; bestehende Dateien bleiben)', padding=6)
-        box.pack(fill='x', pady=6)
-        self.short_tree = ttk.Treeview(box, columns=('absender', 'kurzname'), show='headings', height=3, selectmode='browse')
-        for c, w in (('absender', 520), ('kurzname', 260)):
-            self.short_tree.heading(c, text=c)
-            self.short_tree.column(c, width=w)
-        self.short_tree.grid(row=0, column=0, columnspan=6, sticky='we')
-        self.short_tree.bind('<<TreeviewSelect>>', self.pick_short)
-        self.short_sender, self.short_value, self.short_preview = tk.StringVar(), tk.StringVar(), tk.StringVar()
-        ttk.Label(box, text='Absender').grid(row=1, column=0, sticky='w')
-        self.short_combo = ttk.Combobox(box, textvariable=self.short_sender, width=60)
-        self.short_combo.grid(row=1, column=1, sticky='we')
-        ttk.Label(box, text='Kurzname').grid(row=1, column=2, sticky='w', padx=(8, 0))
-        ttk.Entry(box, textvariable=self.short_value, width=28).grid(row=1, column=3, sticky='we')
-        box.columnconfigure((1, 3), weight=1)     # in einem schmalen Fenster werden die Felder schmaler, nicht die Schaltflaechen
-        ttk.Button(box, text='Vorschau', command=self.preview_short).grid(row=1, column=4, padx=3)
-        ttk.Button(box, text='Speichern', command=lambda: self.save_short(False)).grid(row=1, column=5, padx=3)
-        ttk.Button(box, text='Entfernen', command=lambda: self.save_short(True)).grid(row=1, column=6, padx=3)
-        ttk.Label(box, textvariable=self.short_preview).grid(row=2, column=0, columnspan=7, sticky='w', pady=(4, 0))
+        self.build_short_names(f)
         self.build_sender_folders(f)
         self.load_short_names()
-
-    def load_short_names(self):
-        try:
-            entries = actions.short_names(ROOT)
-            reg = names.Registry.load(PROGRAM / base.NAMES_FILE)
-            senders = sorted(set(reg.senders) | set(entries), key=str.casefold)
-        except Exception as exc:
-            self.error(exc)
-            return
-        self.short_tree.delete(*self.short_tree.get_children())
-        for full, short in sorted(entries.items(), key=lambda kv: kv[0].casefold()):
-            self.short_tree.insert('', 'end', values=(full, short))
-        self.short_combo['values'] = senders
-
-    def pick_short(self, _event=None):
-        sel = self.short_tree.selection()
-        if sel:
-            full, short = self.short_tree.item(sel[0], 'values')
-            self.short_sender.set(full)
-            self.short_value.set(short)
-            self.preview_short()
-
-    def preview_short(self):
-        sender = self.short_sender.get().strip()
-        if not sender:
-            return
-        try:
-            name, how = actions.short_name_preview(ROOT, sender, self.short_value.get(), self.settings)
-            self.short_preview.set(f'Beispiel: {name}  ({len(name)} Zeichen; Absenderteil: {how})')
-        except Exception as exc:
-            self.short_preview.set('Ungueltig: ' + str(exc))
-
-    def save_short(self, remove):
-        sender = self.short_sender.get().strip()
-        if not sender:
-            return
-        short = '' if remove else self.short_value.get().strip()
-        question = (f'Kurzname fuer "{sender}" entfernen?' if remove or not short else
-                    f'Kurzname "{short}" fuer "{sender}" speichern?\nGilt nur fuer kuenftige Dateinamen; rueckgaengig im Tab Korrekturen.')
-        if not messagebox.askyesno('Kurzname', question):
-            return
-        try:
-            actions.set_short_name(ROOT, sender, short)
-            self.load_short_names()
-            self.preview_short()
-        except Exception as exc:
-            self.error(exc)
 
     def pick_rename_folder(self):
         folder = filedialog.askdirectory(initialdir=archive_location.folder(ROOT))
@@ -723,40 +657,6 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
         except Exception as exc:
             return self.error(exc)
         self.rename_tree.delete(*self.rename_tree.selection())
-
-    # ------------------------------------------------------------ Aussteller und Ordner (AP7.04, AP7.05, AP7.08)
-    def build_register(self):
-        f = self.tabs['aussteller']
-        self.register_text = tk.Text(f, height=18, wrap='none', font=('Consolas', 9))
-        self.register_text.pack(fill='both', expand=True)
-        form = ttk.Frame(f)
-        form.pack(fill='x', pady=6)
-        self.reg_a, self.reg_b = tk.StringVar(), tk.StringVar()
-        ttk.Label(form, text='Name A').grid(row=0, column=0)
-        ttk.Entry(form, textvariable=self.reg_a, width=50).grid(row=0, column=1)
-        ttk.Label(form, text='Name B / neu').grid(row=1, column=0)
-        ttk.Entry(form, textvariable=self.reg_b, width=50).grid(row=1, column=1)
-        buttons = ttk.Frame(f)
-        buttons.pack(fill='x')
-        for text, action in (('A ist derselbe Aussteller wie B', 'gleich'), ('A und B sind verschieden', 'getrennt'),
-                             ('A umbenennen in B', 'umbenennen')):
-            ttk.Button(buttons, text=text, command=lambda a=action: self.register(a)).pack(side='left')
-        k15.flow(buttons)
-
-    def load_register(self):
-        reg = names.Registry.load(PROGRAM / base.NAMES_FILE)
-        self.register_text.delete('1.0', 'end')
-        self.register_text.insert('end', reg.summary())
-
-    def register(self, action):
-        a, b = self.reg_a.get().strip(), self.reg_b.get().strip()
-        if not a or not b:
-            return
-        try:
-            actions.register_action(ROOT, action, a, b)
-            self.load_register()
-        except Exception as exc:
-            self.error(exc)
 
     # ------------------------------------------------------------ Korrekturen (AP6.08)
     def build_journal(self):

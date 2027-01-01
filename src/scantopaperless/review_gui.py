@@ -18,6 +18,7 @@ from page_preview import PagePreview
 from rule_dialogs import confirm_category_rule
 
 DELAY_MS = 300      # after the last key
+ROWS = 3            # of the form for each field: input, reason, and below the sender the buttons for its name
 RED, BLUE, GREY = '#a00000', '#0050a0', '#606060'
 LEARN = (('keins', 'Kategorie nur fuer dieses Dokument'), *archive_gui.LEARN[1:])
 DATE_LABEL = 'Datum JJJJ-MM-TT\n(unbekannt = 00)'
@@ -98,18 +99,20 @@ class ReviewTab:
         self.fields, self.field_rows = {}, {}
         for index, name in enumerate(review_fields.NAMES):
             label = ttk.Label(form, text=DATE_LABEL if name == 'datum' else review_fields.NAMES[name])
-            label.grid(row=2 * index, column=0, sticky='w')
+            label.grid(row=ROWS * index, column=0, sticky='w')
             var = self.fields[name] = tk.StringVar()
-            if name == 'dokumentart':       # offers the list of document types if it is in use
-                box = self.review_type_box = ttk.Combobox(form, textvariable=var, width=34)
+            if name in ('absender', 'dokumentart'):     # offer the known senders, and the list of types if it is in use
+                box = ttk.Combobox(form, textvariable=var, width=34)
             else:
                 box = ttk.Entry(form, textvariable=var, width=36)
-            box.grid(row=2 * index, column=1, sticky='we', pady=2)
+            box.grid(row=ROWS * index, column=1, sticky='we', pady=2)
             box.bind('<FocusIn>', lambda _, name=name: self.show_place(name))
             hint = ttk.Label(form, foreground=RED, wraplength=345)
-            hint.grid(row=2 * index + 1, column=1, sticky='w')
+            hint.grid(row=ROWS * index + 1, column=1, sticky='w')
             self.field_rows[name] = (label, box, hint)
-        row = 2 * len(self.fields)
+        self.review_sender_box, self.review_type_box = (self.field_rows[n][1] for n in ('absender', 'dokumentart'))
+        self.build_sender_choice(form, 2)
+        row = ROWS * len(self.fields)
         self.unknown_date = tk.BooleanVar()
         self.unknown_box = ttk.Checkbutton(form, text='Datum bewusst unbekannt lassen', variable=self.unknown_date)
         self.unknown_box.grid(row=row, column=1, sticky='w')
@@ -203,6 +206,12 @@ class ReviewTab:
             return
         item = self.current = self.reviews[chosen[0]]
         self.reset_choices()
+        try:
+            self.load_sender_choice()
+        except Exception as exc:  # noqa: BLE001 - a damaged register: show it, and no values of the document before
+            self.clear_review()
+            self.error(exc)
+            return
         self.show_twin_button()
         for name, var in self.fields.items():
             var.set(item['werte'].get(name) or '')
@@ -346,6 +355,7 @@ class ReviewTab:
         if self.preview_job:
             self.after_cancel(self.preview_job)
         self.preview_job, self.shown = None, None
+        self.show_sender_choice()
         if not self.current:
             self.show_proposal('', '', '')
             return None

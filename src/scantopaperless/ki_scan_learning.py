@@ -270,9 +270,11 @@ def decide(item, cfg, data, pension_route=None, scope=None):
 class Context:
     """Lernzustand fuer einen Stapel (nur lesend): Regeln, Beobachtungen, Pensionskassen-Route, Schalter regeln_direkt."""
 
-    def __init__(self, root, settings, cfg):
+    def __init__(self, root, settings, cfg, hints=True):
         self.root = Path(root)
         self.data = load(root)
+        if not hints:       # a filed document must not confirm its own category when it is analysed again
+            self.data = {**self.data, 'beobachtungen': {}, 'altbestand': {}}
         self.scope = Scope.load(root)
         self.direct = bool((settings or {}).get('regeln_direkt'))
         self.pension_route = cats.pk_equivalent(cfg) if cfg else None
