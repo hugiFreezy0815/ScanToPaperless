@@ -78,6 +78,13 @@ class ChangesTest(RuleCase):
         with self.assertRaisesRegex(ValueError, 'ist ersetzt'):
             rule_changes.switch_on(self.root, old, 'zurueck')
 
+    def test_only_an_active_rule_can_be_changed(self) -> None:
+        rid = self.add_category()
+        rule_changes.switch_off(self.root, rid, 'Test')
+        with self.assertRaisesRegex(ValueError, 'ist ausgeschaltet'):
+            rule_changes.set_category(self.root, rid, 'vers_hausrat', 'Test')
+        self.assertEqual(self.states(), {rid: 'ausgeschaltet'})
+
     def test_second_rule_for_the_same_documents_is_refused(self) -> None:
         for first, second, refused in ((self.add_category, self.add_category, True),
                                        (self.add_pattern, self.add_pattern, True),
@@ -188,9 +195,24 @@ class ListTest(RuleCase):
             self.window.rule_history()
         self.assertEqual([line[18:] for line in show.call_args.args[1].splitlines()],
                          ['bestaetigt', 'ausgeschaltet: Pause', 'eingeschaltet: weiter', 'widerrufen: falsch'])
-        with self.answers('nochmal'):
-            self.window.rule_switch()
-        self.window.error.assert_called_once()
+
+    def test_impossible_step_is_refused_before_any_dialog(self) -> None:
+        for create in (self.add_category, self.add_pattern,
+                       lambda: self.add(date_rule.create, SENDER, 'Kontoauszug', 'Saldo per')):
+            rid = create()
+            self.select(rid)
+            for end, steps in ((rule_changes.switch_off, ('rule_change',)),
+                               (rule_changes.revoke, ('rule_change', 'rule_switch', 'rule_revoke'))):
+                end(self.root, rid, 'Test')
+                for step in steps:
+                    self.window.error.reset_mock()
+                    with self.subTest(step, rule=rid, after=end.__name__), self.answers() as ask, \
+                            patch.object(self.shared.messagebox, 'askyesno', return_value=False), \
+                            patch.object(self.gui.archive_gui, 'choose_category') as choose:
+                        getattr(self.window, step)()
+                        self.assertIn('Das geht nicht', str(self.window.error.call_args.args[0]))
+                        ask.assert_not_called()
+                        choose.assert_not_called()
 
     def test_changing_a_date_rule(self) -> None:
         self.select(self.add(date_rule.create, SENDER, 'Kontoauszug', 'Saldo per'))
