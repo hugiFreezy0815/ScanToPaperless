@@ -1036,6 +1036,13 @@ def refuse_older(root):
         raise InstallError(OLDER)
 
 
+def write_json(path, data):
+    """Ganz oder gar nicht: eine halbe Datei wuerde jede weitere Neuinstallation verhindern."""
+    tmp = path.with_name(path.name + '.new')
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
+    os.replace(tmp, path)
+
+
 def install(root, log=print, require_models=True, fail_after_switch=False, run_selftests=True, archive=None, ollama=None):
     refuse_older(root)
     with protokolliert(root, 'Installation', log) as p:
@@ -1057,9 +1064,9 @@ def _install(root, log, require_models, fail_after_switch, run_selftests, archiv
         location().write(root, archive)
         import document_types       # found through the path that location() added
         types = document_types.read(root).data
-        (prog / document_types.FILE).write_text(json.dumps({**types, 'enabled': True}, ensure_ascii=False, indent=1), encoding='utf-8')
+        write_json(prog / document_types.FILE, {**types, 'enabled': True})
         if ollama:
-            (prog / SETTINGS_FILE).write_text(json.dumps({'ollama_ordner': str(ollama)}, ensure_ascii=False), encoding='utf-8')
+            write_json(prog / SETTINGS_FILE, {'ollama_ordner': str(ollama)})
         log(f'Neuinstallation: Ordnerstruktur und Kategorien angelegt. Abgelegte Dokumente kommen nach {archive}.')
     bestand_pruefen(root, log)              # K20: vor jeder Aenderung
     sys.path.insert(0, str(HERE))

@@ -36,10 +36,10 @@ class NewInstallation:
         self.archive.mkdir(parents=True)
         installations.create_models(self.models)
 
-    def installer(self, action: str, *options: str, fault: str = '', code: int = 0) -> str:
+    def installer(self, action: str, *options: str, root: Path | None = None, code: int = 0) -> str:
         """The command that a user enters."""
-        arguments = [str(self.package / 'Install_KI_Scan.py'), action, *options, '--ziel', str(self.root)]
-        return self._run(arguments, fault, code)
+        arguments = [str(self.package / 'Install_KI_Scan.py'), action, *options, '--ziel', str(root or self.root)]
+        return self._run(arguments, '', code)
 
     def step(self, action: str, *options: str, fault: str = '', code: int = 0) -> str:
         """The same installer without its regression tests."""
@@ -149,6 +149,19 @@ def failing_self_test_changes_nothing(new: NewInstallation) -> None:
     print('OK: failing self-test aborted the update without changing it')
 
 
+def protected(new: NewInstallation) -> None:
+    """The only program cannot be removed by a reset, and its archive cannot be used by another installation."""
+    files, documents = new.program_files(), new.documents()
+    output = new.installer('--zuruecksetzen', code=1)
+    assert 'kein Programm' in output, output
+    second = new.root.with_name('Second')
+    output = new.installer('--installieren', *new.folders, root=second, code=1)
+    assert 'gehoert zu einer anderen Installation' in output, output
+    assert not second.exists()
+    assert (new.program_files(), new.documents()) == (files, documents)
+    print('OK: reset to no program and second installation with the same archive refused, nothing changed')
+
+
 def update_and_roll_back(new: NewInstallation) -> None:
     build = new.build()
     installations.pretend_older_build(new.root)
@@ -188,6 +201,7 @@ def main(package: str, work: str, mode: str) -> None:
     refused_without_archive(new)
     install(new, mode)
     file_documents(new)
+    protected(new)
     update_and_roll_back(new)
     back_up(new)
 
