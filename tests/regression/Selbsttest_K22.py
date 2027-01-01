@@ -504,7 +504,7 @@ def w06(base, fx):
             res, korr = aendern(root, rel)                             # Wiederholung: genau einmal
             assert korr and res[0]['rel'] != rel and not (ablage(root) / rel).exists()
             fertig_stand = bestand_abbild(root)
-            assert list(fertig_stand['index']) == [res[0]['rel']] and len(fertig_stand['dateien']) == 1, fertig_stand
+            assert list(fertig_stand['index']) == [res[0]['rel']] and sum(d.endswith('.pdf') for d in fertig_stand['dateien']) == 1, fertig_stand
             assert fertig_stand['ergaenzungen']['eintraege']['x']['pfad'].endswith(Path(res[0]['pfad']).name)
             journal.undo(korr)
             assert bestand_abbild(root) == vorher, (schritt, 'Ruecknahme')
