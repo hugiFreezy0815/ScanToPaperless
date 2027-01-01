@@ -30,8 +30,11 @@ def effect(root, action, first, second):
     folder = f'Ordner: {folder}' if folder else 'Der Ordner wird mit dem ersten Dokument angelegt.'
     if action == RENAME:
         return f'"{first}" heisst kuenftig "{name}". Der bisherige Name bleibt als Schreibweise bekannt.\n\n{folder}'
-    return (f'"{first}" ist derselbe Aussteller wie "{name}".\n\nAussteller: {name}\n{folder}\nDie Regeln beider Namen '
-            'gelten dann gemeinsam. Widersprechen sie sich, entscheiden Sie.')
+    own = before.entry_of(first)
+    merged = (f'ACHTUNG: "{own}" ist bisher ein eigener Aussteller und geht ganz in "{name}" auf.\n\n'
+              if own not in (None, before.entry_of(second)) else '')
+    return (f'"{first}" ist derselbe Aussteller wie "{name}".\n\n{merged}Aussteller: {name}\n{folder}\n'
+            'Die Regeln beider Namen gelten dann gemeinsam. Widersprechen sie sich, entscheiden Sie.')
 
 
 def short_effect(root, sender, short, settings):
@@ -56,11 +59,13 @@ def recognised(item):
 
 
 def choices(registry, item, typed):
-    """(known sender that the recognised name may be remembered for, similar senders that it may be separated from)."""
+    """(known sender that the recognised name may be remembered for, similar senders that it may be separated from).
+
+    A name that already belongs to a sender is not offered: two known senders are only merged on their own tab."""
     raw, known = recognised(item), registry.entry_of(typed) if typed else None
     if not raw:
         return None, []
     match, _, similar = registry.match_sender(raw)
-    if known and match != known and not registry.separated(raw, known):
+    if known and match is None and not registry.separated(raw, known):
         return known, []
     return None, similar if names.fold(typed) == names.fold(raw) else []

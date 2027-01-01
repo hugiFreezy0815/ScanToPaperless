@@ -46,7 +46,7 @@ class EffectTest(NamesCase):
         before = self.register().data
         for action, first, second, expected in (
             (sender_names.SAME, OTHER, SENDER, (f'Aussteller: {SENDER}', f'Ordner: {SENDER}', 'Regeln beider')),
-            (sender_names.SAME, SENDER, OTHER, (f'Aussteller: {OTHER}', f'Ordner: {SENDER}')),
+            (sender_names.SAME, SENDER, OTHER, (f'Aussteller: {OTHER}', f'Ordner: {SENDER}', 'eigener Aussteller')),
             (sender_names.SEPARATE, 'Musterkasse Neustadt', SENDER, ('eigenen Ordner',)),
             (sender_names.RENAME, SENDER, 'Kasse Neu', ('heisst kuenftig "Kasse Neu"', f'Ordner: {SENDER}')),
         ):
@@ -54,6 +54,7 @@ class EffectTest(NamesCase):
                 text = sender_names.effect(self.root, action, first, second)
                 for part in expected:
                     self.assertIn(part, text)
+        self.assertNotIn('eigener Aussteller', sender_names.effect(self.root, sender_names.SAME, 'Neu', SENDER))
         self.assertEqual(self.register().data, before)
 
     def test_confirmed_separation_is_not_merged(self) -> None:
@@ -92,6 +93,7 @@ class EffectTest(NamesCase):
         registry.confirm_separate('Dritte Kasse', 'Muster Bank')
         for raw, typed, expected in (
             ('Muster Bk', 'Muster Bank', 'Muster Bank'), ('Muster Bk', 'Unbekannt', None), ('Muster Bk', '', None),
+            ('Muster Bank', 'Ganz Anders', None),       # two known senders are never merged from the review
             ('Muster Bank', 'Muster Bank', None), ('Dritte Kasse', 'Muster Bank', None), ('', 'Muster Bank', None),
         ):
             with self.subTest(raw, typed=typed):
@@ -112,6 +114,20 @@ class EffectTest(NamesCase):
             if expected != 'vers_hausrat':
                 with self.base.CorrectionJournal(self.root).transaction('test', 'x') as tx:
                     learning.create_rule(tx, learning.GENERAL, SENDER, '', 'vers_hausrat')
+
+    def test_analysis_again_ignores_decisions_about_single_documents(self) -> None:
+        self.process({**STATEMENT, 'setup': {}})
+        pdf, _ = self.finish()
+        self.assertTrue(learning.load(self.root)['beobachtungen'])
+        analyse = importlib.import_module('ki_scan_bestand')
+        analyse.request(self.root, [self.archive.rel_of(self.root, pdf)], schutz=False)
+        decide = learning.decide
+        with patch.object(learning, 'decide', side_effect=decide) as asked:
+            self.scan.reanalyse_pending(self.root, review_tab.date_rules.patterns.folders.reference_run.simulated_model(
+                self.mods, STATEMENT['model']))
+        asked.assert_called()
+        for call in asked.call_args_list:
+            self.assertEqual((call.args[2]['beobachtungen'], call.args[2]['altbestand']), ({}, {}))
 
 
 class WindowTest(review_tab.TabCase, NamesCase):
@@ -156,6 +172,14 @@ class WindowTest(review_tab.TabCase, NamesCase):
             self.app.separate_sender()
         self.assertEqual(self.register().match_sender(SENDER)[:2], (SENDER, 'exakt'))
         self.assertEqual((self.shown(), self.errors), ((False, False), []))
+
+    def test_damaged_register_is_shown_and_nothing_is_kept(self) -> None:
+        self.app.fields['betreff'].set('vom vorigen Dokument')
+        (self.root / 'Programm' / self.base.NAMES_FILE).write_text('{', encoding='utf-8')
+        self.app.select_review()
+        self.assertIn('Namensregister', self.errors[-1])
+        self.assertIsNone(self.app.current)
+        self.assertEqual((self.app.fields['betreff'].get(), self.app.name_var.get()), ('', ''))
 
     def test_register_asks_before_every_change(self) -> None:
         self.known(Muster_Bank={}, Zweite_Bank={})

@@ -206,7 +206,12 @@ class ReviewTab:
             return
         item = self.current = self.reviews[chosen[0]]
         self.reset_choices()
-        self.load_sender_choice()
+        try:
+            self.load_sender_choice()
+        except Exception as exc:  # noqa: BLE001 - a damaged register: show it, and no values of the document before
+            self.clear_review()
+            self.error(exc)
+            return
         self.show_twin_button()
         for name, var in self.fields.items():
             var.set(item['werte'].get(name) or '')
