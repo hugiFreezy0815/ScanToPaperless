@@ -110,7 +110,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `name_template_gui` | 51 | Template with a preview while typing, and the longest path | **Reuse** | #8 |
 | `stored_file` | 25 | Compares a stored file with the approved folder and name; a difference goes to review or undoes the correction; after an interrupted run it is only reported | **Reuse** | #8 |
 | `filing_decision` | 58 | The rules that decide whether a document is filed automatically or goes to review, without side effects; for a separate archive | **Reuse** | #13 |
-| `hidden_text` | 43 | Finds text that the program reads but a person cannot see on the page | **Reuse** | #13, #7 |
+| `hidden_text` | 149 | Finds text that the program reads but a person cannot see; on pictures by comparing the used values with the text recognition | **Reuse** | #13, #7 |
 | `set_aside` | 46 | Takes a document out of review without filing it, with a reason; can be undone | **Reuse** | #9, #4 |
 | `set_aside_gui` | 49 | Its buttons on the review tab, and the one that opens the document to compare with | **Reuse** | #9 |
 | `category_review` | 64 | Confirms or changes the category of filed documents in a separate archive; changes the metadata only | **Reuse** | #9 |

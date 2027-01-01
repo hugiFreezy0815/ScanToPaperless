@@ -23,6 +23,7 @@ import test_sender_folders as folders  # noqa: E402 - found through the path add
 
 filing_decision = importlib.import_module('filing_decision')
 hidden_text = importlib.import_module('hidden_text')
+ocr = importlib.import_module('ki_scan_ocr')
 SENDER, STATEMENT = folders.SENDER, folders.STATEMENT
 CLEAR = filing_decision.Facts(problem='', text_visible=True, sender_confirmed=True, type_in_doubt=False,
                               name_has_date=True, category_confirmed=True)
@@ -69,10 +70,14 @@ class HiddenTextTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.path = Path(folder.name) / 'a.pdf'
 
-    def page_found(self, doc: pymupdf.Document) -> int:
+    def misleads(self, doc: pymupdf.Document, value: str = '', **page: Any) -> bool:
+        """`page` describes the last page as the text recognition saw it."""
         doc.save(self.path)
+        pages = [ocr.PageResult(n + 1, 'digital') for n in range(len(doc))]
         doc.close()
-        return hidden_text.page_with_hidden_text(self.path)
+        for key, content in page.items():
+            setattr(pages[-1], key, content)
+        return hidden_text.misleads(self.path, pages, [value])
 
     def letter(self, text: str = '', **options: Any) -> pymupdf.Document:
         doc = pymupdf.open()
@@ -88,37 +93,112 @@ class HiddenTextTest(unittest.TestCase):
                 with self.subTest(style, rotation=rotation):
                     doc = self.letter('Absender: Andere AG', **options)
                     doc[1].set_rotation(rotation)
-                    self.assertEqual(self.page_found(doc), 2)
+                    self.assertTrue(self.misleads(doc))
 
     def test_visible_text_and_short_marks_pass(self) -> None:
-        self.assertEqual(self.page_found(self.letter('Fusszeile', fontsize=5, color=(0.6, 0.6, 0.6))), 0)
-        self.assertEqual(self.page_found(self.letter('/s1/', color=(1, 1, 1))), 0)
+        self.assertFalse(self.misleads(self.letter('Fusszeile', fontsize=5, color=(0.6, 0.6, 0.6))))
+        for options in ({'color': (1, 1, 1)}, {'render_mode': 3}):
+            self.assertFalse(self.misleads(self.letter('/s1/', **options)))
         table = self.letter()
         table[1].draw_rect((50, 280, 300, 310), fill=(0, 0, 0.5))
         table[1].insert_text((60, 300), 'Betrag', color=(1, 1, 1))
-        self.assertEqual(self.page_found(table), 0)
+        self.assertFalse(self.misleads(table))
 
     def test_text_layer_of_a_scan_passes_unless_the_scan_is_empty_there(self) -> None:
         with self.letter('Telefon 123') as letter:
             image = letter[1].get_pixmap(dpi=150)
-        for text, y, found in (('Telefon 123', 300, 0), ('Andere AG', 500, 1)):
+        for text, y, found in (('Telefon 123', 300, False), ('Andere AG', 500, True)):
             with self.subTest(text):
                 scan = pymupdf.open()
                 page = scan.new_page()
                 page.insert_image(page.rect, pixmap=image)
                 page.insert_text((60, y), text, render_mode=3)
-                self.assertEqual(self.page_found(scan), found)
+                self.assertEqual(self.misleads(scan, kind='scan', ocr_text='Telefon 123'), found)
 
     def test_text_outside_the_visible_part_of_the_page_is_not_read_at_all(self) -> None:
         doc = self.letter('Absender: Andere AG')
         doc[1].set_cropbox(pymupdf.Rect(0, 0, 595, 200))
         self.assertNotIn('Andere', doc[1].get_text())
-        self.assertEqual(self.page_found(doc), 0)
+        self.assertFalse(self.misleads(doc))
+
+    def picture_page(self, *, over: bool = False, **options: Any) -> pymupdf.Document:
+        """A page with a picture and a text on it, or behind it with `over`."""
+        doc = self.letter()
+        pixels = bytes((x * 7 + y * 40) % 256 for y in range(20) for x in range(60))
+        picture = pymupdf.Pixmap(pymupdf.csGRAY, 60, 20, pixels, 0)
+        draw = [lambda: doc[1].insert_image((50, 400, 550, 500), pixmap=picture, keep_proportion=False),
+                lambda: doc[1].insert_text((60, 450), 'Andere Bank 2026', **options)]
+        for step in reversed(draw) if over else draw:
+            step()
+        return doc
+
+    def test_invisible_text_is_only_normal_on_a_picture(self) -> None:
+        doc = self.letter()
+        doc[1].insert_text((60, 90), 'Andere AG', render_mode=3)      # at the place of visible text
+        self.assertTrue(self.misleads(doc))
+        doc = self.letter()
+        doc[1].insert_text((60, 90), 'Muster AG', render_mode=3)
+        self.assertFalse(self.misleads(doc, source='tesseract'))      # written by the program itself
+
+    def test_text_in_the_colour_of_the_page_over_other_text_or_a_line(self) -> None:
+        for name, place in (('text', (60, 102)), ('line', (60, 303))):
+            for rotation in (0, 90):
+                with self.subTest(name, rotation=rotation):
+                    doc = self.letter()
+                    doc[1].draw_line((50, 300), (300, 300))
+                    doc[1].insert_text(place, 'Andere AG', color=(1, 1, 1))
+                    doc[1].set_rotation(rotation)
+                    self.assertTrue(self.misleads(doc))
+
+    def test_hidden_text_in_small_pieces(self) -> None:
+        for text, gap, found in (('Andere AG', 0, True), ('abcdef', 60, False)):      # the second: marks far apart
+            for options in ({'render_mode': 3}, {'color': (1, 1, 1)}):
+                with self.subTest(text, **options):
+                    doc, x = self.letter(), 60.0
+                    doc[1].draw_line((50, 300), (500, 300))
+                    for letter in text:
+                        doc[1].insert_text((x, 303), letter, **options)
+                        x += pymupdf.get_text_length(letter) + gap
+                    self.assertEqual(self.misleads(doc), found)
+
+    def test_light_text_that_can_be_seen(self) -> None:
+        doc = self.letter()
+        for x, color in ((59, (1, 1, 1)), (61, (1, 1, 1)), (60, (0, 0, 0))):      # a light edge around the text
+            doc[1].insert_text((x, 300), 'Muster AG', color=color)
+        doc[1].insert_text((60, 400), 'Muster AG', fontsize=30, render_mode=2, color=(0, 0, 0), fill=(1, 1, 1))
+        doc[1].draw_rect((50, 485, 300, 505), fill=(0, 0.5, 0))
+        doc[1].insert_text((60, 500), 'Achtung', color=(1, 0, 0))
+        self.assertFalse(self.misleads(doc))
+
+    def test_white_text_on_a_scan(self) -> None:
+        with self.letter() as letter:
+            image = letter[1].get_pixmap(dpi=150)
+        scan = pymupdf.open()
+        page = scan.new_page()
+        page.insert_image(page.rect, pixmap=image)
+        page.insert_text((60, 102), 'Andere AG', color=(1, 1, 1))
+        self.assertTrue(self.misleads(scan, 'Andere AG', kind='scan', ocr_text='Muster AG'))
+
+    def test_value_that_only_hidden_text_on_a_picture_gives(self) -> None:
+        for name, options in (('invisible', {'render_mode': 3}), ('transparent', {'fill_opacity': 0}),
+                              ('behind', {'over': True})):
+            for value, seen, found in (('Andere Bank', 'Muster AG', True), ('Andere Bank', 'Andcre Bank', False),
+                                       ('Muster AG', '', False), ('Fremde AG', '', False), ('', '', False),
+                                       ('Bank 2026', 'Bank 2025', True)):
+                with self.subTest(name, value=value, seen=seen):
+                    self.assertEqual(self.misleads(self.picture_page(**options), value, kind='scan', ocr_text=seen,
+                                                   error='' if seen else 'OCR_LEER'), found)
+
+    def test_text_on_a_picture_that_can_be_seen(self) -> None:
+        self.assertFalse(self.misleads(self.picture_page(), 'Andere Bank', kind='scan', ocr_text='x'))
+
+    def test_page_that_the_settings_exclude_from_the_recognition(self) -> None:
+        self.assertFalse(self.misleads(self.picture_page(render_mode=3), 'Andere Bank', kind='scan'))
 
     def test_very_large_page_is_rendered_small(self) -> None:
         doc = pymupdf.open()
         doc.new_page(width=14000, height=200).insert_text((60, 100), 'Plan Nord', fontsize=90)
-        self.assertEqual(self.page_found(doc), 0)
+        self.assertFalse(self.misleads(doc))
 
 
 class PipelineTest(folders.Pipeline):
@@ -198,7 +278,7 @@ class PipelineTest(folders.Pipeline):
         self.assertEqual(self.sender_status(), 'bestaetigt')
 
     def test_failed_search_for_hidden_text_sends_the_document_to_review(self) -> None:
-        with patch.object(hidden_text, 'page_with_hidden_text', side_effect=RuntimeError('secret text')):
+        with patch.object(hidden_text, 'misleads', side_effect=RuntimeError('secret text')):
             pdf = self.process(STATEMENT)
         item = self.review()
         self.assertEqual((pdf.parent.name, item['grund_code']), ('02_Pruefen', 'TECHNISCHER_FEHLER'))
