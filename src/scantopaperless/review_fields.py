@@ -23,15 +23,15 @@ def open_fields(item):
     for name in NAMES:
         reasons = [text for code, text in item['gruende'] if name in _settled_by(item, code)]
         value = item['werte'].get(name)
+        if name == 'datum' and value in (None, '', NO_DATE) and item['datum_vorschlag'].get('wert'):
+            page = item['datum_vorschlag'].get('seite') or '?'
+            reasons.append(f'Vorschlag der KI (Seite {page}) - bitte am Dokument pruefen')
         if not value or value == NO_DATE:
             reasons = reasons or ['Nicht erkannt - bitte eintragen']
         elif (stored.get(name) or {}).get('status') != 'geprueft':
             reasons = reasons or ['Nicht sicher erkannt - bitte pruefen']
         if reasons:
             found[name] = '; '.join(reasons)
-    proposal = item['datum_vorschlag']
-    if proposal.get('wert') and 'datum' in found:
-        found['datum'] = f"Vorschlag der KI (Seite {proposal.get('seite') or '?'}) - bitte am Dokument pruefen"
     return found
 
 

@@ -283,6 +283,7 @@ class DialogTest(RulesCase):
                                ((True, 'P', 'L'), 1)):
             category, pattern, label = answers
             window = Mock(config_data=self.options[0])
+            window.shown, window.name_var.get.return_value = ('Ordner', 'x', 'x'), 'x'
             window.values.return_value = values
             window.refresh_preview.return_value = None
             window.review_learn.get.return_value = learning.GENERAL
