@@ -148,15 +148,49 @@ class LocationTest(Base):
         full = self.folder / 'full'
         full.mkdir()
         (full / 'a.PDF').write_bytes(b'x')
+        letter, used = self.folder / 'letter', self.folder / 'used'
+        for folder, name in ((letter, 'Brief.docx'), (used, self.location.OWNER)):
+            folder.mkdir()
+            (folder / name).write_text(str(self.root), encoding='utf-8')
         inside = self.folder / 'New' / 'ScanToPaperless' / 'Archiv'
         for options, message in (((), 'zum Beispiel --archiv'), (('--archiv', 'relative'), 'vollstaendige Pfade'),
                                  (('--archiv', str(self.folder / 'missing')), 'nicht erreichbar'),
-                                 (('--archiv', str(full)), 'liegen schon Dokumente'),
+                                 (('--archiv', str(full)), 'nicht leer'),
+                                 (('--archiv', str(letter)), 'Brief.docx'),
+                                 (('--archiv', str(used)), 'gehoert zu einer anderen Installation'),
+                                 (('--archiv', str(self.documents), '--ollama', 'Ollama'), '--ollama braucht'),
                                  (('--archiv', str(inside)), 'ausserhalb der Installation')):
             with self.subTest(options):
                 code, output = self.new_installation(*options)
                 self.assertEqual((code, message in output), (1, True), output)
         self.assertEqual(self.location.problem_for_new(self.folder / 'New', self.documents), '')
+        self.location.write(self.root, self.documents)      # a new installation that failed can be repeated
+        self.assertEqual(self.location.problem_for_new(self.root, self.documents), '')
+
+    def test_new_installation_over_old_documents_is_refused(self) -> None:
+        old = self.folder / 'Old'
+        (old / '01_Fertig' / 'Bank').mkdir(parents=True)
+        (old / '01_Fertig' / 'Bank' / 'a.pdf').write_bytes(b'x')
+        self.assertIn('ein anderes Ziel', self.location.problem_for_new(old, self.documents))
+
+    def test_reset_never_removes_the_only_program(self) -> None:
+        backups = self.root / 'Sicherungen'
+        for number, before in enumerate(('neu', 'V4.8.0'), 1):
+            backup = backups / f'V480-Installation-{number}'
+            backup.mkdir(parents=True)
+            (backup / 'manifest.json').write_text(json.dumps(
+                {'version_vorher': before, 'build_vorher': '', 'dateien': {}}), encoding='utf-8')
+            files = sorted(self.root.rglob('*'))
+            with patch.object(self.installer, 'restore') as restore:
+                if before == 'neu':
+                    with self.assertRaisesRegex(self.installer.InstallError, 'kein Programm'):
+                        self.installer._rollback(self.root, print, None)
+                    restore.assert_not_called()
+                    self.assertEqual(sorted(self.root.rglob('*')), files)
+                else:       # after an update: back to the program before it
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        self.installer._rollback(self.root, print, None)
+                    self.assertEqual(restore.call_args.args[1], backup)
 
     def test_new_installation_uses_existing_models(self) -> None:
         models = self.folder / 'Ollama'

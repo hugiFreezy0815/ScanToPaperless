@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 
 FILE = 'archive_location.json'
+OWNER = 'ScanToPaperless.txt'      # in the archive folder; names the installation that files documents there
 DEFAULT = '01_Fertig'
 
 
@@ -91,17 +92,35 @@ def problem_for_new(root, archive):
         existing = next(p for p in (root, *root.parents) if p.exists())
         if text := _unusable(existing, archive):
             return text
-        if any(archive.rglob('*.[pP][dD][fF]')):
-            return f'Im Archivordner {archive} liegen schon Dokumente; eine neue Installation braucht einen leeren.'
+        if any((root / DEFAULT).rglob('*.[pP][dD][fF]')):
+            return (f'Im Ordner {root / DEFAULT} liegen schon Dokumente. '
+                    'Fuer eine neue Installation ein anderes Ziel waehlen.')
+        return _not_empty(root, archive)
     except StopIteration:
         return f'Das Laufwerk von {root} ist nicht erreichbar.'
     except (ArchiveLocationError, OSError) as exc:
         return str(exc)
+
+
+def _not_empty(root, archive):
+    found = {p.name for p in archive.iterdir()}
+    if OWNER in found:
+        owner = (archive / OWNER).read_text(encoding='utf-8-sig', errors='replace').strip()
+        if not owner or _real(owner) != _real(root):
+            return (f'Der Archivordner {archive} gehoert zu einer anderen Installation '
+                    f'({owner or "unbekannt"}, siehe {OWNER}).')
+    if others := sorted(found - {OWNER}):
+        return (f'Der Archivordner {archive} ist nicht leer (zum Beispiel {others[0]}); '
+                'eine neue Installation braucht einen leeren.')
     return ''
 
 
 def write(root, archive):
-    """Name the archive folder of a new installation. `problem_for_new` has checked it."""
+    """Name the archive folder of a new installation, and the installation in that folder.
+
+    `problem_for_new` has checked both.
+    """
+    (Path(archive) / OWNER).write_text(f'{root}\n', encoding='utf-8')
     data = {'version': 1, 'installation': str(root), 'archive': str(archive)}
     path = Path(root) / 'Programm' / FILE
     temporary = path.with_name(FILE + '.new')
