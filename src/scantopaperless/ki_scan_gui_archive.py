@@ -14,6 +14,7 @@ import ki_scan_betrieb as betrieb
 import ki_scan_learning as learning
 import ki_scan_names as names
 import ki_scan_naming as naming
+import name_pattern
 
 # ---------------------------------------------------------------- B01: Einstellungen, verstaendlich beschriftet
 # key: (Bereich, Beschriftung, Hilfetext, Einheit, {Wert: Anzeige})
@@ -89,6 +90,9 @@ SCOPES = (('dieses', 'Nur dieses Dokument'), ('markierte', 'Markierte'), ('gefil
           ('aussteller', 'Alle Dokumente dieses Ausstellers'))
 LEARN = (('keins', 'Nur Auswahl aendern'), (learning.SPECIFIC, 'Regel: Aussteller + Dokumentart'),
          (learning.GENERAL, 'Regel: gesamter Aussteller'))
+
+RULE_KINDS = {learning.SPECIFIC: 'Aussteller + Dokumentart', learning.GENERAL: 'Gesamter Aussteller',
+              name_pattern.KIND: 'Namensmuster'}
 
 
 def flow(frame):
@@ -867,14 +871,14 @@ class K15Mixin:
         self.rule_tree = ttk.Treeview(rules, columns=('art', 'aussteller', 'dokumentart', 'kategorie', 'aktiv', 'erstellt'),
                                       show='headings', height=5)
         for c, w, t in (('art', 150, 'Art'), ('aussteller', 150, 'Aussteller'), ('dokumentart', 120, 'Dokumentart'),
-                        ('kategorie', 180, 'Kategorie'), ('aktiv', 60, 'Aktiv'), ('erstellt', 140, 'Erstellt')):
+                        ('kategorie', 180, 'Kategorie / Namensmuster'), ('aktiv', 60, 'Aktiv'), ('erstellt', 140, 'Erstellt')):
             self.rule_tree.heading(c, text=t)
             self.rule_tree.column(c, width=w)
         rb = ttk.Frame(rules)
         rb.pack(side='bottom', fill='x', pady=2)
         self.rule_tree.pack(fill='both', expand=True)
         ttk.Button(rb, text='Widerrufen', command=self.rule_revoke).pack(side='left', padx=2)
-        ttk.Button(rb, text='Kategorie aendern ...', command=self.rule_change).pack(side='left', padx=2)
+        ttk.Button(rb, text='Aendern ...', command=self.rule_change).pack(side='left', padx=2)
         self.setting_form(forms, [k for k, m in SETTING_META.items() if m[0] == 'kategorien'], 'Regeln und Lernen').pack(fill='x')
         row2 = ttk.Frame(forms)
         row2.pack(fill='x', pady=4)
@@ -1045,9 +1049,9 @@ class K15Mixin:
         for rid, r in sorted(learning.load(self.ROOT)['regeln'].items(), key=lambda kv: kv[1].get('erstellt', '') if isinstance(kv[1], dict) else '', reverse=True):
             if not isinstance(r, dict):
                 continue
-            t.insert('', 'end', iid=rid, values=('Aussteller + Dokumentart' if r['art'] == learning.SPECIFIC else 'Gesamter Aussteller',
-                                                 r['aussteller'], r.get('dokumentart', ''), cats.label(self.config_data, r['route'])
-                                                 if r['route'] in self.config_data['routes'] else r['route'],
+            effect = r.get('muster') or (cats.label(self.config_data, r['route']) if r['route'] in self.config_data['routes']
+                                         else r['route'])
+            t.insert('', 'end', iid=rid, values=(RULE_KINDS[r['art']], r['aussteller'], r.get('dokumentart', ''), effect,
                                                  'ja' if r.get('aktiv') else 'nein', r.get('erstellt', '')[:19]))
 
     def rule_revoke(self):
@@ -1062,6 +1066,14 @@ class K15Mixin:
     def rule_change(self):
         sel = self.rule_tree.selection()
         if not sel:
+            return
+        rule = learning.load(self.ROOT)['regeln'][sel[0]]
+        if rule['art'] == name_pattern.KIND:
+            try:
+                self.change_pattern(sel[0], rule)
+                self.load_rules()
+            except Exception as exc:
+                self.error(exc)
             return
         target = choose_category(self, self.config_data, 'Regel aendern: neue Kategorie waehlen')
         if target:

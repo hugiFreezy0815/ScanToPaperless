@@ -69,7 +69,8 @@ NEW_FILES = ['ki_scan_base.py', 'ki_scan_ocr.py', 'ki_scan_model.py', 'ki_scan_r
              'archive_location.py', 'sender_folders.py', 'sender_folder_move.py', 'sender_folders_gui.py',
              'pdf_fields.py', 'name_template.py', 'name_template_gui.py', 'stored_file.py',
              'filing_decision.py', 'hidden_text.py', 'set_aside.py',
-             'set_aside_gui.py', 'category_review.py', 'category_review_gui.py', 'archive_routing.py', 'ki_scan_date.py']
+             'set_aside_gui.py', 'category_review.py', 'category_review_gui.py', 'archive_routing.py', 'ki_scan_date.py',
+             'name_pattern.py', 'name_pattern_gui.py']
 # Shipped by an earlier build of V5, no longer needed. An update removes them, a rollback brings them back.
 REMOVED_FILES = ['Test_K18_T_Ordnervorschau.py']
 DATA_FILES = ['ki_scan_v480_einstellungen.json', 'namen_v472.json', 'kategorien.json',

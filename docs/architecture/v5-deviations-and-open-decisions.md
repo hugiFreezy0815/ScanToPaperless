@@ -262,6 +262,21 @@ to find duplicates, to check names against the metadata, and for manual renames.
 placeholders are required, because a name must never lose the document type and names without a subject would collide.
 The template is stored as `name_template` in `namensprofile_v480.json`; K23 ignores it. It applies to future names only.
 
+**Naming patterns, implemented (#9).** When finishing a review, the user can store a pattern for the subject of this
+sender and document type, for example `Hausrat {Jahr}` or `Kreditkarte {Zeitraum}`. It needs a second confirmation that
+shows its scope and an example, and applies to future documents only. It is a rule like those for categories: it can be
+changed, revoked and undone.
+
+- It applies if its words are in the recognised subject, or in the document while the recognised subject names nothing
+  else. A word also stands for a longer one with a general ending, such as `Hausrat` for `Hausratversicherung`, but
+  `Kredit` does not stand for `Kreditkarte`.
+- If the recognised subject names something else and the words of the pattern are in the document, too, the document
+  goes to review (`NAMENSMUSTER_PRUEFEN`). The same happens if two patterns fit and none is more specific, if the subject
+  has further words of its own (`Hausrat Storno`), or if only the document has the words of the pattern and it also names
+  another product, such as `Autoversicherung`. Products are recognised by common endings only.
+- Month and year are only taken from the document. If it does not state exactly one, it goes to review.
+- The history keeps the recognised subject and the number of the rule.
+
 The longest path (`path_limit`, 120 to 240 characters, default 240) is stored in the same file. More than 240 is not
 possible: many Windows programs fail above 260, and a backup adds its own folder. It also holds for names that the user
 types and for moves to another folder; such a document is left out of the correction with a message.

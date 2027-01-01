@@ -18,6 +18,7 @@ import pymupdf
 import archive_routing as archive
 import document_types
 import filing_decision
+import name_pattern
 import name_template
 import pdf_fields
 import sender_folders
@@ -226,7 +227,7 @@ def xmp_item(pdf):
             'kategorie': {'route': x.get('archiveRoute', ''), 'entity': x.get('entity', '')}, 'hindernis': {}}
 
 
-def finalize_review(root, item, values, config, settings, kind='pruefung_abgeschlossen', learn=True, regel=None):
+def finalize_review(root, item, values, config, settings, kind='pruefung_abgeschlossen', learn=True, regel=None, muster=''):
     """AP6.06 als Transaktion (R07): Zielpfad pruefen, Name bilden, Kollision pruefen, XMP schreiben und pruefen,
     ablegen, Quelle entfernen, Pruefstatus schliessen, Lernen. Jeder Schritt ist im Journal, bevor er ausgefuehrt wird;
     bei Fehler oder Abbruch wird der Ausgangszustand wiederhergestellt. Keine KI-Analyse."""
@@ -298,6 +299,8 @@ def finalize_review(root, item, values, config, settings, kind='pruefung_abgesch
                                  pv['entity'] if route_entity == 'text' else None, 'manuell', tx=tx, correction=tx.id)
             if regel and values.get('route'):   # Zustand 3: nur ausdruecklich freigegeben
                 learning.create_rule(tx, root, regel, a['absender'], a['dokumentart'], values['route'], None, tx.id)
+            if muster:
+                name_pattern.create(tx, a['absender'], a['dokumentart'], muster)
             _fault('lernregister')
             if learn_alias and learn:
                 tx.json_set(cfg_path, ['shared_auto_aliases', values['fahrzeug_dokument']], archive.segment(values['entity']))

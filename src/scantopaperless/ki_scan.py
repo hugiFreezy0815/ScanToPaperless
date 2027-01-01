@@ -33,6 +33,7 @@ import archive_location
 import archive_routing as archive
 import filing_decision
 import hidden_text
+import name_pattern
 import sender_folders
 import stored_file
 import ki_scan_base as base
@@ -74,7 +75,7 @@ REASON_CODES = {'REVIEW': 'IDENTITAET_UNGEKLAERT', 'REVIEW_SENDER': 'ABSENDER_BE
                 'REVIEW_IMAGE_LIMIT': 'PDF_BILD_ZU_GROSS', 'REVIEW_PDF_TIME': 'PDF_ZEITLIMIT', 'REVIEW_PDF_CRASH': 'PDF_ABSTURZ',
                 'REVIEW_TIME_LIMIT': 'ANALYSE_ZEITLIMIT', 'REVIEW_DUPLICATE': 'MOEGLICHES_DUPLIKAT',
                 'REVIEW_DOCUMENT_TYPE': 'DOKUMENTART_UNBEKANNT', 'REVIEW_DATE': 'DATUM_OFFEN',
-                'REVIEW_DATE_IMPLAUSIBLE': 'DATUM_UNPLAUSIBEL'}
+                'REVIEW_DATE_IMPLAUSIBLE': 'DATUM_UNPLAUSIBEL', 'REVIEW_NAME_PATTERN': 'NAMENSMUSTER_PRUEFEN'}
 UNSAFE = ('REVIEW_PDF_TIME', 'REVIEW_PDF_CRASH')     # never open these files again, only move them
 TOO_LARGE = ('REVIEW_FILE_LIMIT', 'REVIEW_PAGE_LIMIT', 'REVIEW_IMAGE_LIMIT')     # can be filed by hand, but not analysed
 # Why a file was not split into documents; shown as the reason in the review tab.
@@ -196,6 +197,7 @@ def runtime_config(root, settings):
     config = cats.load_config(root, settings)
     config['_root'] = Path(root)
     config['_document_types'] = document_types.load(root)
+    config['_name_patterns'] = name_pattern.rules(learning.load(root))
     config['_fahrzeugvarianten'] = settings.get('fahrzeugvarianten', 'pruefen')
     return config
 
@@ -600,6 +602,25 @@ def check_document_type(item, types, payroll=False):
         apply_payroll_profile(item, types)
         if types and row['status'] in core.VALID:
             check_date(row)
+
+
+def apply_name_pattern(item, config, registry):
+    """Give a document that could be filed the subject that the user confirmed for its sender and type (#9)."""
+    row = item['row']
+    if row['status'] not in core.VALID or not config['_name_patterns']:
+        return
+    index = row['index']
+    found = name_pattern.find(config['_name_patterns'], index, item['pages'], registry, config['_document_types'])
+    if not found:
+        return
+    row['namensmuster'] = found
+    if found['status'] == 'zweifel':
+        row.update(status='REVIEW_NAME_PATTERN', reason=found['text'])
+        return
+    subject = found['betreff']
+    if index.get('name_date'):      # the month already stands at the start of the name
+        subject = document_types.without_month(subject, index['name_date']) or index['dokumentart']
+    index.update(betreff_original=index['betreff'], betreff=subject)
 
 
 def check_date(row):
@@ -1328,6 +1349,7 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                     n, row, best = item['n'], item['row'], item['best']
                     try:
                         check_document_type(item, config['_document_types'], profiles['lohnabrechnung'])
+                        apply_name_pattern(item, config, registry)
                         if row['status'] not in core.VALID:
                             raise core.Review('Identity or OCR requires review')
                         with timer.step('dateiname'):
@@ -1524,6 +1546,7 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
                 else:
                     analyse_items(items, config, call, registry, settings, lambda it: reporter.event, reporter, None, token)
                     check_document_type(items[0], config['_document_types'])
+                    apply_name_pattern(items[0], config, registry)
             row = items[0]['row']
             a = row.get('index') or {}
             filed_under = (rec.get('alt') or {}).get('absender', '') if rec.get('bereich') == 'archiv' else ''
