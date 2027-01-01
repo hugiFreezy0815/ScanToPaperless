@@ -101,7 +101,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `possible_duplicates` | 77 | Compares a document with filed documents of the same date and sender; nearly the same text sends it to review with the name of the filed document | **Reuse** | #4, #13 |
 | `history` | 535 | Decision history in the program database: per run and field the value, status, source, candidates, check and correction; restored from the journals if the database is lost | **Reuse** | #5 |
 | `document_types` | 260 | Controlled list of document types with synonyms and the period rule; maps the AI's words to one entry or to review. Off until turned on, because rules of a V4.8 archive use free texts; the migration (#15) turns it on | **Reuse** | #6 |
-| `archive_location` | 125 | Where the filed documents are: `01_Fertig` or a separate folder (D-06), with the checks that protect it | **Reuse** | #8 |
+| `archive_location` | 144 | Where the filed documents are: `01_Fertig` or a separate folder (D-06), with the checks that protect it | **Reuse** | #8 |
 | `sender_folders` | 248 | One readable folder per sender, optionally per year, and the register that keeps it stable (ADR-0004); category as metadata | **Reuse** | #8 |
 | `sender_folder_move` | 61 | Moves filed documents on request after a new short name or a change of the year option | **Reuse** | #8 |
 | `sender_folders_gui` | 87 | Buttons for the sender folders | **Reuse** | #8 |

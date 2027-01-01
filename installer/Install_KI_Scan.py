@@ -270,6 +270,8 @@ def preflight(root, require_models=True, archive=None, ollama=None):
         errors.append(f'Ausgangsversion {v}: nur ein unveraendertes V4.7.3 wird migriert (zuerst V4.7.3 installieren oder Abweichung klaeren)')
     if v != 'neu' and (archive or ollama):
         errors.append('--archiv und --ollama gelten nur fuer eine neue Installation. Diese Installation hat ihre eigenen Einstellungen.')
+    if ollama and not ollama.is_absolute():
+        errors.append('--ollama braucht einen vollstaendigen Pfad')
     if watcher_running(prog):
         errors.append('KI-Scan laeuft (watcher.lock belegt). Zuerst beenden.')
     state = read_state(prog)
@@ -1234,11 +1236,15 @@ def _rollback(root, log, name, latest):
         backups = [b for b in backups
                    if json.loads((b / 'manifest.json').read_text(encoding='utf-8')).get('build_vorher', '?') != current][-1:]
     else:
-        older = [b for b in backups if not json.loads((b / 'manifest.json').read_text(encoding='utf-8'))['version_vorher'].startswith('V4.8')]
+        older = [b for b in backups
+                 if json.loads((b / 'manifest.json').read_text(encoding='utf-8'))['version_vorher'].startswith(('V4.7', 'aelter'))]
         backups = older or backups
     if not backups:
         raise InstallError('Keine passende V4.8.0-Installationssicherung gefunden')
     bdir = backups[-1]
+    if json.loads((bdir / 'manifest.json').read_text(encoding='utf-8'))['version_vorher'] == 'neu':
+        raise InstallError('Vor dieser Sicherung gab es hier kein Programm. Ein Zuruecksetzen wuerde es nur entfernen, und wegen der '
+                           'abgelegten Dokumente waere keine neue Installation moeglich. Es wurde nichts veraendert.')
     if (prog / 'installation.lock').exists():
         raise InstallError('Installationssperre vorhanden; laufende Installation zuerst beenden')
     if (prog / MARKER).exists() and 'installation' not in (prog / MARKER).read_text(encoding='utf-8'):
