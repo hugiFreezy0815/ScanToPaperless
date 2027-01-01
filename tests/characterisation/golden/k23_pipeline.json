@@ -3,22 +3,23 @@
   "database": [
    {
     "fehler": "",
-    "rel": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen/2026-03-25_Alpenblick-Treuhand_Lohnabrechnung-Maerz-2026.pdf",
+    "rel": "Alpenblick Treuhand/2026-03-25_Alpenblick-Treuhand_Lohnabrechnung-Maerz-2026.pdf",
     "seiten": 1,
     "textzeichen": 144,
     "xmp": {
-     "archivePath": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen",
+     "archivePath": "Alpenblick Treuhand",
      "archiveRoute": "arbeit_lohn",
      "archiveStatus": "assigned",
      "category": "Arbeit",
      "categorySource": "ki",
+     "categoryStatus": "confirmed",
      "documentDateDecision": "",
      "documentDatePrecision": "day",
      "documentDateSource": "regel+modell",
      "documentDateStatus": "DATE_VALID",
      "documentType": "Lohnabrechnung",
      "documentdate": "2026-03-25",
-     "entity": "Alpenblick-Treuhand-AG",
+     "entity": "",
      "fieldProvenance": "{\"absender\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Alpenblick Treuhand AG\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Alpenblick Treuhand AG\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"betreff\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Lohnabrechnung Maerz 2026\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Lohnabrechnung Maerz 2026\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"dokumentart\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Lohnabrechnung\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Lohnabrechnung\", \"vorschlag_modell\": \"qwen3.5:9b\"}}",
      "fileNameProvider": "Alpenblick-Treuhand",
      "fileNameSubject": "Lohnabrechnung-Maerz-2026",
@@ -59,7 +60,7 @@
        "synonyme": {}
       }
      },
-     "status": "automatisch",
+     "status": "bestaetigt",
      "varianten": {}
     }
    },
@@ -70,17 +71,18 @@
   "outputs": [
    {
     "folder": "01_Fertig",
-    "path": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen/2026-03-25_Alpenblick-Treuhand_Lohnabrechnung-Maerz-2026.pdf",
+    "path": "Alpenblick Treuhand/2026-03-25_Alpenblick-Treuhand_Lohnabrechnung-Maerz-2026.pdf",
     "review": {},
     "xmp": {
      "aiModel": "qwen3.5:9b",
      "analysisStrategy": "identity-first-v480",
-     "archivePath": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen",
+     "archivePath": "Alpenblick Treuhand",
      "archiveRoute": "arbeit_lohn",
      "archiveStatus": "assigned",
      "category": "Arbeit",
      "categoryModel": "qwen3.5:9b",
      "categorySource": "ki",
+     "categoryStatus": "confirmed",
      "documentDateOriginal": "25. Maerz 2026",
      "documentDatePage": "1",
      "documentDatePrecision": "day",
@@ -91,7 +93,7 @@
      "documentTypeAsFound": "Lohnabrechnung",
      "documentTypeMatch": "neu",
      "documentdate": "2026-03-25",
-     "entity": "Alpenblick-Treuhand-AG",
+     "entity": "",
      "escalation": "",
      "fieldProvenance": {
       "absender": {
@@ -208,7 +210,17 @@
    []
   ],
   "learned": [],
-  "names_register": {},
+  "names_register": {
+   "absender": {
+    "Alpenblick Treuhand AG": {
+     "dokumentarten": {},
+     "status": "bestaetigt",
+     "varianten": {}
+    }
+   },
+   "getrennt": [],
+   "offene_fragen": []
+  },
   "originals": 1,
   "outputs": [
    {
@@ -357,7 +369,17 @@
    []
   ],
   "learned": [],
-  "names_register": {},
+  "names_register": {
+   "absender": {
+    "Alpenblick Treuhand AG": {
+     "dokumentarten": {},
+     "status": "bestaetigt",
+     "varianten": {}
+    }
+   },
+   "getrennt": [],
+   "offene_fragen": []
+  },
   "originals": 1,
   "outputs": [
    {
@@ -504,22 +526,23 @@
   "database": [
    {
     "fehler": "",
-    "rel": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen/2026-03-25_Alpenblick-Treuhand_Lohnabrechnung.pdf",
+    "rel": "Alpenblick Treuhand/2026-03-25_Alpenblick-Treuhand_Lohnabrechnung.pdf",
     "seiten": 1,
     "textzeichen": 131,
     "xmp": {
-     "archivePath": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen",
+     "archivePath": "Alpenblick Treuhand",
      "archiveRoute": "arbeit_lohn",
      "archiveStatus": "assigned",
      "category": "Arbeit",
      "categorySource": "ki",
+     "categoryStatus": "confirmed",
      "documentDateDecision": "",
      "documentDatePrecision": "day",
      "documentDateSource": "regel+modell",
      "documentDateStatus": "DATE_VALID",
      "documentType": "Lohnabrechnung",
      "documentdate": "2026-03-25",
-     "entity": "Alpenblick-Treuhand-AG",
+     "entity": "",
      "fieldProvenance": "{\"absender\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Alpenblick Treuhand AG\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Alpenblick Treuhand AG\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"betreff\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Lohnabrechnung\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Lohnabrechnung\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"dokumentart\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Lohnabrechnung\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Lohnabrechnung\", \"vorschlag_modell\": \"qwen3.5:9b\"}}",
      "fileNameProvider": "Alpenblick-Treuhand",
      "fileNameSubject": "Lohnabrechnung",
@@ -560,7 +583,7 @@
        "synonyme": {}
       }
      },
-     "status": "automatisch",
+     "status": "bestaetigt",
      "varianten": {}
     }
    },
@@ -571,17 +594,18 @@
   "outputs": [
    {
     "folder": "01_Fertig",
-    "path": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen/2026-03-25_Alpenblick-Treuhand_Lohnabrechnung.pdf",
+    "path": "Alpenblick Treuhand/2026-03-25_Alpenblick-Treuhand_Lohnabrechnung.pdf",
     "review": {},
     "xmp": {
      "aiModel": "qwen3.5:9b",
      "analysisStrategy": "identity-first-v480",
-     "archivePath": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen",
+     "archivePath": "Alpenblick Treuhand",
      "archiveRoute": "arbeit_lohn",
      "archiveStatus": "assigned",
      "category": "Arbeit",
      "categoryModel": "qwen3.5:9b",
      "categorySource": "ki",
+     "categoryStatus": "confirmed",
      "documentDateOriginal": "25. Maerz 2026",
      "documentDatePage": "1",
      "documentDatePrecision": "day",
@@ -592,7 +616,7 @@
      "documentTypeAsFound": "Lohnabrechnung",
      "documentTypeMatch": "orthografisch",
      "documentdate": "2026-03-25",
-     "entity": "Alpenblick-Treuhand-AG",
+     "entity": "",
      "escalation": "",
      "fieldProvenance": {
       "absender": {
@@ -707,22 +731,23 @@
   "database": [
    {
     "fehler": "",
-    "rel": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen/2026-05-25_Alpenblick-Treuhand_Lohnabrechnung-Mai-2026.pdf",
+    "rel": "Alpenblick Treuhand/2026-05-25_Alpenblick-Treuhand_Lohnabrechnung-Mai-2026.pdf",
     "seiten": 1,
     "textzeichen": 140,
     "xmp": {
-     "archivePath": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen",
+     "archivePath": "Alpenblick Treuhand",
      "archiveRoute": "arbeit_lohn",
      "archiveStatus": "assigned",
      "category": "Arbeit",
      "categorySource": "ki",
+     "categoryStatus": "confirmed",
      "documentDateDecision": "",
      "documentDatePrecision": "day",
      "documentDateSource": "regel+modell",
      "documentDateStatus": "DATE_VALID",
      "documentType": "Lohnabrechnung",
      "documentdate": "2026-05-25",
-     "entity": "Alpenblick-Treuhand-AG",
+     "entity": "",
      "fieldProvenance": "{\"absender\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Alpenblick Treuhand AG\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Alpenblick Treuhand AG\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"betreff\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Mai 2026\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Mai 2026\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"dokumentart\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Lohnabrechnung\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Lohnabrechnung\", \"vorschlag_modell\": \"qwen3.5:9b\"}}",
      "fileNameProvider": "Alpenblick-Treuhand",
      "fileNameSubject": "Lohnabrechnung-Mai-2026",
@@ -763,7 +788,7 @@
        "synonyme": {}
       }
      },
-     "status": "automatisch",
+     "status": "bestaetigt",
      "varianten": {}
     }
    },
@@ -774,17 +799,18 @@
   "outputs": [
    {
     "folder": "01_Fertig",
-    "path": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen/2026-05-25_Alpenblick-Treuhand_Lohnabrechnung-Mai-2026.pdf",
+    "path": "Alpenblick Treuhand/2026-05-25_Alpenblick-Treuhand_Lohnabrechnung-Mai-2026.pdf",
     "review": {},
     "xmp": {
      "aiModel": "qwen3.5:9b",
      "analysisStrategy": "identity-first-v480",
-     "archivePath": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen",
+     "archivePath": "Alpenblick Treuhand",
      "archiveRoute": "arbeit_lohn",
      "archiveStatus": "assigned",
      "category": "Arbeit",
      "categoryModel": "qwen3.5:9b",
      "categorySource": "ki",
+     "categoryStatus": "confirmed",
      "documentDateOriginal": "25. Mai 2026",
      "documentDatePage": "1",
      "documentDatePrecision": "day",
@@ -795,7 +821,7 @@
      "documentTypeAsFound": "Lohnabrechnung",
      "documentTypeMatch": "neu",
      "documentdate": "2026-05-25",
-     "entity": "Alpenblick-Treuhand-AG",
+     "entity": "",
      "escalation": "",
      "fieldProvenance": {
       "absender": {
@@ -910,22 +936,23 @@
   "database": [
    {
     "fehler": "",
-    "rel": "Arbeit/Seewald-Logistik-AG/Lohnabrechnungen/2026-11-27_Seewald-Logistik_Lohnabrechnung-November-2026.pdf",
+    "rel": "Seewald Logistik/2026-11-27_Seewald-Logistik_Lohnabrechnung-November-2026.pdf",
     "seiten": 1,
     "textzeichen": 159,
     "xmp": {
-     "archivePath": "Arbeit/Seewald-Logistik-AG/Lohnabrechnungen",
+     "archivePath": "Seewald Logistik",
      "archiveRoute": "arbeit_lohn",
      "archiveStatus": "assigned",
      "category": "Arbeit",
      "categorySource": "ki",
+     "categoryStatus": "confirmed",
      "documentDateDecision": "",
      "documentDatePrecision": "day",
      "documentDateSource": "regel+modell",
      "documentDateStatus": "DATE_VALID",
      "documentType": "Lohnabrechnung",
      "documentdate": "2026-11-27",
-     "entity": "Seewald-Logistik-AG",
+     "entity": "",
      "fieldProvenance": "{\"absender\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Seewald Logistik AG\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Seewald Logistik AG\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"betreff\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Lohnabrechnung November 2026\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Lohnabrechnung November 2026\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"dokumentart\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Lohnabrechnung\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Lohnabrechnung\", \"vorschlag_modell\": \"qwen3.5:9b\"}}",
      "fileNameProvider": "Seewald-Logistik",
      "fileNameSubject": "Lohnabrechnung-November-2026",
@@ -976,7 +1003,7 @@
        "synonyme": {}
       }
      },
-     "status": "automatisch",
+     "status": "bestaetigt",
      "varianten": {}
     }
    },
@@ -987,17 +1014,18 @@
   "outputs": [
    {
     "folder": "01_Fertig",
-    "path": "Arbeit/Seewald-Logistik-AG/Lohnabrechnungen/2026-11-27_Seewald-Logistik_Lohnabrechnung-November-2026.pdf",
+    "path": "Seewald Logistik/2026-11-27_Seewald-Logistik_Lohnabrechnung-November-2026.pdf",
     "review": {},
     "xmp": {
      "aiModel": "qwen3.5:9b",
      "analysisStrategy": "identity-first-v480",
-     "archivePath": "Arbeit/Seewald-Logistik-AG/Lohnabrechnungen",
+     "archivePath": "Seewald Logistik",
      "archiveRoute": "arbeit_lohn",
      "archiveStatus": "assigned",
      "category": "Arbeit",
      "categoryModel": "qwen3.5:9b",
      "categorySource": "ki",
+     "categoryStatus": "confirmed",
      "documentDateOriginal": "27. November 2026",
      "documentDatePage": "1",
      "documentDatePrecision": "day",
@@ -1008,7 +1036,7 @@
      "documentTypeAsFound": "Lohnabrechnung",
      "documentTypeMatch": "neu",
      "documentdate": "2026-11-27",
-     "entity": "Seewald-Logistik-AG",
+     "entity": "",
      "escalation": "",
      "fieldProvenance": {
       "absender": {
@@ -1123,22 +1151,23 @@
   "database": [
    {
     "fehler": "",
-    "rel": "Wohnen/Telekommunikation/Mustertel-AG/2026-12-01_Mustertel_Monatsrechnung-November-2026.pdf",
+    "rel": "Mustertel/2026-12-01_Mustertel_Monatsrechnung-November-2026.pdf",
     "seiten": 1,
     "textzeichen": 144,
     "xmp": {
-     "archivePath": "Wohnen/Telekommunikation/Mustertel-AG",
+     "archivePath": "Mustertel",
      "archiveRoute": "wohnen_telekom",
      "archiveStatus": "assigned",
      "category": "Wohnen",
      "categorySource": "ki",
+     "categoryStatus": "confirmed",
      "documentDateDecision": "",
      "documentDatePrecision": "day",
      "documentDateSource": "regel+modell",
      "documentDateStatus": "DATE_VALID",
      "documentType": "Monatsrechnung",
      "documentdate": "2026-12-01",
-     "entity": "Mustertel-AG",
+     "entity": "",
      "fieldProvenance": "{\"absender\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Mustertel AG\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Mustertel AG\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"betreff\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Monatsrechnung November 2026\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Monatsrechnung November 2026\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"dokumentart\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Monatsrechnung\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Monatsrechnung\", \"vorschlag_modell\": \"qwen3.5:9b\"}}",
      "fileNameProvider": "Mustertel",
      "fileNameSubject": "Monatsrechnung-November-2026",
@@ -1179,7 +1208,7 @@
        "synonyme": {}
       }
      },
-     "status": "automatisch",
+     "status": "bestaetigt",
      "varianten": {}
     }
    },
@@ -1190,17 +1219,18 @@
   "outputs": [
    {
     "folder": "01_Fertig",
-    "path": "Wohnen/Telekommunikation/Mustertel-AG/2026-12-01_Mustertel_Monatsrechnung-November-2026.pdf",
+    "path": "Mustertel/2026-12-01_Mustertel_Monatsrechnung-November-2026.pdf",
     "review": {},
     "xmp": {
      "aiModel": "qwen3.5:9b",
      "analysisStrategy": "identity-first-v480",
-     "archivePath": "Wohnen/Telekommunikation/Mustertel-AG",
+     "archivePath": "Mustertel",
      "archiveRoute": "wohnen_telekom",
      "archiveStatus": "assigned",
      "category": "Wohnen",
      "categoryModel": "qwen3.5:9b",
      "categorySource": "ki",
+     "categoryStatus": "confirmed",
      "documentDateOriginal": "1. Dezember 2026",
      "documentDatePage": "1",
      "documentDatePrecision": "day",
@@ -1211,7 +1241,7 @@
      "documentTypeAsFound": "Monatsrechnung",
      "documentTypeMatch": "neu",
      "documentdate": "2026-12-01",
-     "entity": "Mustertel-AG",
+     "entity": "",
      "escalation": "",
      "fieldProvenance": {
       "absender": {
@@ -1326,22 +1356,23 @@
   "database": [
    {
     "fehler": "",
-    "rel": "Versicherungen/Hausrat/Muster-Versicherung-AG/2026-08-09_Muster-Versicherung_Versicherungsschein-Hausrat-2026.pdf",
+    "rel": "Muster Versicherung/2026-08-09_Muster-Versicherung_Versicherungsschein-Hausrat-2026.pdf",
     "seiten": 1,
     "textzeichen": 181,
     "xmp": {
-     "archivePath": "Versicherungen/Hausrat/Muster-Versicherung-AG",
+     "archivePath": "Muster Versicherung",
      "archiveRoute": "vers_hausrat",
      "archiveStatus": "assigned",
      "category": "Versicherungen",
      "categorySource": "ki",
+     "categoryStatus": "confirmed",
      "documentDateDecision": "",
      "documentDatePrecision": "day",
      "documentDateSource": "regel+modell",
      "documentDateStatus": "DATE_VALID",
      "documentType": "Versicherungsschein",
      "documentdate": "2026-08-09",
-     "entity": "Muster-Versicherung-AG",
+     "entity": "",
      "fieldProvenance": "{\"absender\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Muster Versicherung AG\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Muster Versicherung AG\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"betreff\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Versicherungsschein Hausrat 2026\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Versicherungsschein Hausrat 2026\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"dokumentart\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Versicherungsschein\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Versicherungsschein\", \"vorschlag_modell\": \"qwen3.5:9b\"}}",
      "fileNameProvider": "Muster-Versicherung",
      "fileNameSubject": "Versicherungsschein-Hausrat-2026",
@@ -1382,7 +1413,7 @@
        "synonyme": {}
       }
      },
-     "status": "automatisch",
+     "status": "bestaetigt",
      "varianten": {}
     }
    },
@@ -1393,17 +1424,18 @@
   "outputs": [
    {
     "folder": "01_Fertig",
-    "path": "Versicherungen/Hausrat/Muster-Versicherung-AG/2026-08-09_Muster-Versicherung_Versicherungsschein-Hausrat-2026.pdf",
+    "path": "Muster Versicherung/2026-08-09_Muster-Versicherung_Versicherungsschein-Hausrat-2026.pdf",
     "review": {},
     "xmp": {
      "aiModel": "qwen3.5:9b",
      "analysisStrategy": "identity-first-v480",
-     "archivePath": "Versicherungen/Hausrat/Muster-Versicherung-AG",
+     "archivePath": "Muster Versicherung",
      "archiveRoute": "vers_hausrat",
      "archiveStatus": "assigned",
      "category": "Versicherungen",
      "categoryModel": "qwen3.5:9b",
      "categorySource": "ki",
+     "categoryStatus": "confirmed",
      "documentDateOriginal": "9. August 2026",
      "documentDatePage": "1",
      "documentDatePrecision": "day",
@@ -1414,7 +1446,7 @@
      "documentTypeAsFound": "Versicherungsschein",
      "documentTypeMatch": "neu",
      "documentdate": "2026-08-09",
-     "entity": "Muster-Versicherung-AG",
+     "entity": "",
      "escalation": "",
      "fieldProvenance": {
       "absender": {
@@ -1526,66 +1558,16 @@
   "supplements": []
  },
  "C09_letter_without_date": {
-  "database": [
-   {
-    "fehler": "",
-    "rel": "Versicherungen/Hausrat/Muster-Versicherung-AG/0000-00-00_Muster-Versicherung_Versicherungsschein-Hausrat.pdf",
-    "seiten": 1,
-    "textzeichen": 105,
-    "xmp": {
-     "archivePath": "Versicherungen/Hausrat/Muster-Versicherung-AG",
-     "archiveRoute": "vers_hausrat",
-     "archiveStatus": "assigned",
-     "category": "Versicherungen",
-     "categorySource": "ki",
-     "documentDateDecision": "",
-     "documentDatePrecision": "unknown",
-     "documentDateSource": "",
-     "documentDateStatus": "DATE_PENDING",
-     "documentType": "Versicherungsschein",
-     "documentdate": "",
-     "entity": "Muster-Versicherung-AG",
-     "fieldProvenance": "{\"absender\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Muster Versicherung AG\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Muster Versicherung AG\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"betreff\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Versicherungsschein Hausrat\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Versicherungsschein Hausrat\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"dokumentart\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Versicherungsschein\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Versicherungsschein\", \"vorschlag_modell\": \"qwen3.5:9b\"}}",
-     "fileNameProvider": "Muster-Versicherung",
-     "fileNameSubject": "Versicherungsschein-Hausrat",
-     "manualCorrection": "",
-     "manualFields": "",
-     "ocrSources": "1:scanner",
-     "pdfTextSources": "1:scanner",
-     "provider": "Muster Versicherung AG",
-     "subcategory": "Hausrat",
-     "subject": "Versicherungsschein Hausrat",
-     "subjectFull": "Versicherungsschein Hausrat",
-     "tags": ""
-    }
-   }
-  ],
+  "database": [],
   "inbox_left": [
    []
   ],
-  "learned": [
-   {
-    "aussteller": "Muster Versicherung AG",
-    "bereich": "beobachtungen",
-    "dokumentart": "Versicherungsschein",
-    "entity": "",
-    "quelle": "automatisch",
-    "route": "vers_hausrat"
-   }
-  ],
+  "learned": [],
   "names_register": {
    "absender": {
     "Muster Versicherung AG": {
-     "dokumentarten": {
-      "Versicherungsschein": {
-       "beispiele": [
-        "Versicherungsschein Hausrat"
-       ],
-       "status": "automatisch",
-       "synonyme": {}
-      }
-     },
-     "status": "automatisch",
+     "dokumentarten": {},
+     "status": "bestaetigt",
      "varianten": {}
     }
    },
@@ -1595,16 +1577,20 @@
   "originals": 1,
   "outputs": [
    {
-    "folder": "01_Fertig",
-    "path": "Versicherungen/Hausrat/Muster-Versicherung-AG/0000-00-00_Muster-Versicherung_Versicherungsschein-Hausrat.pdf",
-    "review": {},
+    "folder": "02_Pruefen",
+    "path": "0000-00-00_Muster-Versicherung_Versicherungsschein-Hausrat.pdf",
+    "review": {
+     "grund_code": "DATUM_OFFEN",
+     "kategorie_quelle": "ki",
+     "status": "IDENTITY_VALID_DATE_PENDING"
+    },
     "xmp": {
      "aiModel": "qwen3.5:9b",
      "analysisStrategy": "identity-first-v480",
-     "archivePath": "Versicherungen/Hausrat/Muster-Versicherung-AG",
-     "archiveRoute": "vers_hausrat",
-     "archiveStatus": "assigned",
-     "category": "Versicherungen",
+     "archivePath": "",
+     "archiveRoute": "",
+     "archiveStatus": "pending",
+     "category": "",
      "categoryModel": "qwen3.5:9b",
      "categorySource": "ki",
      "documentDateOriginal": "",
@@ -1617,7 +1603,7 @@
      "documentTypeAsFound": "Versicherungsschein",
      "documentTypeMatch": "neu",
      "documentdate": "",
-     "entity": "Muster-Versicherung-AG",
+     "entity": "",
      "escalation": "",
      "fieldProvenance": {
       "absender": {
@@ -1667,7 +1653,7 @@
      "pdfTextSources": "1:scanner",
      "provider": "Muster Versicherung AG",
      "providerAsFound": "Muster Versicherung AG",
-     "subcategory": "Hausrat",
+     "subcategory": "",
      "subject": "Versicherungsschein Hausrat",
      "subjectFull": "Versicherungsschein Hausrat",
      "typeOfDocument": "Versicherungsschein Hausrat"
@@ -1676,7 +1662,7 @@
   ],
   "part_events": [
    {
-    "ablauf": "9b_frei",
+    "ablauf": "9b_pruefung",
     "absender_art": "rechtsform",
     "betreff_laenge": 27,
     "betreff_voll": 27,
@@ -1690,7 +1676,7 @@
     "dokumentart_urteil": "belegt",
     "eskalation": [],
     "eskalation_art": "",
-    "fachlich_freigegeben": true,
+    "fachlich_freigegeben": false,
     "fahrzeug_beleg_art": "",
     "fahrzeug_code": "",
     "feld_geaendert": {
@@ -1713,7 +1699,7 @@
       "vorschlag": "qwen3.5:9b"
      }
     },
-    "hindernis": "",
+    "hindernis": "DATUM_OFFEN",
     "kategorie_quelle": "ki",
     "metadata_verified": true,
     "model": "qwen3.5:9b",
@@ -1725,35 +1711,30 @@
   "processed": [
    true
   ],
-  "purpose": "No date on the document: date stays open",
-  "supplements": [
-   {
-    "grund": "DATUM_KEINE_KANDIDATEN",
-    "pfad": "Versicherungen/Hausrat/Muster-Versicherung-AG/0000-00-00_Muster-Versicherung_Versicherungsschein-Hausrat.pdf",
-    "status": "offen"
-   }
-  ]
+  "purpose": "No date on the document: review instead of filing",
+  "supplements": []
  },
  "C10_sender_short_form": {
   "database": [
    {
     "fehler": "",
-    "rel": "Einkaeufe/Muster-Import/2026-11-30_Muster-Import_Rechnung-Bueromaterial.pdf",
+    "rel": "Muster Import/2026-11-30_Muster-Import_Rechnung-Bueromaterial.pdf",
     "seiten": 1,
     "textzeichen": 165,
     "xmp": {
-     "archivePath": "Einkaeufe/Muster-Import",
+     "archivePath": "Muster Import",
      "archiveRoute": "einkauf",
      "archiveStatus": "assigned",
      "category": "Einkaeufe",
      "categorySource": "ki",
+     "categoryStatus": "confirmed",
      "documentDateDecision": "",
      "documentDatePrecision": "day",
      "documentDateSource": "regel+modell",
      "documentDateStatus": "DATE_VALID",
      "documentType": "Rechnung",
      "documentdate": "2026-11-30",
-     "entity": "Muster-Import",
+     "entity": "",
      "fieldProvenance": "{\"absender\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Muster Import\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Muster Import\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"betreff\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Rechnung Bueromaterial\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Rechnung Bueromaterial\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"dokumentart\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Rechnung\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Rechnung\", \"vorschlag_modell\": \"qwen3.5:9b\"}}",
      "fileNameProvider": "Muster-Import",
      "fileNameSubject": "Rechnung-Bueromaterial",
@@ -1794,7 +1775,7 @@
        "synonyme": {}
       }
      },
-     "status": "automatisch",
+     "status": "bestaetigt",
      "varianten": {}
     }
    },
@@ -1805,17 +1786,18 @@
   "outputs": [
    {
     "folder": "01_Fertig",
-    "path": "Einkaeufe/Muster-Import/2026-11-30_Muster-Import_Rechnung-Bueromaterial.pdf",
+    "path": "Muster Import/2026-11-30_Muster-Import_Rechnung-Bueromaterial.pdf",
     "review": {},
     "xmp": {
      "aiModel": "qwen3.5:9b",
      "analysisStrategy": "identity-first-v480",
-     "archivePath": "Einkaeufe/Muster-Import",
+     "archivePath": "Muster Import",
      "archiveRoute": "einkauf",
      "archiveStatus": "assigned",
      "category": "Einkaeufe",
      "categoryModel": "qwen3.5:9b",
      "categorySource": "ki",
+     "categoryStatus": "confirmed",
      "documentDateOriginal": "30. November 2026",
      "documentDatePage": "1",
      "documentDatePrecision": "day",
@@ -1826,7 +1808,7 @@
      "documentTypeAsFound": "Rechnung",
      "documentTypeMatch": "neu",
      "documentdate": "2026-11-30",
-     "entity": "Muster-Import",
+     "entity": "",
      "escalation": "",
      "fieldProvenance": {
       "absender": {
@@ -1943,7 +1925,17 @@
    []
   ],
   "learned": [],
-  "names_register": {},
+  "names_register": {
+   "absender": {
+    "Mustertel AG": {
+     "dokumentarten": {},
+     "status": "bestaetigt",
+     "varianten": {}
+    }
+   },
+   "getrennt": [],
+   "offene_fragen": []
+  },
   "originals": 1,
   "outputs": [
    {
@@ -2088,22 +2080,23 @@
   "database": [
    {
     "fehler": "",
-    "rel": "Wohnen/Telekommunikation/Mustertel-AG/2026-11-02_Mustertel_Monatsrechnung.pdf",
+    "rel": "Mustertel/2026-11-02_Mustertel_Monatsrechnung.pdf",
     "seiten": 1,
     "textzeichen": 143,
     "xmp": {
-     "archivePath": "Wohnen/Telekommunikation/Mustertel-AG",
+     "archivePath": "Mustertel",
      "archiveRoute": "wohnen_telekom",
      "archiveStatus": "assigned",
      "category": "Wohnen",
      "categorySource": "ki",
+     "categoryStatus": "confirmed",
      "documentDateDecision": "",
      "documentDatePrecision": "day",
      "documentDateSource": "regel+modell",
      "documentDateStatus": "DATE_VALID",
      "documentType": "Monatsrechnung",
      "documentdate": "2026-11-02",
-     "entity": "Mustertel-AG",
+     "entity": "",
      "fieldProvenance": "{\"absender\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Mustertel AG\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Mustertel AG\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"betreff\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Monatsrechnung\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Monatsrechnung\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"dokumentart\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Monatsrechnung\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Monatsrechnung\", \"vorschlag_modell\": \"qwen3.5:9b\"}}",
      "fileNameProvider": "Mustertel",
      "fileNameSubject": "Monatsrechnung",
@@ -2120,22 +2113,23 @@
    },
    {
     "fehler": "",
-    "rel": "Wohnen/Telekommunikation/Mustertel-AG/2026-12-01_Mustertel_Monatsrechnung.pdf",
+    "rel": "Mustertel/2026-12-01_Mustertel_Monatsrechnung.pdf",
     "seiten": 1,
     "textzeichen": 144,
     "xmp": {
-     "archivePath": "Wohnen/Telekommunikation/Mustertel-AG",
+     "archivePath": "Mustertel",
      "archiveRoute": "wohnen_telekom",
      "archiveStatus": "assigned",
      "category": "Wohnen",
      "categorySource": "ki",
+     "categoryStatus": "confirmed",
      "documentDateDecision": "",
      "documentDatePrecision": "day",
      "documentDateSource": "regel+modell",
      "documentDateStatus": "DATE_VALID",
      "documentType": "Monatsrechnung",
      "documentdate": "2026-12-01",
-     "entity": "Mustertel-AG",
+     "entity": "",
      "fieldProvenance": "{\"absender\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Mustertel AG\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Mustertel AG\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"betreff\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Monatsrechnung\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Monatsrechnung\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"dokumentart\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Monatsrechnung\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Monatsrechnung\", \"vorschlag_modell\": \"qwen3.5:9b\"}}",
      "fileNameProvider": "Mustertel",
      "fileNameSubject": "Monatsrechnung",
@@ -2184,7 +2178,7 @@
        "synonyme": {}
       }
      },
-     "status": "automatisch",
+     "status": "bestaetigt",
      "varianten": {}
     }
    },
@@ -2195,17 +2189,18 @@
   "outputs": [
    {
     "folder": "01_Fertig",
-    "path": "Wohnen/Telekommunikation/Mustertel-AG/2026-11-02_Mustertel_Monatsrechnung.pdf",
+    "path": "Mustertel/2026-11-02_Mustertel_Monatsrechnung.pdf",
     "review": {},
     "xmp": {
      "aiModel": "qwen3.5:9b",
      "analysisStrategy": "identity-first-v480",
-     "archivePath": "Wohnen/Telekommunikation/Mustertel-AG",
+     "archivePath": "Mustertel",
      "archiveRoute": "wohnen_telekom",
      "archiveStatus": "assigned",
      "category": "Wohnen",
      "categoryModel": "qwen3.5:9b",
      "categorySource": "ki",
+     "categoryStatus": "confirmed",
      "documentDateOriginal": "2. November 2026",
      "documentDatePage": "1",
      "documentDatePrecision": "day",
@@ -2216,7 +2211,7 @@
      "documentTypeAsFound": "Monatsrechnung",
      "documentTypeMatch": "neu",
      "documentdate": "2026-11-02",
-     "entity": "Mustertel-AG",
+     "entity": "",
      "escalation": "",
      "fieldProvenance": {
       "absender": {
@@ -2274,17 +2269,18 @@
    },
    {
     "folder": "01_Fertig",
-    "path": "Wohnen/Telekommunikation/Mustertel-AG/2026-12-01_Mustertel_Monatsrechnung.pdf",
+    "path": "Mustertel/2026-12-01_Mustertel_Monatsrechnung.pdf",
     "review": {},
     "xmp": {
      "aiModel": "qwen3.5:9b",
      "analysisStrategy": "identity-first-v480",
-     "archivePath": "Wohnen/Telekommunikation/Mustertel-AG",
+     "archivePath": "Mustertel",
      "archiveRoute": "wohnen_telekom",
      "archiveStatus": "assigned",
      "category": "Wohnen",
      "categoryModel": "qwen3.5:9b",
      "categorySource": "ki",
+     "categoryStatus": "confirmed",
      "documentDateOriginal": "1. Dezember 2026",
      "documentDatePage": "1",
      "documentDatePrecision": "day",
@@ -2295,7 +2291,7 @@
      "documentTypeAsFound": "Monatsrechnung",
      "documentTypeMatch": "neu",
      "documentdate": "2026-12-01",
-     "entity": "Mustertel-AG",
+     "entity": "",
      "escalation": "",
      "fieldProvenance": {
       "absender": {
@@ -2456,22 +2452,23 @@
   "database": [
    {
     "fehler": "",
-    "rel": "Wohnen/Telekommunikation/Mustertel-AG/2026-12-01_Mustertel_Monatsrechnung-November-2026.pdf",
+    "rel": "Mustertel/2026-12-01_Mustertel_Monatsrechnung-November-2026.pdf",
     "seiten": 1,
     "textzeichen": 144,
     "xmp": {
-     "archivePath": "Wohnen/Telekommunikation/Mustertel-AG",
+     "archivePath": "Mustertel",
      "archiveRoute": "wohnen_telekom",
      "archiveStatus": "assigned",
      "category": "Wohnen",
      "categorySource": "ki",
+     "categoryStatus": "confirmed",
      "documentDateDecision": "",
      "documentDatePrecision": "day",
      "documentDateSource": "regel+modell",
      "documentDateStatus": "DATE_VALID",
      "documentType": "Monatsrechnung",
      "documentdate": "2026-12-01",
-     "entity": "Mustertel-AG",
+     "entity": "",
      "fieldProvenance": "{\"absender\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Mustertel AG\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Mustertel AG\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"betreff\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Monatsrechnung November 2026\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Monatsrechnung November 2026\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"dokumentart\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Monatsrechnung\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Monatsrechnung\", \"vorschlag_modell\": \"qwen3.5:9b\"}}",
      "fileNameProvider": "Mustertel",
      "fileNameSubject": "Monatsrechnung-November-2026",
@@ -2513,7 +2510,7 @@
        "synonyme": {}
       }
      },
-     "status": "automatisch",
+     "status": "bestaetigt",
      "varianten": {}
     }
    },
@@ -2524,17 +2521,18 @@
   "outputs": [
    {
     "folder": "01_Fertig",
-    "path": "Wohnen/Telekommunikation/Mustertel-AG/2026-12-01_Mustertel_Monatsrechnung-November-2026.pdf",
+    "path": "Mustertel/2026-12-01_Mustertel_Monatsrechnung-November-2026.pdf",
     "review": {},
     "xmp": {
      "aiModel": "qwen3.5:9b",
      "analysisStrategy": "identity-first-v480",
-     "archivePath": "Wohnen/Telekommunikation/Mustertel-AG",
+     "archivePath": "Mustertel",
      "archiveRoute": "wohnen_telekom",
      "archiveStatus": "assigned",
      "category": "Wohnen",
      "categoryModel": "qwen3.5:9b",
      "categorySource": "ki",
+     "categoryStatus": "confirmed",
      "documentDateOriginal": "1. Dezember 2026",
      "documentDatePage": "1",
      "documentDatePrecision": "day",
@@ -2545,7 +2543,7 @@
      "documentTypeAsFound": "Monatsrechnung",
      "documentTypeMatch": "neu",
      "documentdate": "2026-12-01",
-     "entity": "Mustertel-AG",
+     "entity": "",
      "escalation": "",
      "fieldProvenance": {
       "absender": {
@@ -2658,66 +2656,16 @@
   "supplements": []
  },
  "C14_date_far_in_future": {
-  "database": [
-   {
-    "fehler": "",
-    "rel": "Wohnen/Telekommunikation/Mustertel-AG/0000-00-00_Mustertel_Monatsrechnung-November-2099.pdf",
-    "seiten": 1,
-    "textzeichen": 144,
-    "xmp": {
-     "archivePath": "Wohnen/Telekommunikation/Mustertel-AG",
-     "archiveRoute": "wohnen_telekom",
-     "archiveStatus": "assigned",
-     "category": "Wohnen",
-     "categorySource": "ki",
-     "documentDateDecision": "",
-     "documentDatePrecision": "unknown",
-     "documentDateSource": "",
-     "documentDateStatus": "DATE_PENDING",
-     "documentType": "Monatsrechnung",
-     "documentdate": "",
-     "entity": "Mustertel-AG",
-     "fieldProvenance": "{\"absender\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Mustertel AG\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Mustertel AG\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"betreff\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Monatsrechnung November 2099\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Monatsrechnung November 2099\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"dokumentart\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Monatsrechnung\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Monatsrechnung\", \"vorschlag_modell\": \"qwen3.5:9b\"}}",
-     "fileNameProvider": "Mustertel",
-     "fileNameSubject": "Monatsrechnung-November-2099",
-     "manualCorrection": "",
-     "manualFields": "",
-     "ocrSources": "1:scanner",
-     "pdfTextSources": "1:scanner",
-     "provider": "Mustertel AG",
-     "subcategory": "Telekommunikation",
-     "subject": "Monatsrechnung November 2099",
-     "subjectFull": "Monatsrechnung November 2099",
-     "tags": ""
-    }
-   }
-  ],
+  "database": [],
   "inbox_left": [
    []
   ],
-  "learned": [
-   {
-    "aussteller": "Mustertel AG",
-    "bereich": "beobachtungen",
-    "dokumentart": "Monatsrechnung",
-    "entity": "",
-    "quelle": "automatisch",
-    "route": "wohnen_telekom"
-   }
-  ],
+  "learned": [],
   "names_register": {
    "absender": {
     "Mustertel AG": {
-     "dokumentarten": {
-      "Monatsrechnung": {
-       "beispiele": [
-        "Monatsrechnung November 2099"
-       ],
-       "status": "automatisch",
-       "synonyme": {}
-      }
-     },
-     "status": "automatisch",
+     "dokumentarten": {},
+     "status": "bestaetigt",
      "varianten": {}
     }
    },
@@ -2727,16 +2675,20 @@
   "originals": 1,
   "outputs": [
    {
-    "folder": "01_Fertig",
-    "path": "Wohnen/Telekommunikation/Mustertel-AG/0000-00-00_Mustertel_Monatsrechnung-November-2099.pdf",
-    "review": {},
+    "folder": "02_Pruefen",
+    "path": "0000-00-00_Mustertel_Monatsrechnung-November-2099.pdf",
+    "review": {
+     "grund_code": "DATUM_OFFEN",
+     "kategorie_quelle": "ki",
+     "status": "IDENTITY_VALID_DATE_PENDING"
+    },
     "xmp": {
      "aiModel": "qwen3.5:9b",
      "analysisStrategy": "identity-first-v480",
-     "archivePath": "Wohnen/Telekommunikation/Mustertel-AG",
-     "archiveRoute": "wohnen_telekom",
-     "archiveStatus": "assigned",
-     "category": "Wohnen",
+     "archivePath": "",
+     "archiveRoute": "",
+     "archiveStatus": "pending",
+     "category": "",
      "categoryModel": "qwen3.5:9b",
      "categorySource": "ki",
      "documentDateOriginal": "",
@@ -2749,7 +2701,7 @@
      "documentTypeAsFound": "Monatsrechnung",
      "documentTypeMatch": "neu",
      "documentdate": "",
-     "entity": "Mustertel-AG",
+     "entity": "",
      "escalation": "",
      "fieldProvenance": {
       "absender": {
@@ -2799,7 +2751,7 @@
      "pdfTextSources": "1:scanner",
      "provider": "Mustertel AG",
      "providerAsFound": "Mustertel AG",
-     "subcategory": "Telekommunikation",
+     "subcategory": "",
      "subject": "Monatsrechnung November 2099",
      "subjectFull": "Monatsrechnung November 2099",
      "typeOfDocument": "Monatsrechnung November 2099"
@@ -2808,7 +2760,7 @@
   ],
   "part_events": [
    {
-    "ablauf": "9b_frei",
+    "ablauf": "9b_pruefung",
     "absender_art": "rechtsform",
     "betreff_laenge": 28,
     "betreff_voll": 28,
@@ -2822,7 +2774,7 @@
     "dokumentart_urteil": "belegt",
     "eskalation": [],
     "eskalation_art": "",
-    "fachlich_freigegeben": true,
+    "fachlich_freigegeben": false,
     "fahrzeug_beleg_art": "",
     "fahrzeug_code": "",
     "feld_geaendert": {
@@ -2845,7 +2797,7 @@
       "vorschlag": "qwen3.5:9b"
      }
     },
-    "hindernis": "",
+    "hindernis": "DATUM_OFFEN",
     "kategorie_quelle": "ki",
     "metadata_verified": true,
     "model": "qwen3.5:9b",
@@ -2857,35 +2809,30 @@
   "processed": [
    true
   ],
-  "purpose": "A date far in the future is not accepted as document date",
-  "supplements": [
-   {
-    "grund": "DATUM_KEINE_KANDIDATEN",
-    "pfad": "Wohnen/Telekommunikation/Mustertel-AG/0000-00-00_Mustertel_Monatsrechnung-November-2099.pdf",
-    "status": "offen"
-   }
-  ]
+  "purpose": "A date far in the future is not accepted as document date: review",
+  "supplements": []
  },
  "C15_payslip_may_profile_on": {
   "database": [
    {
     "fehler": "",
-    "rel": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen/2026-05-25_Alpenblick-Treuhand_Lohnabrechnung-Mai-2026.pdf",
+    "rel": "Alpenblick Treuhand/2026-05-25_Alpenblick-Treuhand_Lohnabrechnung-Mai-2026.pdf",
     "seiten": 1,
     "textzeichen": 140,
     "xmp": {
-     "archivePath": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen",
+     "archivePath": "Alpenblick Treuhand",
      "archiveRoute": "arbeit_lohn",
      "archiveStatus": "assigned",
      "category": "Arbeit",
      "categorySource": "ki",
+     "categoryStatus": "confirmed",
      "documentDateDecision": "",
      "documentDatePrecision": "day",
      "documentDateSource": "regel+modell",
      "documentDateStatus": "DATE_VALID",
      "documentType": "Lohnabrechnung",
      "documentdate": "2026-05-25",
-     "entity": "Alpenblick-Treuhand-AG",
+     "entity": "",
      "fieldProvenance": "{\"absender\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Alpenblick Treuhand AG\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Alpenblick Treuhand AG\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"betreff\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Mai 2026\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Mai 2026\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"dokumentart\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Lohnabrechnung\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Lohnabrechnung\", \"vorschlag_modell\": \"qwen3.5:9b\"}}",
      "fileNameProvider": "Alpenblick-Treuhand",
      "fileNameSubject": "Lohnabrechnung-Mai-2026",
@@ -2926,7 +2873,7 @@
        "synonyme": {}
       }
      },
-     "status": "automatisch",
+     "status": "bestaetigt",
      "varianten": {}
     }
    },
@@ -2937,17 +2884,18 @@
   "outputs": [
    {
     "folder": "01_Fertig",
-    "path": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen/2026-05-25_Alpenblick-Treuhand_Lohnabrechnung-Mai-2026.pdf",
+    "path": "Alpenblick Treuhand/2026-05-25_Alpenblick-Treuhand_Lohnabrechnung-Mai-2026.pdf",
     "review": {},
     "xmp": {
      "aiModel": "qwen3.5:9b",
      "analysisStrategy": "identity-first-v480",
-     "archivePath": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen",
+     "archivePath": "Alpenblick Treuhand",
      "archiveRoute": "arbeit_lohn",
      "archiveStatus": "assigned",
      "category": "Arbeit",
      "categoryModel": "qwen3.5:9b",
      "categorySource": "ki",
+     "categoryStatus": "confirmed",
      "documentDateOriginal": "25. Mai 2026",
      "documentDatePage": "1",
      "documentDatePrecision": "day",
@@ -2958,7 +2906,7 @@
      "documentTypeAsFound": "Lohnabrechnung",
      "documentTypeMatch": "neu",
      "documentdate": "2026-05-25",
-     "entity": "Alpenblick-Treuhand-AG",
+     "entity": "",
      "escalation": "",
      "fieldProvenance": {
       "absender": {
@@ -3073,22 +3021,23 @@
   "database": [
    {
     "fehler": "",
-    "rel": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen/2026-03-25_Alpenblick-Treuhand_Lohnabrechnung-Maerz-2026.pdf",
+    "rel": "Alpenblick Treuhand/2026-03-25_Alpenblick-Treuhand_Lohnabrechnung-Maerz-2026.pdf",
     "seiten": 1,
     "textzeichen": 144,
     "xmp": {
-     "archivePath": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen",
+     "archivePath": "Alpenblick Treuhand",
      "archiveRoute": "arbeit_lohn",
      "archiveStatus": "assigned",
      "category": "Arbeit",
      "categorySource": "regel_geprueft",
+     "categoryStatus": "confirmed",
      "documentDateDecision": "",
      "documentDatePrecision": "day",
      "documentDateSource": "regel+modell",
      "documentDateStatus": "DATE_VALID",
      "documentType": "Lohnabrechnung",
      "documentdate": "2026-03-25",
-     "entity": "Alpenblick-Treuhand-AG",
+     "entity": "",
      "fieldProvenance": "{\"absender\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Alpenblick Treuhand AG\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Alpenblick Treuhand AG\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"betreff\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Lohnabrechnung Maerz 2026\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Lohnabrechnung Maerz 2026\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"dokumentart\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Lohnabrechnung\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Lohnabrechnung\", \"vorschlag_modell\": \"qwen3.5:9b\"}}",
      "fileNameProvider": "Alpenblick-Treuhand",
      "fileNameSubject": "Lohnabrechnung-Maerz-2026",
@@ -3139,7 +3088,7 @@
        "synonyme": {}
       }
      },
-     "status": "automatisch",
+     "status": "bestaetigt",
      "varianten": {}
     }
    },
@@ -3150,17 +3099,18 @@
   "outputs": [
    {
     "folder": "01_Fertig",
-    "path": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen/2026-03-25_Alpenblick-Treuhand_Lohnabrechnung-Maerz-2026.pdf",
+    "path": "Alpenblick Treuhand/2026-03-25_Alpenblick-Treuhand_Lohnabrechnung-Maerz-2026.pdf",
     "review": {},
     "xmp": {
      "aiModel": "qwen3.5:9b",
      "analysisStrategy": "identity-first-v480",
-     "archivePath": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen",
+     "archivePath": "Alpenblick Treuhand",
      "archiveRoute": "arbeit_lohn",
      "archiveStatus": "assigned",
      "category": "Arbeit",
      "categoryModel": "qwen3.5:9b",
      "categorySource": "regel_geprueft",
+     "categoryStatus": "confirmed",
      "documentDateOriginal": "25. Maerz 2026",
      "documentDatePage": "1",
      "documentDatePrecision": "day",
@@ -3171,7 +3121,7 @@
      "documentTypeAsFound": "Lohnabrechnung",
      "documentTypeMatch": "neu",
      "documentdate": "2026-03-25",
-     "entity": "Alpenblick-Treuhand-AG",
+     "entity": "",
      "escalation": "",
      "fieldProvenance": {
       "absender": {
@@ -3283,66 +3233,22 @@
   "supplements": []
  },
  "C17_counter_heading_type_confirmed": {
-  "database": [
-   {
-    "fehler": "",
-    "rel": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen/2026-03-25_Alpenblick-Treuhand_Lohnabrechnung.pdf",
-    "seiten": 1,
-    "textzeichen": 142,
-    "xmp": {
-     "archivePath": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen",
-     "archiveRoute": "arbeit_lohn",
-     "archiveStatus": "assigned",
-     "category": "Arbeit",
-     "categorySource": "ki",
-     "documentDateDecision": "",
-     "documentDatePrecision": "day",
-     "documentDateSource": "regel+modell",
-     "documentDateStatus": "DATE_VALID",
-     "documentType": "Lohnabrechnung",
-     "documentdate": "2026-03-25",
-     "entity": "Alpenblick-Treuhand-AG",
-     "fieldProvenance": "{\"absender\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Alpenblick Treuhand AG\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Alpenblick Treuhand AG\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"betreff\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Lohnabrechnung\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Lohnabrechnung\", \"vorschlag_modell\": \"qwen3.5:9b\"}, \"dokumentart\": {\"aenderungsgrund\": \"\", \"belegseite\": 1, \"bestaetigt_modell\": \"qwen3.5:9b\", \"endgueltig\": \"Lohnabrechnung\", \"geaendert\": false, \"gegengeprueft_von\": \"qwen3.5:9b\", \"grund_nachpruefung\": \"\", \"ocr_quelle\": \"scanner\", \"ursprung\": \"Lohnabrechnung\", \"vorschlag_modell\": \"qwen3.5:9b\"}}",
-     "fileNameProvider": "Alpenblick-Treuhand",
-     "fileNameSubject": "Lohnabrechnung",
-     "manualCorrection": "",
-     "manualFields": "",
-     "ocrSources": "1:scanner",
-     "pdfTextSources": "1:scanner",
-     "provider": "Alpenblick Treuhand AG",
-     "subcategory": "Lohnabrechnungen",
-     "subject": "Lohnabrechnung",
-     "subjectFull": "Lohnabrechnung",
-     "tags": ""
-    }
-   }
-  ],
+  "database": [],
   "inbox_left": [
    []
   ],
-  "learned": [
-   {
-    "aussteller": "Alpenblick Treuhand AG",
-    "bereich": "beobachtungen",
-    "dokumentart": "Lohnabrechnung",
-    "entity": "",
-    "quelle": "automatisch",
-    "route": "arbeit_lohn"
-   }
-  ],
+  "learned": [],
   "names_register": {
    "absender": {
     "Alpenblick Treuhand AG": {
      "dokumentarten": {
       "Lohnabrechnung": {
-       "beispiele": [
-        "Lohnabrechnung"
-       ],
+       "beispiele": [],
        "status": "bestaetigt",
        "synonyme": {}
       }
      },
-     "status": "automatisch",
+     "status": "bestaetigt",
      "varianten": {}
     }
    },
@@ -3352,16 +3258,20 @@
   "originals": 1,
   "outputs": [
    {
-    "folder": "01_Fertig",
-    "path": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen/2026-03-25_Alpenblick-Treuhand_Lohnabrechnung.pdf",
-    "review": {},
+    "folder": "02_Pruefen",
+    "path": "2026-03-25_Alpenblick-Treuhand_Lohnabrechnung.pdf",
+    "review": {
+     "grund_code": "DOKUMENTART_NICHT_BELEGT",
+     "kategorie_quelle": "ki",
+     "status": "IDENTITY_VALID"
+    },
     "xmp": {
      "aiModel": "qwen3.5:9b",
      "analysisStrategy": "identity-first-v480",
-     "archivePath": "Arbeit/Alpenblick-Treuhand-AG/Lohnabrechnungen",
-     "archiveRoute": "arbeit_lohn",
-     "archiveStatus": "assigned",
-     "category": "Arbeit",
+     "archivePath": "",
+     "archiveRoute": "",
+     "archiveStatus": "pending",
+     "category": "",
      "categoryModel": "qwen3.5:9b",
      "categorySource": "ki",
      "documentDateOriginal": "25. Maerz 2026",
@@ -3374,7 +3284,7 @@
      "documentTypeAsFound": "Lohnabrechnung",
      "documentTypeMatch": "orthografisch",
      "documentdate": "2026-03-25",
-     "entity": "Alpenblick-Treuhand-AG",
+     "entity": "",
      "escalation": "",
      "fieldProvenance": {
       "absender": {
@@ -3424,7 +3334,7 @@
      "pdfTextSources": "1:scanner",
      "provider": "Alpenblick Treuhand AG",
      "providerAsFound": "Alpenblick Treuhand AG",
-     "subcategory": "Lohnabrechnungen",
+     "subcategory": "",
      "subject": "Lohnabrechnung",
      "subjectFull": "Lohnabrechnung",
      "typeOfDocument": "Lohnabrechnung"
@@ -3433,7 +3343,7 @@
   ],
   "part_events": [
    {
-    "ablauf": "9b_frei",
+    "ablauf": "9b_pruefung",
     "absender_art": "rechtsform",
     "betreff_laenge": 14,
     "betreff_voll": 14,
@@ -3443,11 +3353,11 @@
     "datum_abgelehnt": "",
     "datum_grund": "",
     "datum_kandidaten": 2,
-    "dokumentart_gegenbeleg": "",
+    "dokumentart_gegenbeleg": "art_nicht_im_text",
     "dokumentart_urteil": "register_bestaetigt",
     "eskalation": [],
     "eskalation_art": "",
-    "fachlich_freigegeben": true,
+    "fachlich_freigegeben": false,
     "fahrzeug_beleg_art": "",
     "fahrzeug_code": "",
     "feld_geaendert": {
@@ -3470,7 +3380,7 @@
       "vorschlag": "qwen3.5:9b"
      }
     },
-    "hindernis": "",
+    "hindernis": "DOKUMENTART_NICHT_BELEGT",
     "kategorie_quelle": "ki",
     "metadata_verified": true,
     "model": "qwen3.5:9b",
@@ -3482,7 +3392,7 @@
   "processed": [
    true
   ],
-  "purpose": "R3, known K23 defect: confirmed type overrides a real counter-heading",
+  "purpose": "R3: a real counter-heading outweighs the confirmed type, review",
   "supplements": []
  },
  "C18_sender_not_identified": {
@@ -3523,6 +3433,153 @@
    true
   ],
   "purpose": "The model names no sender: review without a proposed name",
+  "supplements": []
+ },
+ "C19_new_sender": {
+  "database": [],
+  "inbox_left": [
+   []
+  ],
+  "learned": [],
+  "names_register": {},
+  "originals": 1,
+  "outputs": [
+   {
+    "folder": "02_Pruefen",
+    "path": "2026-12-01_Mustertel_Monatsrechnung-November-2026.pdf",
+    "review": {
+     "grund_code": "ABSENDER_NEU",
+     "kategorie_quelle": "ki",
+     "status": "IDENTITY_VALID"
+    },
+    "xmp": {
+     "aiModel": "qwen3.5:9b",
+     "analysisStrategy": "identity-first-v480",
+     "archivePath": "",
+     "archiveRoute": "",
+     "archiveStatus": "pending",
+     "category": "",
+     "categoryModel": "qwen3.5:9b",
+     "categorySource": "ki",
+     "documentDateOriginal": "1. Dezember 2026",
+     "documentDatePage": "1",
+     "documentDatePrecision": "day",
+     "documentDateRole": "issue",
+     "documentDateSource": "regel+modell",
+     "documentDateStatus": "DATE_VALID",
+     "documentType": "Monatsrechnung",
+     "documentTypeAsFound": "Monatsrechnung",
+     "documentTypeMatch": "neu",
+     "documentdate": "2026-12-01",
+     "entity": "",
+     "escalation": "",
+     "fieldProvenance": {
+      "absender": {
+       "aenderungsgrund": "",
+       "belegseite": 1,
+       "bestaetigt_modell": "qwen3.5:9b",
+       "endgueltig": "Mustertel AG",
+       "geaendert": false,
+       "gegengeprueft_von": "qwen3.5:9b",
+       "grund_nachpruefung": "",
+       "ocr_quelle": "scanner",
+       "ursprung": "Mustertel AG",
+       "vorschlag_modell": "qwen3.5:9b"
+      },
+      "betreff": {
+       "aenderungsgrund": "",
+       "belegseite": 1,
+       "bestaetigt_modell": "qwen3.5:9b",
+       "endgueltig": "Monatsrechnung November 2026",
+       "geaendert": false,
+       "gegengeprueft_von": "qwen3.5:9b",
+       "grund_nachpruefung": "",
+       "ocr_quelle": "scanner",
+       "ursprung": "Monatsrechnung November 2026",
+       "vorschlag_modell": "qwen3.5:9b"
+      },
+      "dokumentart": {
+       "aenderungsgrund": "",
+       "belegseite": 1,
+       "bestaetigt_modell": "qwen3.5:9b",
+       "endgueltig": "Monatsrechnung",
+       "geaendert": false,
+       "gegengeprueft_von": "qwen3.5:9b",
+       "grund_nachpruefung": "",
+       "ocr_quelle": "scanner",
+       "ursprung": "Monatsrechnung",
+       "vorschlag_modell": "qwen3.5:9b"
+      }
+     },
+     "fileNameProvider": "Mustertel",
+     "fileNameProviderForm": "rechtsform",
+     "fileNameShortened": "false",
+     "fileNameSubject": "Monatsrechnung-November-2026",
+     "ocrPerformed": "false",
+     "ocrSources": "1:scanner",
+     "originalHashScope": "batch",
+     "pdfTextSources": "1:scanner",
+     "provider": "Mustertel AG",
+     "providerAsFound": "Mustertel AG",
+     "subcategory": "",
+     "subject": "Monatsrechnung November 2026",
+     "subjectFull": "Monatsrechnung November 2026",
+     "typeOfDocument": "Monatsrechnung November 2026"
+    }
+   }
+  ],
+  "part_events": [
+   {
+    "ablauf": "9b_pruefung",
+    "absender_art": "rechtsform",
+    "betreff_laenge": 28,
+    "betreff_voll": 28,
+    "date_source": "regel+modell",
+    "date_status": "DATE_VALID",
+    "dateiname_laenge": 53,
+    "datum_abgelehnt": "",
+    "datum_grund": "",
+    "datum_kandidaten": 2,
+    "dokumentart_gegenbeleg": "",
+    "dokumentart_urteil": "belegt",
+    "eskalation": [],
+    "eskalation_art": "",
+    "fachlich_freigegeben": false,
+    "fahrzeug_beleg_art": "",
+    "fahrzeug_code": "",
+    "feld_geaendert": {
+     "absender": false,
+     "betreff": false,
+     "dokumentart": false
+    },
+    "gekuerzt": false,
+    "herkunft": {
+     "absender": {
+      "bestaetigt": "qwen3.5:9b",
+      "vorschlag": "qwen3.5:9b"
+     },
+     "betreff": {
+      "bestaetigt": "qwen3.5:9b",
+      "vorschlag": "qwen3.5:9b"
+     },
+     "dokumentart": {
+      "bestaetigt": "qwen3.5:9b",
+      "vorschlag": "qwen3.5:9b"
+     }
+    },
+    "hindernis": "ABSENDER_NEU",
+    "kategorie_quelle": "ki",
+    "metadata_verified": true,
+    "model": "qwen3.5:9b",
+    "part": 1,
+    "ueber_obergrenze": false,
+    "woerter_entfernt": 0
+   }
+  ],
+  "processed": [
+   true
+  ],
+  "purpose": "First document of a sender that the user has not confirmed: review",
   "supplements": []
  }
 }

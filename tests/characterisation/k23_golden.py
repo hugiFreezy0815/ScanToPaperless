@@ -1,7 +1,7 @@
-"""Golden results of the K23 pipeline on a fixed synthetic corpus (K24 refactoring step 1, issue #3).
+"""Golden results of the pipeline on a fixed synthetic corpus (first recorded with K23, issue #3; since D-14 with V5).
 
-Every case writes one synthetic PDF into the inbox of a fresh, isolated test root, runs the unchanged K23
-pipeline (`ki_scan.process`) with a simulated local model, and records what K23 produced: target folder,
+Every case writes one synthetic PDF into the inbox of a fresh, isolated installation with its own archive folder, runs
+the pipeline (`ki_scan.process`) with a simulated local model, and records what it produced: target folder,
 relative path and file name, selected XMP fields, the review reason, the archive database rows, and the state K23
 keeps for later (names register, observations and rules, supplement list, inbox). Volatile values (times, run IDs,
 hashes of generated files) are removed, so two runs of the same code give the same result.
@@ -129,7 +129,7 @@ CORPUS: tuple[Case, ...] = (
                   'Versicherungsschein Hausrat 2026', 'Versicherungssumme CHF 80000.00',
                   'Muster Versicherung AG, Postfach, 8000 Zuerich'),),
          Answer('Muster Versicherung AG', 'Versicherungsschein', 'Versicherungsschein Hausrat 2026', 'vers_hausrat')),
-    Case('C09_letter_without_date', 'No date on the document: date stays open',
+    Case('C09_letter_without_date', 'No date on the document: review instead of filing',
          (('Muster Versicherung AG', 'Postfach, 8000 Zuerich', 'Versicherungsschein Hausrat',
            'Versicherungssumme CHF 80000.00'),),
          Answer('Muster Versicherung AG', 'Versicherungsschein', 'Versicherungsschein Hausrat', 'vers_hausrat')),
@@ -155,7 +155,7 @@ CORPUS: tuple[Case, ...] = (
                   'Abo monatlich CHF 49.00', 'Besten Dank fuer Ihre Zahlung'),),
          Answer('Mustertel AG', 'Monatsrechnung', 'Monatsrechnung November 2026', 'wohnen_telekom'),
          process_twice=True),
-    Case('C14_date_far_in_future', 'A date far in the future is not accepted as document date',
+    Case('C14_date_far_in_future', 'A date far in the future is not accepted as document date: review',
          (_letter('Mustertel AG', 'Bahnhofstrasse 1, 9500 Wil', 'Wil, 1. Dezember 2099', 'Monatsrechnung November 2099',
                   'Abo monatlich CHF 49.00', 'Besten Dank fuer Ihre Zahlung'),),
          Answer('Mustertel AG', 'Monatsrechnung', 'Monatsrechnung November 2099', 'wohnen_telekom')),
@@ -169,7 +169,7 @@ CORPUS: tuple[Case, ...] = (
                   'Monatslohn CHF 7000.00', 'AHV/IV/EO-Beitrag CHF -375.00'),),
          Answer(EMPLOYER_A, 'Lohnabrechnung', 'Lohnabrechnung Maerz 2026', 'wohnen_telekom'),
          setup=('rule_employer_a',)),
-    Case('C17_counter_heading_type_confirmed', 'R3, known K23 defect: confirmed type overrides a real counter-heading',
+    Case('C17_counter_heading_type_confirmed', 'R3: a real counter-heading outweighs the confirmed type, review',
          (_letter(EMPLOYER_A, 'Seestrasse 7, 6300 Zug', 'Zug, 25. Maerz 2026', 'Arbeitsvertrag',
                   'Zwischen den Parteien wird vereinbart', 'Beginn am 1. Maerz 2026'),),
          Answer(EMPLOYER_A, 'Lohnabrechnung', 'Lohnabrechnung', 'arbeit_lohn'),
@@ -177,6 +177,11 @@ CORPUS: tuple[Case, ...] = (
     Case('C18_sender_not_identified', 'The model names no sender: review without a proposed name',
          (_letter('Seestrasse 7, 6300 Zug', 'Postfach', 'Zug, 25. Maerz 2026', 'Mitteilung', 'Besten Dank'),),
          Answer('', 'Mitteilung', 'Mitteilung', None)),
+    Case('C19_new_sender', 'First document of a sender that the user has not confirmed: review',
+         (_letter('Mustertel AG', 'Bahnhofstrasse 1, 9500 Wil', 'Wil, 1. Dezember 2026', 'Monatsrechnung November 2026',
+                  'Abo monatlich CHF 49.00', 'Besten Dank fuer Ihre Zahlung'),),
+         Answer('Mustertel AG', 'Monatsrechnung', 'Monatsrechnung November 2026', 'wohnen_telekom'),
+         setup=('new_sender',)),
 )
 # Only past dates and dates far in the future are used, so the results do not change as time passes.
 
@@ -287,11 +292,12 @@ def _prepare_root(mods: dict[str, Any], root: Path, case: Case) -> None:
     if 'payroll_profile' in case.setup:
         base.atomic_json(root / 'Programm' / mods['naming'].PROFILE_FILE, {'lohnabrechnung': True})
     if 'similar_folder' in case.setup:
-        rel = 'Wohnen/Telekommunikation/Mustertel-GmbH/2026-10-01_Mustertel_Monatsrechnung-Oktober-2026.pdf'
+        rel = 'Mustertel/2026-10-01_Mustertel_Monatsrechnung-Oktober-2026.pdf'
         mods['k22'].pdf_mit_xmp(root, rel, ['Monatsrechnung Oktober 2026'],
                                 {'provider': 'Mustertel GmbH', 'documentType': 'Monatsrechnung',
                                  'subject': 'Monatsrechnung Oktober 2026', 'category': 'Wohnen',
-                                 'subcategory': 'Telekommunikation', 'documentdate': '2026-10-01'})
+                                 'subcategory': 'Telekommunikation', 'categoryStatus': 'confirmed',
+                                 'documentdate': '2026-10-01'})
 
 
 @contextlib.contextmanager
@@ -372,12 +378,12 @@ def _names_register(mods: dict[str, Any], root: Path) -> dict[str, Any]:
 
 def _supplements(mods: dict[str, Any], root: Path) -> list[dict[str, Any]]:
     """Supplement list (documents with an open date); paths relative to the archive folder."""
+    archive = mods['k22'].ablage(root)
     data = mods['base'].read_json(root / 'Programm' / mods['base'].SUPPLEMENT_FILE, {}) or {}
     entries = []
     for entry in data.get('eintraege', {}).values():
-        parts = Path(entry['pfad']).parts
         entries.append({**{k: v for k, v in entry.items() if k != 'zeit'},
-                        'pfad': '/'.join(parts[parts.index('01_Fertig') + 1:])})
+                        'pfad': Path(entry['pfad']).relative_to(archive).as_posix()})
     return sorted(entries, key=lambda e: e['pfad'])
 
 
@@ -385,10 +391,12 @@ def run_case(mods: dict[str, Any], case: Case) -> dict[str, Any]:
     """Process one case in a fresh root and return its normalised result."""
     scan = mods['scan']
     with tempfile.TemporaryDirectory(prefix='K23-golden-', ignore_cleanup_errors=True) as tmp:
-        root = mods['k22'].neue_wurzel(tmp)
+        confirmed = [case.answer.sender] if case.answer.sender and 'new_sender' not in case.setup else []
+        root = mods['k22'].v5_wurzel(tmp, *confirmed)
+        archive = mods['k22'].ablage(root)
         (root / '00_Eingang').mkdir()
         _prepare_root(mods, root, case)
-        before = {p for p in (root / '01_Fertig').rglob('*.pdf')}
+        before = {p for p in archive.rglob('*.pdf')}
         runs = 2 if case.process_twice else 1
         with _quiet_logging() as events, _portable(mods):
             processed, inbox_left = [], []
@@ -399,13 +407,13 @@ def run_case(mods: dict[str, Any], case: Case) -> dict[str, Any]:
                 inbox_left.append(sorted(p.name for p in inbox.parent.iterdir()))  # K23 has to empty the inbox itself
                 inbox.unlink(missing_ok=True)
         outputs = []
-        for folder in ('01_Fertig', '02_Pruefen'):
-            for pdf in sorted((root / folder).rglob('*.pdf')):
+        for folder, path in (('01_Fertig', archive), ('02_Pruefen', root / '02_Pruefen')):
+            for pdf in sorted(path.rglob('*.pdf')):
                 if pdf in before:
                     continue
                 review = pdf.with_suffix(mods['base'].REVIEW_SUFFIX)
                 record = json.loads(review.read_text(encoding='utf-8')) if review.is_file() else {}
-                rel = RUN_ID.sub('<run>', pdf.relative_to(root / folder).as_posix())
+                rel = RUN_ID.sub('<run>', pdf.relative_to(path).as_posix())
                 outputs.append({'folder': folder, 'path': rel,
                                 'xmp': _xmp(mods, pdf),
                                 'review': {k: record.get(k) for k in ('grund_code', 'status', 'kategorie_quelle')

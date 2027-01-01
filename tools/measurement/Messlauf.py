@@ -205,7 +205,7 @@ def zuordnen(root, arc, pymupdf):
                 text = ' '.join(page.get_text() for page in d)
                 seiten = len(d)
             nr = re.search(r'Personalnummer\s+00(\d\d)', text)
-            ordner = pdf.parent.resolve().relative_to(root.resolve()).as_posix()
+            ordner = arc.archive_location.short_path(root, pdf.parent)
             liste.append({'art': teil.get('art', ''), 'ordner': ordner, 'seiten': seiten,
                           'datei': pdf.name.split('_', 1)[-1] if ordner.startswith('02_') else pdf.name,
                           'datum': x.get('documentdate', ''), 'periode': periode(x.get('subject', '')),
@@ -220,7 +220,7 @@ def einzeln(paket, regel, ziel, simuliert, einstellungen, kategorien=None, tessd
     testkategorien = Path(paket) / 'Selbsttest_Kategorien.json'
     with tempfile.TemporaryDirectory(prefix='KI-Scan-Messlauf-', ignore_cleanup_errors=True) as tmp:
         root = Path(tmp) / 'KI-Scan'
-        for name in ('00_Eingang', '01_Fertig', '02_Pruefen', '03_Originale', '04_Protokolle', '05_Temp', 'Programm'):
+        for name in ('00_Eingang', '02_Pruefen', '03_Originale', '04_Protokolle', '05_Temp', 'Programm'):
             (root / name).mkdir(parents=True)
         os.environ['KI_SCAN_ROOT'] = str(root)
         shutil.copy(kategorien or testkategorien, root / 'Programm' / 'kategorien.json')
@@ -231,9 +231,10 @@ def einzeln(paket, regel, ziel, simuliert, einstellungen, kategorien=None, tessd
         import ki_scan_base as base
         import ki_scan as scan
         import Selbsttest_K23 as k23
+        import Selbsttest_KI_Scan as fx
         if os.name != 'nt':                                  # nur fuer Simulationslaeufe ausserhalb von Windows
-            import Selbsttest_KI_Scan as fx
-            scan.publish = fx.portable_publish
+            scan.publish, scan.create_json = fx.portable_publish, fx.portable_json
+        archiv = fx.eigener_archivordner(root, k23.ARBEITGEBER_A, k23.ARBEITGEBER_B)
         if regel:
             k23.regel_anlegen(base, root)
         pfade = k23.serie(root, 11)
@@ -267,7 +268,7 @@ def einzeln(paket, regel, ziel, simuliert, einstellungen, kategorien=None, tessd
         import ki_scan_archive as arc
         import pymupdf
         dokumente, belegt = zuordnen(root, arc, pymupdf)
-        abgelegt = [p for o in ('01_Fertig', '02_Pruefen') for p in (root / o).rglob('*.pdf')]
+        abgelegt = [p for o in (archiv, root / '02_Pruefen') for p in o.rglob('*.pdf')]
         je_modell = {}
         for r in aufrufe:
             if r.get('zweck') == 'stoerung':

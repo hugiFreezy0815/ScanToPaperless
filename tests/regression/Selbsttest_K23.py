@@ -26,15 +26,16 @@ def stapel_pdf(pfad, kopf='Mustertel AG', betrag='49.00'):
         d.save(pfad)
 
 
-def wurzel(tmp):
+def wurzel(tmp, *aussteller):
     import Selbsttest_K22 as k22
-    root = k22.neue_wurzel(tmp)
+    root = k22.v5_wurzel(tmp, ARBEITGEBER_A, ARBEITGEBER_B, *aussteller)
     (root / '00_Eingang').mkdir()
     return root
 
 
 def ergebnisse(root):
-    return sorted(p for o in ('01_Fertig', '02_Pruefen') for p in (root / o).rglob('*.pdf'))
+    import Selbsttest_K22 as k22
+    return sorted(p for o in (k22.ablage(root), root / '02_Pruefen') for p in o.rglob('*.pdf'))
 
 
 def kind_start(aufgabe, root, *rest, fehler=None):
@@ -231,7 +232,8 @@ def _scanbild(zeilen, flecken=0, tabelle=True):
 def _scan_archiv(root, rel, bilder):
     import pymupdf
     import ki_scan_archive as arc
-    pfad = root / '01_Fertig' / rel
+    import Selbsttest_K22 as k22
+    pfad = k22.ablage(root) / rel
     pfad.parent.mkdir(parents=True, exist_ok=True)
     with pymupdf.open() as d:
         for daten in bilder:
@@ -443,11 +445,12 @@ def regel_anlegen(base, root):
 def stand_nach(base, root):
     import ki_scan_archive as arc
     import pymupdf
+    import Selbsttest_K22 as k22
     out = []
     for p in ergebnisse(root):
         with pymupdf.open(p) as d:
             x = arc.xmp_fields(d.get_xml_metadata())
-        out.append((p.relative_to(root).parts[0], p.parent.relative_to(root).as_posix(), p.name.split('_', 1)[-1] if p.parts[-2] != '02_Pruefen' else '',
+        out.append((k22.kurz(root, p).split('/')[0], k22.kurz(root, p.parent), p.name.split('_', 1)[-1] if p.parts[-2] != '02_Pruefen' else '',
                     x.get('provider', ''), x.get('documentType', ''), len(pymupdf.open(p))))
     return sorted(out)
 
@@ -544,9 +547,7 @@ def _einzeldoc(base, zeilen, art, bestaetigt=False, regel=False):
     """Ein synthetisches Blatt ablegen; die simulierte KI nennt fest die Dokumentart 'art'. Rueckgabe: Zielordner,
     Protokollereignis des Teils und Pruefgrund aus dem Index."""
     import logging
-    from unittest.mock import patch
     import pymupdf
-    import Selbsttest_KI_Scan as fx
     import ki_scan_names as names
     import ki_scan as scan
     import Selbsttest_K22 as k22
@@ -585,8 +586,7 @@ def _einzeldoc(base, zeilen, art, bestaetigt=False, regel=False):
         alt = logging.getLogger().level
         logging.getLogger().setLevel(logging.INFO)
         try:
-            with k22.ablage_portabel(), patch.object(scan, 'create_json', scan.create_json if os.name == 'nt'
-                                                     else fx.portable_json):
+            with k22.ablage_portabel():
                 assert scan.process(p, root, sim)
         finally:
             logging.getLogger().removeHandler(h)
@@ -595,7 +595,7 @@ def _einzeldoc(base, zeilen, art, bestaetigt=False, regel=False):
         assert len(ziele) == 1, ziele
         teil = [d for a, d in ereignisse if a in ('Part finished', 'Part indexed review')]
         assert len(teil) == 1, ereignisse
-        return ziele[0].relative_to(root).parts[0], teil[0]
+        return k22.kurz(root, ziele[0]).split('/')[0], teil[0]
 
 
 def f15_dokumentart(base, fx):
@@ -624,13 +624,11 @@ def _lohnstapel(base, blaetter, profil=True):
     Betreff 'Lohnabrechnung Erika Beispiel' (mit Empfaengername, wie im Praxislauf). Rueckgabe je Ergebnisdatei:
     (Ordner, Dateiname, Betreff, Datum, sha256)."""
     import hashlib
-    from unittest.mock import patch
     import pymupdf
     import ki_scan_archive as arc
     import ki_scan_naming as naming
     import ki_scan as scan
     import Selbsttest_K22 as k22
-    import Selbsttest_KI_Scan as fx
     sim = simulation()
     echt = sim.antwort
 
@@ -655,8 +653,7 @@ def _lohnstapel(base, blaetter, profil=True):
                 d.save(p, no_new_id=True)
             if name.startswith('gleich'):
                 p.write_bytes(erste.setdefault('gleich', p.read_bytes()))
-            with k22.ablage_portabel(), patch.object(scan, 'create_json', scan.create_json if os.name == 'nt'
-                                                     else fx.portable_json):
+            with k22.ablage_portabel():
                 assert scan.process(p, root, sim)
             for z in ergebnisse(root):           # nichts wird je ueberschrieben
                 h = hashlib.sha256(z.read_bytes()).hexdigest()
@@ -664,7 +661,7 @@ def _lohnstapel(base, blaetter, profil=True):
         for z in ergebnisse(root):
             with pymupdf.open(z) as d:
                 x = arc.xmp_fields(d.get_xml_metadata())
-            stand.append((z.relative_to(root).parts[0], z.name, x.get('subject', ''), x.get('documentdate', '')))
+            stand.append((k22.kurz(root, z).split('/')[0], z.name, x.get('subject', ''), x.get('documentdate', '')))
     return stand
 
 
@@ -729,7 +726,7 @@ def f19_regel(base, fx):
         stand, _sim = serienlauf(base, gruppiert, True, reihenfolge=mix)
         falsch = [z for z in stand if ('November' in z[2]) != (z[3] == ARBEITGEBER_B)]
         assert len(stand) == 11 and not falsch, ('Arbeitgeberwechsel', gruppiert, falsch)
-        assert [z for z in stand if z[3] == ARBEITGEBER_B][0][1].startswith('01_Fertig/Arbeit/Seewald-Logistik'), stand
+        assert [z for z in stand if z[3] == ARBEITGEBER_B][0][1] == '01_Fertig/Seewald Logistik', stand
     ordner, teil = _einzeldoc(base, ('Arbeitsvertrag', 'Zwischen den Parteien wird vereinbart', 'Beginn am 1. Maerz 2026'),
                               'Lohnabrechnung', regel=True)
     assert ordner == '02_Pruefen' and teil['kategorie_quelle'] != 'regel_geprueft', (ordner, teil)
@@ -808,7 +805,7 @@ def f02_datum(base, fx):
     import ki_scan_archive as arc
     import ki_scan_db as kdb
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K23-', ignore_cleanup_errors=True) as tmp:
-        root = k22.neue_wurzel(tmp)
+        root = k22.v5_wurzel(tmp)
         pdf = k22.pdf_mit_xmp(root, 'Finanzen/0000-00-00_Muster-AG_Schreiben.pdf', ['ohne Datum'],
                               {'documentdate': '0000-00-00', 'documentDatePrecision': 'unknown', 'subject': 'x',
                                'documentDateStatus': 'DATE_PENDING', 'fileNameProvider': 'Muster-AG', 'fileNameSubject': 'Schreiben'})
@@ -838,6 +835,7 @@ def f04_kurzform(base, fx):
     import ki_scan_categories as cats
     import ki_scan_db as kdb
     import ki_scan_names as names
+    # The confirmed short form of a folder only exists with category folders; it goes together with them.
     voll = 'ASSEPRO Berufliche Vorsorge AG'
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K23-', ignore_cleanup_errors=True) as tmp:
         root = k22.neue_wurzel(tmp)
@@ -851,8 +849,8 @@ def f04_kurzform(base, fx):
             rels.append(rel)
         cfg = cats.load_config(root, base.load_settings(root))
         reg = lambda: names.Registry.load(root / 'Programm' / base.NAMES_FILE)
-        stand = lambda: {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
-                         for p in (root / '01_Fertig').rglob('*.pdf')}
+        stand = lambda: {k22.kurz(root, p): hashlib.sha256(p.read_bytes()).hexdigest()
+                         for p in k22.ablage(root).rglob('*.pdf')}
         vorher = stand()
         plan = arc.align_plan(root, rels[:7], cfg, reg())
         assert [i['ausgeschlossen'] for i in plan] == ['anderer_aussteller'] * 7, plan
@@ -891,14 +889,14 @@ def f10_rueckgaengig(base, fx):
     import ki_scan_actions as actions
     import ki_scan_db as kdb
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K23-', ignore_cleanup_errors=True) as tmp:
-        root = k22.neue_wurzel(tmp)
+        root = k22.v5_wurzel(tmp)
         kdb.startup(root)
         settings = base.load_settings(root)
         pdfs = [k22.pdf_mit_xmp(root, f'Finanzen/0000-00-00_Muster-AG_Schreiben-{n}.pdf', [f'Blatt {n}'],
                                 {'documentdate': '0000-00-00', 'documentDatePrecision': 'unknown', 'subject': f'Schreiben {n}',
                                  'documentDateStatus': 'DATE_PENDING', 'fileNameProvider': 'Muster-AG',
                                  'fileNameSubject': f'Schreiben-{n}'}) for n in (1, 2, 3)]
-        stand = lambda: {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (root / '01_Fertig').rglob('*.pdf')}
+        stand = lambda: {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in k22.ablage(root).rglob('*.pdf')}
         vorher = stand()
         journal = base.CorrectionJournal(root)
         with k22.ablage_portabel():
@@ -921,7 +919,7 @@ def f10_rueckgaengig(base, fx):
                 gui.App.undo(app)
             assert stand() == nachher, 'Abbrechen hat Dateien geaendert'
         # spaetere Aenderung: zweite Datei nach der Korrektur veraendert -> diese Korrektur bleibt, nichts ueberschrieben
-        neu = next(p for p in (root / '01_Fertig').rglob('*Schreiben-2.pdf'))
+        neu = next(p for p in k22.ablage(root).rglob('*Schreiben-2.pdf'))
         neu.write_bytes(neu.read_bytes() + b'\n% spaetere Aenderung')
         spaet = journal.preview_undo(txs[1])
         assert spaet['probleme'] and 'veraendert' in spaet['probleme'][0], spaet
@@ -947,7 +945,7 @@ def f09_oberflaeche(base, fx):
     import ki_scan_bestand as bestand
     import ki_scan_db as kdb
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K23-', ignore_cleanup_errors=True) as tmp:
-        root = k22.neue_wurzel(tmp)
+        root = k22.v5_wurzel(tmp)
         kdb.startup(root)
         lang = 'Sehr ausfuehrlicher Betreff ' * 6
         pdf = k22.pdf_mit_xmp(root, 'Finanzen/0000-00-00_Muster-AG_Schreiben.pdf', ['Blatt'],
@@ -1010,7 +1008,7 @@ def f08_abgleich(base, fx):
     import ki_scan_db as kdb
     import ki_scan_ids as ids
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K23-', ignore_cleanup_errors=True) as tmp:
-        root = k22.neue_wurzel(tmp)
+        root = k22.v5_wurzel(tmp)
         kdb.startup(root)
         for n in range(23):
             k22.pdf_mit_xmp(root, f'Finanzen/Sonstiges/Muster/2026-01-01_Muster_Ohne-{n:02d}.pdf', [f'ohne {n}'],
@@ -1019,7 +1017,7 @@ def f08_abgleich(base, fx):
             k22.pdf_mit_xmp(root, f'Finanzen/Sonstiges/Muster/2026-01-01_Muster_Ersatz-{n:02d}.pdf', [f'ersatz {n}'],
                             {'documentId': '', 'sourcePartId': f'teil-{n:02d}'})
         cfg = cats.load_config(root, base.load_settings(root))
-        stand = lambda: {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (root / '01_Fertig').rglob('*.pdf')}
+        stand = lambda: {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in k22.ablage(root).rglob('*.pdf')}
         arc.reconcile(root, cfg, base.load_settings(root), stable_seconds=0)
         q = arc.load_queue(root)
         offen = [e for e in q.values() if e['status'] == 'offen' and e['art'] == 'bericht_ohne_id']
@@ -1054,7 +1052,7 @@ def keep_sammelkorrektur(base, fx):
     import ki_scan_categories as cats
     import ki_scan_db as kdb
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K23-', ignore_cleanup_errors=True) as tmp:
-        root = k22.neue_wurzel(tmp)
+        root = k22.v5_wurzel(tmp)
         kdb.startup(root)
         rels = []
         for n in range(1, 5):
