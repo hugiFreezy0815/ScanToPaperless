@@ -31,7 +31,15 @@ class CauseAnalysis(unittest.TestCase):
         assemble_package.assemble(cls.package)
         sys.path.insert(0, str(cls.package))
         cls.addClassCleanup(sys.path.remove, str(cls.package))
+        cls.addClassCleanup(cls.forget_package)
         cls.tool = importlib.import_module('ki_scan_ursache')
+
+    @classmethod
+    def forget_package(cls) -> None:
+        """Later tests must not use modules from the folder that is deleted now."""
+        for name, module in list(sys.modules.items()):
+            if Path(getattr(module, '__file__', None) or '/').is_relative_to(cls.package):
+                del sys.modules[name]
 
     def run_main(self, *arguments: str) -> tuple[list[tuple], str]:
         """Calls of the analysis and the console output of one start; Ollama and documents are not touched."""

@@ -20,6 +20,8 @@ from sender_folders_gui import SenderFoldersBox
 from set_aside_gui import SetAsideButtons
 from date_rule_gui import DateRuleDialogs
 from name_pattern_gui import NamePatternDialogs
+from rule_dialogs import confirm_category_rule
+from rule_list_gui import RuleList
 from name_template_gui import NameTemplateRow
 import name_template
 import archive_location
@@ -231,7 +233,7 @@ def scroll_x(widget):
 
 
 class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow, SenderFoldersBox, SetAsideButtons,
-          CategoryReviewWindow, k16.K16Mixin, k15.K15Mixin, tk.Tk):
+          CategoryReviewWindow, RuleList, k16.K16Mixin, k15.K15Mixin, tk.Tk):
     ROOT, PROGRAM = ROOT, PROGRAM
     PagePreviewClass = PagePreview
     split_panes = staticmethod(split)
@@ -708,7 +710,7 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
             regel = None if self.review_learn.get() == 'keins' else self.review_learn.get()
             if regel and not v['route']:
                 raise ValueError('Fuer diese Regel bitte zuerst eine Kategorie waehlen.')
-            if regel and not k15.confirm_category_rule(self.config_data, [(
+            if regel and not confirm_category_rule(self.config_data, [(
                     v['absender'].strip(), v['dokumentart'].strip() if regel == learning.SPECIFIC else '', v['route'])]):
                 return
             pattern = self.confirm_review_pattern(v) if self.review_pattern.get() else ''

@@ -1,9 +1,8 @@
-"""Steps that the dialogs for all kinds of rules share: second confirmation and replacing a rule (#9)."""
+"""What the dialogs for all kinds of rules share: the second confirmation (#9)."""
 
 from tkinter import messagebox
 
-import ki_scan_base as base
-import ki_scan_learning as learning
+import ki_scan_categories as cats
 
 ALL_KINDS = 'alle Dokumentarten'
 
@@ -17,10 +16,11 @@ def confirm_rule(scopes, effect, doubt, parent=None):
         'werden.', **({'parent': parent} if parent else {}))
 
 
-def replace_rule(root, rid, text, create):
-    """Let `create(tx)` store the new version of a rule; the old one stays in the list as inactive."""
-    base.assert_writable(root)
-    with base.CorrectionJournal(root).transaction('regel_geaendert', f'{rid} -> {text}') as tx:
-        if not (learning.load(root)['regeln'].get(rid) or {}).get('aktiv'):
-            raise ValueError('Diese Regel gilt nicht mehr. Bitte die Liste neu laden.')
-        create(tx)
+def confirm_category_rule(config, entries, parent=None):
+    """Second confirmation for category rules; entries: (sender, type or '', route)."""
+    by_route = {}
+    for sender, kind, route in dict.fromkeys(entries):
+        by_route.setdefault(route, []).append((sender, kind))
+    return all(confirm_rule(scopes, 'Kategorie: ' + cats.label(config, route),
+                            'Ordner und Dateiname haengen nicht davon ab. Eine Regel fuer eine einzelne '
+                            'Dokumentart geht vor.', parent) for route, scopes in by_route.items())

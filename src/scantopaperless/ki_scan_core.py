@@ -919,9 +919,10 @@ CATEGORY_CODES = {
     'FAHRZEUG_OCR_WIDERSPRUCH': 'Fahrzeugbezeichnung nur in einer OCR-Lesart belegt',
     'FAHRZEUG_MEHRDEUTIG': 'mehrere Fahrzeuge/Modelle derselben Marke oder doppelte Fahrzeugfelder; keine automatische Freigabe',
     'KATEGORIE_GEGENBELEG': 'Kategorie ohne fachlichen Beleg (z.B. Pensionskasse ohne Vorsorgedokument)',
-    'KATEGORIE_REGEL_GEGENBELEG': 'Ablageregel und Dokument widersprechen sich; bitte pruefen'}
+    'KATEGORIE_REGEL_GEGENBELEG': 'Ablageregel und Dokument widersprechen sich; bitte pruefen',
+    'KATEGORIE_REGELN_UNEINIG': 'mehrere Kategorieregeln widersprechen sich; bitte Kategorie waehlen und eine Regel ausschalten'}
 NO_CATEGORY_ESCALATION = ('FAHRZEUG_UNBEKANNT', 'FAHRZEUG_OCR_WIDERSPRUCH', 'FAHRZEUG_MEHRDEUTIG', 'KATEGORIE_GEGENBELEG',
-                          'KATEGORIE_REGEL_GEGENBELEG')
+                          'KATEGORIE_REGEL_GEGENBELEG', 'KATEGORIE_REGELN_UNEINIG')
 VEHICLE_CODES = ('FAHRZEUG_NICHT_ERKANNT', 'FAHRZEUG_NICHT_IM_TEXT', 'FAHRZEUG_UNBEKANNT', 'FAHRZEUG_NICHT_ZUGEORDNET',
                  'FAHRZEUG_OCR_WIDERSPRUCH', 'FAHRZEUG_MEHRDEUTIG')
 
@@ -1479,9 +1480,11 @@ def run_category(item, config, model, call, progress, memory=None):
             classified = category(item['pages'], row['index'], cfg_c, model, counted, progress, item.get('alt_pages'))
             row['category_source'] = 'ki'
             if decision and decision['weg'] == 'regel' and (decision['gegenbeleg'] or decision['sperre']) and decision['route'] \
-                    and classified.get('route') != decision['route'] and not decision['sperre'] in ('identitaet_unklar',):
-                raise CategoryReview('KATEGORIE_REGEL_GEGENBELEG',
-                                     [{'ergebnis': 'KATEGORIE_REGEL_GEGENBELEG', 'regel': decision['regel_id'],
+                    and (classified.get('route') != decision['route'] or decision['sperre'] == 'regeln_widersprechen') \
+                    and not decision['sperre'] in ('identitaet_unklar',):
+                code = 'KATEGORIE_REGELN_UNEINIG' if decision['sperre'] == 'regeln_widersprechen' else 'KATEGORIE_REGEL_GEGENBELEG'
+                raise CategoryReview(code,
+                                     [{'ergebnis': code, 'regel': decision['regel_id'],
                                        'gegenbeleg': decision['gegenbeleg'] or decision['sperre']}],
                                      {'route': classified.get('route'), 'entity': classified.get('entity'),
                                       'regel_route': decision['route']})

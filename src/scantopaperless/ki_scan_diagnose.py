@@ -83,7 +83,7 @@ KANDIDATEN_ART = {'alle', 'vorauswahl', 'rueckfall_alle'}
 SCHATTEN = {'bestaetigt', 'abgelehnt'}
 ENTSCHEID_QUELLE = {'regel', 'regel_geprueft', 'hinweis_geprueft', 'ki', 'gedaechtnis_manuell', 'gedaechtnis_automatisch'}
 ENTSCHEID_ERGEBNIS = {'route', 'KEINE_PASSENDE_KATEGORIE', 'UNSICHERE_KATEGORIE', 'KATEGORIE_GEGENBELEG', 'KATEGORIE_REGEL_GEGENBELEG',
-                      'FAHRZEUG_NICHT_ZUGEORDNET', 'TECHNISCHER_FEHLER', 'ANTWORT_UNGUELTIG'}
+                      'KATEGORIE_REGELN_UNEINIG', 'FAHRZEUG_NICHT_ZUGEORDNET', 'TECHNISCHER_FEHLER', 'ANTWORT_UNGUELTIG'}
 ABGLEICH_ARTEN = {'kopie', 'geloescht', 'unbekannte_datei', 'mehrdeutig', 'anderer_aussteller', 'umbenennung_unklar',
                   'extern_geaendert', 'nachfuehren_fehlgeschlagen', 'bericht_ohne_id', 'bericht_pfad_abweichend', 'bericht_route_fehlt',
                   'bericht_doppelte_id'}
@@ -117,7 +117,8 @@ CORR_TYPES = {'pruefung_abgeschlossen', 'dokument_zurueckgelegt', 'datum', 'datu
               'einstellungen', 'erneute_analyse_angefordert', 'erneute_analyse_uebernommen',
               # K15
               'archivkorrektur', 'sammelkorrektur', 'ordner_je_aussteller', 'jahresordner', 'explorer_abgleich', 'nachtraegliche_ocr', 'kategorie_neu', 'kategorie_umbenannt',
-              'kategorie_aktiv', 'kategorie_zusammengefuehrt', 'kategorie_synonyme', 'regel_widerrufen', 'regel_geaendert', 'kurzname',
+              'kategorie_aktiv', 'kategorie_zusammengefuehrt', 'kategorie_synonyme', 'regel_widerrufen', 'regel_geaendert', 'regel_ausgeschaltet',
+              'regel_eingeschaltet', 'kurzname',
               'kategorievorschlag_offen', 'kategorievorschlag_erledigt',
               'neuanalyse_angefordert', 'neuanalyse_uebernommen', 'neuanalyse_abgelehnt', 'neuanalyse_geprueft',
               'neuanalyse_geprueft_aufgehoben',

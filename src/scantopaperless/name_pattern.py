@@ -66,7 +66,11 @@ def create(tx, sender, kind, pattern, replaces=''):
     if text := problem(pattern):
         raise ValueError(text)
     return learning.store_rule(tx, {'art': KIND, 'aussteller': sender, 'dokumentart': kind, 'muster': pattern},
-                               lambda old: _fixed(old['muster']) == _fixed(pattern), replaces)
+                               lambda old: same_words(old['muster'], pattern), replaces)
+
+
+def same_words(one, other):
+    return _fixed(one) == _fixed(other)
 
 
 def find(patterns, index, pages, scope):

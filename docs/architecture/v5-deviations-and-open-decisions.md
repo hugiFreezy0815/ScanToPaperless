@@ -290,7 +290,12 @@ document contradicts the rule, the AI decides, and the category stays open if it
 such a rule needs a second confirmation that shows its scope.
 
 All rules keep applying after their sender or document type was renamed. If two rules contradict each other, for example
-after two senders were merged, none of them decides alone.
+after two senders were merged, none of them decides: the category stays open (`KATEGORIE_REGELN_UNEINIG`).
+
+**Changing rules, implemented (#9).** The list on the tab Kategorien holds all rules for categories, names and dates. Each
+can be changed, switched off and on, or revoked; a revoked rule only returns by undoing that correction. Every change needs
+a reason and is stored with its time. A changed rule is a new rule, and the old one names its successor, so the list can
+show the whole history. Two active rules of the same kind for the same documents are refused.
 
 The longest path (`path_limit`, 120 to 240 characters, default 240) is stored in the same file. More than 240 is not
 possible: many Windows programs fail above 260, and a backup adds its own folder. It also holds for names that the user

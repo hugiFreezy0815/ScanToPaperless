@@ -4,7 +4,8 @@ from tkinter import simpledialog
 
 import date_rule
 import ki_scan_actions as actions
-from rule_dialogs import confirm_rule, replace_rule
+import rule_changes
+from rule_dialogs import confirm_rule
 
 DOUBT = 'Steht dort kein eindeutiges Datum, kommt das Dokument in die Pruefung.'
 
@@ -47,4 +48,5 @@ class DateRuleDialogs:
         sender, kind = rule['aussteller'], rule['dokumentart']
         label = self.ask_label(sender, kind, rule['beschriftung'])
         if label and label != rule['beschriftung'] and self.confirm_label(sender, kind, label):
-            replace_rule(self.ROOT, rid, label, lambda tx: date_rule.create(tx, sender, kind, label, rid))
+            self.with_reason('Regel aendern', lambda reason: rule_changes.replace(
+                self.ROOT, rid, reason, lambda tx: date_rule.create(tx, sender, kind, label, rid)))

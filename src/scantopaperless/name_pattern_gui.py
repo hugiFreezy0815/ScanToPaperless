@@ -4,7 +4,8 @@ from tkinter import simpledialog
 
 import ki_scan_actions as actions
 import name_pattern
-from rule_dialogs import confirm_rule, replace_rule
+import rule_changes
+from rule_dialogs import confirm_rule
 
 DOUBT = 'Passt ein Dokument nicht eindeutig, kommt es in die Pruefung.'
 
@@ -43,4 +44,5 @@ class NamePatternDialogs:
         sender, kind = rule['aussteller'], rule['dokumentart']
         pattern = self.ask_pattern(sender, kind, rule['muster'])
         if pattern and pattern != rule['muster'] and self.confirm_pattern(sender, kind, pattern):
-            replace_rule(self.ROOT, rid, pattern, lambda tx: name_pattern.create(tx, sender, kind, pattern, rid))
+            self.with_reason('Regel aendern', lambda reason: rule_changes.replace(
+                self.ROOT, rid, reason, lambda tx: name_pattern.create(tx, sender, kind, pattern, rid)))
