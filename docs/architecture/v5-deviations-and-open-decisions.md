@@ -299,6 +299,12 @@ can be changed, switched off and on, or revoked; a revoked rule only returns by 
 a reason and is stored with its time. A changed rule is a new rule, and the old one names its successor, so the list can
 show the whole history. Two active rules of the same kind for the same documents are refused.
 
+**Review screen, implemented (#9).** The tab Pflichtpruefung starts with the proposed name and folder, which follow every
+input. Below it only the fields that the analysis could not confirm are shown, each with its reason; the place in the PDF
+is marked if the text is found there. The other fields are shown on request. "Ablegen" files exactly the name and folder
+shown, without a further question; the correction can be undone. If they changed just before the click, nothing is filed.
+A document without any date is only filed if the user ticks that the date stays unknown.
+
 The longest path (`path_limit`, 120 to 240 characters, default 240) is stored in the same file. More than 240 is not
 possible: many Windows programs fail above 260, and a backup adds its own folder. It also holds for names that the user
 types and for moves to another folder; such a document is left out of the correction with a message.

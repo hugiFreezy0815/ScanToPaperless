@@ -99,13 +99,13 @@ def document_text(pdf):
         return [page.get_text() for page in doc]
 
 
-def reason_text(data, code):
-    """Everything that keeps the document in review, most important first."""
+def reasons(data, code):
+    """Everything that keeps the document in review as (code, text), most important first."""
     others = [c for c in (data.get('decision') or {}).get('reasons', ()) if c != code]
     first = REASON_TEXT.get(code) or data.get('grund') or filing_decision.TEXTS.get(code, code)
     if code == 'TECHNISCHER_FEHLER' and data.get('grund'):
         first += f": {data['grund']}"
-    return '; '.join([first, *(REASON_TEXT.get(c) or filing_decision.TEXTS.get(c, c) for c in others)])
+    return [(code, first), *((c, REASON_TEXT.get(c) or filing_decision.TEXTS.get(c, c)) for c in others)]
 
 
 def review_documents(root):
@@ -117,11 +117,12 @@ def review_documents(root):
         data = base.read_json(side, {}) if side else {}
         data = data if isinstance(data, dict) else {}
         code = data.get('grund_code') or 'UNBEKANNT'
+        why = reasons(data, code)
         felder = data.get('felder') or {}
         proposal = (data.get('freigabe_hindernis') or {})
         pending = next((r['status'] for r in requests(root, ('angefordert', 'ergebnis_bereit')) if r['quelle'] == str(pdf)), '')
         out.append({'pdf': pdf, 'sidecar': side, 'daten': data, 'grund_code': code, 'erneute_analyse': pending,
-                    'grund': reason_text(data, code),
+                    'gruende': why, 'grund': '; '.join(text for _, text in why),
                     'werte': {k: (felder.get(k) or {}).get('wert', '') for k in ('absender', 'dokumentart', 'betreff', 'datum')},
                     'kategorie': felder.get('kategorie') or {}, 'hindernis': proposal,
                     'datum_vorschlag': data.get('datum_vorschlag') if isinstance(data.get('datum_vorschlag'), dict) else {},
