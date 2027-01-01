@@ -12,7 +12,8 @@ from rule_scope import Scope
 ACTIVE, OFF, REVOKED, REPLACED = 'gilt', 'ausgeschaltet', 'widerrufen', 'ersetzt'
 MAX_REASON = 200
 # Kind of the correction: the states it is possible in, and what it changes.
-STEPS = {'regel_ausgeschaltet': ((ACTIVE,), {'aktiv': False}), 'regel_eingeschaltet': ((OFF,), {'aktiv': True}),
+STEPS = {'regel_geaendert': ((ACTIVE,), {}),
+         'regel_ausgeschaltet': ((ACTIVE,), {'aktiv': False}), 'regel_eingeschaltet': ((OFF,), {'aktiv': True}),
          'regel_widerrufen': ((ACTIVE, OFF), {'aktiv': False, 'widerrufen': True})}
 
 
@@ -49,7 +50,7 @@ def revoke(root, rid, reason):
 def replace(root, rid, reason, create):
     """`create(tx)` stores the new version of an active rule, which ends the old one."""
     with _correction(root, 'regel_geaendert', rid, reason) as tx:
-        _expect(root, rid, (ACTIVE,))
+        _expect(root, rid, 'regel_geaendert')
         create(tx)
         return tx.id
 
@@ -77,9 +78,9 @@ def _steps(rules, rid):
 
 
 def _change(root, rid, reason, kind):
-    allowed, values = STEPS[kind]
+    _, values = STEPS[kind]
     with _correction(root, kind, rid, reason) as tx:
-        rule = _expect(root, rid, allowed)
+        rule = _expect(root, rid, kind)
         if values['aktiv']:
             _refuse_second(root, rule)
         new = {**rule, **values}
@@ -97,13 +98,18 @@ def _correction(root, kind, rid, reason):
     return base.CorrectionJournal(root).transaction(kind, f'{rid}: {reason}', grund=reason)
 
 
-def _expect(root, rid, allowed):
+def check(rule, kind):
+    """Refuse a step that is not possible in the present state of the rule."""
+    if state(rule) not in STEPS[kind][0]:
+        raise ValueError(f'Das geht nicht: Diese Regel ist {state(rule)}.' if state(rule) != ACTIVE
+                         else 'Diese Regel gilt bereits.')
+
+
+def _expect(root, rid, kind):
     rule = learning.load(root)['regeln'].get(rid)
     if not isinstance(rule, dict):
         raise ValueError('Regel nicht gefunden. Bitte die Liste neu laden.')
-    if state(rule) not in allowed:
-        raise ValueError(f'Das geht nicht: Diese Regel ist {state(rule)}.' if state(rule) != ACTIVE
-                         else 'Diese Regel gilt bereits.')
+    check(rule, kind)
     return rule
 
 

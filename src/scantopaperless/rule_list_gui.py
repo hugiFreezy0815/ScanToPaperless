@@ -63,20 +63,21 @@ class RuleList:
         rid, rule = self.changeable_rule()
         if rule:
             change = {name_pattern.KIND: self.change_pattern, date_rule.KIND: self.change_label}
-            self.run_rule_step(lambda: change.get(rule['art'], self.change_category_rule)(rid, rule))
+            self.run_rule_step(rule, 'regel_geaendert',
+                               lambda: change.get(rule['art'], self.change_category_rule)(rid, rule))
 
     def rule_switch(self):
         rid, rule = self.changeable_rule()
         if rule:
             on = rule_changes.state(rule) != rule_changes.ACTIVE
             step = rule_changes.switch_on if on else rule_changes.switch_off
-            self.run_rule_step(lambda: self.with_reason(
+            self.run_rule_step(rule, 'regel_eingeschaltet' if on else 'regel_ausgeschaltet', lambda: self.with_reason(
                 'Regel einschalten' if on else 'Regel ausschalten', lambda reason: step(self.ROOT, rid, reason)))
 
     def rule_revoke(self):
         rid, rule = self.selected_rule()
         if rule:
-            self.run_rule_step(lambda: self.with_reason(
+            self.run_rule_step(rule, 'regel_widerrufen', lambda: self.with_reason(
                 'Regel endgueltig widerrufen', lambda reason: rule_changes.revoke(self.ROOT, rid, reason)))
 
     def rule_history(self):
@@ -107,8 +108,10 @@ class RuleList:
                 step(reason)
                 return
 
-    def run_rule_step(self, step):
+    def run_rule_step(self, rule, kind, step):
+        """Do a step of this kind. One that is not possible is refused before its first dialog."""
         try:
+            rule_changes.check(rule, kind)
             step()
             self.load_rules()
         except Exception as exc:  # noqa: BLE001 - shown to the user, like in the other tabs
