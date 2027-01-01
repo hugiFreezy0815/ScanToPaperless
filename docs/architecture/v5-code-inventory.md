@@ -116,7 +116,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `category_review_gui` | 98 | Its window, opened from the tab for additions | **Reuse** | #9 |
 | `name_pattern` | 187 | Patterns for the subject by sender and document type, confirmed by the user | **Reuse** | #9 |
 | `name_pattern_gui` | 46 | Its dialogs, opened from the review and the list of rules | **Reuse** | #9 |
-| `date_rule` | 120 | Date taken from behind a label that the user confirmed, by sender and document type | **Reuse** | #9 |
+| `date_rule` | 161 | Date taken from behind a label that the user confirmed, by sender and document type | **Reuse** | #9 |
 | `date_rule_gui` | 50 | Its dialogs, opened from the review and the list of rules | **Reuse** | #9 |
 | `rule_scope` | 39 | Which documents a rule is for, also after a rename | **Reuse** | #9 |
 | `rule_dialogs` | 26 | Second confirmation and replacing a rule, for all kinds of rules | **Reuse** | #9 |

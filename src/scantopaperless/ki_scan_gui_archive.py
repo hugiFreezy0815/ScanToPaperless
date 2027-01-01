@@ -1066,7 +1066,7 @@ class K15Mixin:
                 continue
             effect = r.get('muster') or r.get('beschriftung') or (cats.label(self.config_data, r['route']) if r['route'] in self.config_data['routes']
                                          else r['route'])
-            t.insert('', 'end', iid=rid, values=(RULE_KINDS[r['art']], r['aussteller'], r.get('dokumentart', ''), effect,
+            t.insert('', 'end', iid=rid, values=(RULE_KINDS.get(r['art'], r['art']), r['aussteller'], r.get('dokumentart', ''), effect,
                                                  'ja' if r.get('aktiv') else 'nein', r.get('erstellt', '')[:19]))
 
     def rule_revoke(self):
@@ -1083,6 +1083,9 @@ class K15Mixin:
         if not sel:
             return
         rule = learning.load(self.ROOT)['regeln'][sel[0]]
+        if rule['art'] not in RULE_KINDS:       # after a rollback
+            self.error(ValueError('Diese Regel stammt von einer neueren Version und kann hier nur widerrufen werden.'))
+            return
         change = {name_pattern.KIND: self.change_pattern, date_rule.KIND: self.change_label}.get(rule['art'])
         if change:
             try:
