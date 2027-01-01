@@ -1693,7 +1693,7 @@ def w24_abgleich(base, fx):
                          'XMP-Pfad erkannt; leer = fehlend; zentrale Fehleruebersicht mit Ursache, letzter Aktion, Loesung')
 
 
-GROESSEN = ('1366x700', '1280x640', '1920x1010')
+GROESSEN = ('1366x700', '1280x640', '1920x1010', '1024x700')
 
 
 def w19_oberflaeche(base, fx):

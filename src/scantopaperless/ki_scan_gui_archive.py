@@ -225,9 +225,11 @@ class K15Mixin:
             ttk.Label(edit, text=lab).grid(row=i // 4 * 2, column=i % 4, sticky='w')
             if k == 'kategorie':
                 self.arc_cat_box = ttk.Combobox(edit, textvariable=self.arc_edit[k], width=32, state='readonly')
-                self.arc_cat_box.grid(row=i // 4 * 2 + 1, column=i % 4, sticky='w', padx=2)
+                self.arc_cat_box.grid(row=i // 4 * 2 + 1, column=i % 4, sticky='we', padx=2)
             else:
-                ttk.Entry(edit, textvariable=self.arc_edit[k], width=34).grid(row=i // 4 * 2 + 1, column=i % 4, sticky='w', padx=2)
+                ttk.Entry(edit, textvariable=self.arc_edit[k], width=34).grid(row=i // 4 * 2 + 1, column=i % 4, sticky='we', padx=2)
+        for col in range(4):
+            edit.columnconfigure(col, weight=1)
         opt = ttk.Frame(edit)
         opt.grid(row=4, column=0, columnspan=4, sticky='w', pady=(4, 0))
         self.arc_scope = tk.StringVar(value='markierte')
@@ -257,9 +259,9 @@ class K15Mixin:
         for c, w in (('art', 200), ('pfad', 640), ('zeit', 150)):
             self.sync_tree.heading(c, text={'art': 'Befund', 'pfad': 'Datei', 'zeit': 'Zeit'}[c])
             self.sync_tree.column(c, width=w)
-        self.sync_tree.pack(side='left', fill='x', expand=True)
         sb = ttk.Frame(sync)
-        sb.pack(side='left', padx=6)
+        sb.pack(side='right', padx=6)       # zuerst: in einem schmalen Fenster wird nur die Liste schmaler
+        self.sync_tree.pack(side='left', fill='x', expand=True)
         self.sync_label = ttk.Label(sb, text='')
         self.sync_label.pack()
         ttk.Button(sb, text='Jetzt abgleichen', command=lambda: self.start_reconcile(force=True)).pack(fill='x')
@@ -826,43 +828,51 @@ class K15Mixin:
         for c, w, t in (('ordner', 250, 'Zielordner'), ('status', 70, 'Status'), ('quelle', 75, 'Herkunft'), ('id', 90, 'ID')):
             self.cat_tree.heading(c, text=t)
             self.cat_tree.column(c, width=w)
-        self.cat_tree.pack(fill='both', expand=True)
+        tpl = ttk.Frame(left)
+        tpl.pack(side='bottom', fill='x')
         bar = ttk.Frame(left)
-        bar.pack(fill='x', pady=4)
+        bar.pack(side='bottom', fill='x', pady=4)
+        self.cat_tree.pack(fill='both', expand=True)
         for text, cmd in (('Neu ...', self.cat_new), ('Umbenennen ...', self.cat_rename), ('Zusammenfuehren ...', self.cat_merge),
                           ('Deaktivieren/Aktivieren', self.cat_toggle), ('Synonyme ...', self.cat_synonyms)):
             ttk.Button(bar, text=text, command=cmd).pack(side='left', padx=1)
-        tpl = ttk.Frame(left)
-        tpl.pack(fill='x')
+        flow(bar)
         ttk.Label(tpl, text='Vorlage anlegen:').pack(side='left')
         self.cat_tpl = tk.StringVar()
         ttk.Combobox(tpl, textvariable=self.cat_tpl, state='readonly', width=40,
                      values=[f"{v[1]} ({v[0]})" for v in cats.TEMPLATES.values()]).pack(side='left', padx=4)
         ttk.Button(tpl, text='Anlegen', command=self.cat_template).pack(side='left')
+        flow(tpl)
         right = ttk.Frame(top)
         top.add(right, weight=2)
-        ttk.Label(right, text='Vorschlaege aus der Analyse (offene Pruefdokumente)').pack(anchor='w')
-        self.prop_tree = ttk.Treeview(right, columns=('art', 'haupt', 'name', 'ziel', 'aehnlich', 'anzahl'), show='headings', height=5)
+        right.columnconfigure(0, weight=1)
+        right.rowconfigure((0, 1), weight=1)
+        proposals, rules = ttk.Frame(right), ttk.Frame(right)
+        proposals.grid(row=0, column=0, sticky='nswe')
+        rules.grid(row=1, column=0, sticky='nswe')
+        ttk.Label(proposals, text='Vorschlaege aus der Analyse (offene Pruefdokumente)').pack(anchor='w')
+        self.prop_tree = ttk.Treeview(proposals, columns=('art', 'haupt', 'name', 'ziel', 'aehnlich', 'anzahl'), show='headings', height=5)
         for c, w, t in (('art', 80, 'Art'), ('haupt', 100, 'Hauptkategorie'), ('name', 170, 'Name'), ('ziel', 220, 'Zielpfad'),
                         ('aehnlich', 170, 'Aehnliche'), ('anzahl', 60, 'Anzahl')):
             self.prop_tree.heading(c, text=t)
             self.prop_tree.column(c, width=w)
+        pb = ttk.Frame(proposals)
+        pb.pack(side='bottom', fill='x', pady=2)
         self.prop_tree.pack(fill='both', expand=True)
-        pb = ttk.Frame(right)
-        pb.pack(fill='x', pady=2)
         for text, cmd in (('Neu anlegen', lambda: self.prop_create(False)), ('Aendern und anlegen ...', lambda: self.prop_create(True)),
                           ('Bestehende verwenden', self.prop_existing), ('Zur Pruefung lassen', self.prop_leave)):
             ttk.Button(pb, text=text, command=cmd).pack(side='left', padx=2)
-        ttk.Label(right, text='Ablageregeln (nur ausdruecklich freigegebene wirken)').pack(anchor='w', pady=(8, 0))
-        self.rule_tree = ttk.Treeview(right, columns=('art', 'aussteller', 'dokumentart', 'kategorie', 'aktiv', 'erstellt'),
+        flow(pb)
+        ttk.Label(rules, text='Ablageregeln (nur ausdruecklich freigegebene wirken)').pack(anchor='w', pady=(8, 0))
+        self.rule_tree = ttk.Treeview(rules, columns=('art', 'aussteller', 'dokumentart', 'kategorie', 'aktiv', 'erstellt'),
                                       show='headings', height=5)
         for c, w, t in (('art', 150, 'Art'), ('aussteller', 150, 'Aussteller'), ('dokumentart', 120, 'Dokumentart'),
                         ('kategorie', 180, 'Kategorie'), ('aktiv', 60, 'Aktiv'), ('erstellt', 140, 'Erstellt')):
             self.rule_tree.heading(c, text=t)
             self.rule_tree.column(c, width=w)
+        rb = ttk.Frame(rules)
+        rb.pack(side='bottom', fill='x', pady=2)
         self.rule_tree.pack(fill='both', expand=True)
-        rb = ttk.Frame(right)
-        rb.pack(fill='x', pady=2)
         ttk.Button(rb, text='Widerrufen', command=self.rule_revoke).pack(side='left', padx=2)
         ttk.Button(rb, text='Kategorie aendern ...', command=self.rule_change).pack(side='left', padx=2)
         self.setting_form(forms, [k for k, m in SETTING_META.items() if m[0] == 'kategorien'], 'Regeln und Lernen').pack(fill='x')

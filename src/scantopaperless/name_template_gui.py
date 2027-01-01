@@ -25,7 +25,7 @@ class NameTemplateRow:
 
     def build_path_limit(self, parent):
         box = ttk.LabelFrame(parent, text='Pfad (nur neue Ablagen)', padding=6)
-        box.pack(side='left', anchor='n', padx=8)
+        box.pack(side='right', anchor='n', padx=8)
         self.path_limit = tk.StringVar(value=str(name_template.path_limit(self.ROOT)))
         ttk.Label(box, text='Hoechstlaenge').grid(row=0, column=0, sticky='w')
         ttk.Entry(box, textvariable=self.path_limit, width=6).grid(row=0, column=1, padx=6)
