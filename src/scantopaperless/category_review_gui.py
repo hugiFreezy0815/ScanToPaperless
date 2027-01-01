@@ -1,4 +1,4 @@
-"""Window "Kategorien bestaetigen" for filed documents in a separate archive (#9). Mixin for ki_scan_gui.App."""
+"""Window "Kategorien bestaetigen" for filed documents (#9). Mixin for ki_scan_gui.App."""
 
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -8,7 +8,6 @@ import category_review
 import ki_scan_actions as actions
 import ki_scan_categories as categories
 import ki_scan_rules as rules
-import sender_folders
 
 MAX_REASONS = 20
 
@@ -17,8 +16,7 @@ class CategoryReviewWindow:
     category_window = None
 
     def build_category_review(self, parent):
-        if sender_folders.active(self.ROOT):
-            ttk.Button(parent, text='Kategorien bestaetigen ...', command=self.open_category_review).pack(side='left')
+        ttk.Button(parent, text='Kategorien bestaetigen ...', command=self.open_category_review).pack(side='left')
 
     def open_category_review(self):
         if self.category_window and self.category_window.winfo_exists():

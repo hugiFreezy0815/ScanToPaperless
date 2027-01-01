@@ -491,100 +491,17 @@ def name_vehicle(row, config):
     return full, base or full
 
 
-ARCHIVE_REASONS = [('Ambiguous existing archive folder', 'MEHRDEUTIGER_ARCHIVORDNER', 'mehrdeutiger bestehender Archivordner'),
-                   ('Similar archive entity', 'NAMENSKONFLIKT_ORDNER', 'aehnlicher bestehender Archivordner (Alias klaeren)'),
-                   ('provider legal form', 'NAMENSKONFLIKT_ORDNER', 'Archivordner mit abweichender Rechtsform'),
-                   ('Archive entity not verified in text', 'FAHRZEUG_NICHT_ZUGEORDNET', 'Fahrzeug nicht wortgetreu im Dokument'),
-                   ('Path budget exceeded', 'PFAD_ZU_LANG', 'Archivpfad zu lang'),
-                   ('Archive path too long', 'PFAD_ZU_LANG', 'Archivpfad zu lang')]
 
 
 def pending_fields():
     return {**dict.fromkeys(('category', 'subcategory', 'entity', 'archivePath', 'archiveRoute'), ''), 'archiveStatus': 'pending'}
 
 
-def planned_folder(root, row, config):
-    """Archive folder of a confirmed category without creating it. Raises when the folder is not unambiguous."""
-    if row.get('status') not in core.VALID or 'classified' not in row or '_source' not in row:
-        raise ValueError('Identity or category not approved')
-    route, entity = archive.selection(row['classified'], row['_source'], config)
-    current = archive_location.folder(root)
-    archive.plain_dir(current)
-    anchor = current.resolve(strict=True)
-    exists = True
-    for segment in route['path']:
-        part = entity if segment == '{entity}' else segment
-        if not exists:
-            current = current / part
-            continue
-        matches = [p for p in current.iterdir() if p.name.casefold() == part.casefold()]
-        if len(matches) > 1:
-            raise archive.ArchiveError('Ambiguous existing archive folder')
-        if not matches and segment == '{entity}':
-            candidates = [p for p in current.iterdir() if archive.SEG.fullmatch(p.name)]
-            if route['entity'] == 'provider':
-                matches = archive.provider_match(part, candidates)
-            if not matches and any(archive.similar_entity(part, p.name) for p in candidates):
-                raise archive.ArchiveError('Similar archive entity; verify and configure alias')
-        child = matches[0] if matches else current / part
-        if matches:
-            archive.plain_dir(child)
-            if not child.resolve(strict=True).is_relative_to(anchor):
-                raise archive.ArchiveError('Archive path outside root')
-        else:
-            exists = False
-        current = child
-    naming.check_name(row['index'], current, root)
-    return current
-
-
-def archive_or_review_folder(root, row, config):
-    """Create and return the archive folder with its XMP fields, or the review folder if there is no safe one."""
-    if row.get('status') not in core.VALID:
-        raise ValueError('Identity not approved')
-    if 'classified' in row and '_source' in row:
-        try:
-            expected = planned_folder(root, row, config)
-            folder, fields = archive.destination(archive_location.folder(root), row['classified'], row['_source'], config)
-            if folder != expected:
-                raise archive.ArchiveError('Archive changed since plan')
-            naming.check_name(row['index'], folder, root)
-            return folder, {**fields, 'archiveStatus': 'assigned'}
-        except (ValueError, OSError):
-            pass   # the document goes to review; folder_reason names the cause
-    folder = root / '02_Pruefen'
-    archive.plain_dir(folder)
-    naming.check_name(row['index'], folder, root)
-    return folder, pending_fields()
-
-
-def folder_reason(root, row, config):
-    """F28: Grund, warum eine bestaetigte Kategorie nicht zu einem Archivordner fuehrt (read-only)."""
-    if 'classified' not in row or '_source' not in row:
-        return None
-    try:
-        planned_folder(root, row, config)
-        return None
-    except (ValueError, OSError) as exc:
-        msg = str(exc)
-        for needle, code, text in ARCHIVE_REASONS:
-            if needle in msg:
-                return {'code': code, 'text': text, 'fehler': msg}
-        return {'code': 'TECHNISCHER_FEHLER', 'text': 'Archivordner nicht bestimmbar', 'fehler': msg}
-
-
-def note_folder_problem(row, reason):
-    row['freigabe'] = reason
-    c = row.get('classified') or {}
-    row['category_proposal'] = {'route': c.get('route') or '', 'entity': c.get('entity') or '', 'pfad': row.get('proposed_path', ''),
-                                'status': 'Kategorie bestaetigt, Archivordner ungeklaert'}
-
-
 FOLDER_PROBLEMS = ('NAMENSKONFLIKT_ORDNER', 'PFAD_ZU_LANG', 'DATEINAME_FEHLER')
 
 
 def decide_filing(row, config):
-    """The decision about a document for a separate archive, also stored in `row` for the review file and the history."""
+    """The decision about a document, also stored in `row` for the review file and the history."""
     index, obstacle = row.get('index') or {}, (row.get('freigabe') or {}).get('code', '')
     status = row.get('status', '')
     decision = filing_decision.decide(filing_decision.Facts(
@@ -600,7 +517,7 @@ def decide_filing(row, config):
 
 
 def note_filing_facts(item, registry):
-    """Add to a finished analysis what the decision for a separate archive needs to know."""
+    """Add to a finished analysis what the filing decision needs to know."""
     row = item['row']
     index = row.get('index') or {}
     used = [str(index.get(k) or '') for k in ('absender_original', 'absender', 'dokumentart', 'betreff', 'date_quote')]
@@ -616,8 +533,10 @@ def note_filing_facts(item, registry):
         row['dokumentart_konflikt'] = dict(proof, urteil='abweichend', erkannt=index['dokumentart'])
 
 
-def sender_destination(root, row, config, settings):
-    """Folder, name and metadata of a document in a separate archive, or the review folder. The folder is not created."""
+def destination(root, row, config, settings):
+    """Folder, name and metadata of a document in the archive, or the review folder. The folder is not created."""
+    pdf_fields.clean_identity(row['index'])
+    config = core.config_for(row.get('classified'), config)
     folder, fields = root / '02_Pruefen', pending_fields()
     decision = decide_filing(row, config)
     if decision.file:
@@ -644,49 +563,6 @@ def sender_category(row, config):
     except (KeyError, ValueError):
         proposal = row.get('category_proposal') or {}
         return sender_folders.metadata(config, proposal.get('route'), proposal.get('entity') or '', False)
-
-
-def needs_review(row, root, config):
-    """Whether something is left for the user to decide. In a separate archive that is never the category."""
-    if sender_folders.active(root):
-        return not decide_filing(row, config).file
-    if row.get('status') not in core.VALID:
-        return True
-    return row.get('category_status') == 'PENDING' or bool(row.get('freigabe'))
-
-
-def destination(root, row, config, settings):
-    pdf_fields.clean_identity(row['index'])
-    cfg = core.config_for(row.get('classified'), config)
-    if sender_folders.active(root):
-        return sender_destination(root, row, cfg, settings)
-    reason = folder_reason(root, row, cfg)
-    folder, fields = archive_or_review_folder(root, row, cfg)
-    route = cfg.get('routes', {}).get(fields.get('archiveRoute') or '')
-    if route and fields.get('archivePath'):   # K22-05: Unterkategorie aus der Vorlage, nie der Ausstellerordner
-        fields = dict(fields, subcategory=base.template_subcategory(route['path'], fields['archivePath'].split('/')))
-    if fields['archiveStatus'] == 'pending':
-        if reason:
-            note_folder_problem(row, reason)
-        row.setdefault('freigabe', {'code': 'KATEGORIE_OFFEN', 'text': 'Kategorie offen'})
-        if settings['kategorie_unsicher'] == 'absender_ordner':
-            try:
-                b = archive_location.folder(root)
-                sender = archive.segment(row['index']['absender'])
-                target = b / 'Unsortiert' / sender
-                for p in (b / 'Unsortiert', target):
-                    p.mkdir(exist_ok=True)
-                    archive.plain_dir(p)
-                if not target.resolve(strict=True).is_relative_to(b.resolve(strict=True)):
-                    raise archive.ArchiveError('Archive path outside root')
-                folder = target
-                fields = {**pending_fields(), 'category': 'Unsortiert', 'entity': sender,
-                          'archivePath': 'Unsortiert/' + sender, 'archiveStatus': 'sender_fallback'}
-            except (ValueError, OSError):
-                pass
-    stem, info = naming.stem_for(row['index'], folder, settings, root, vehicle=name_vehicle(row, cfg))
-    row['dateiname_info'] = info
-    return folder, stem, fields
 
 
 def apply_payroll_profile(item, types=None):
@@ -940,13 +816,12 @@ def analyse_steps(items, config, call, registry, settings, progress_for, reporte
         row.update(ocr_sources=item.get('ocr_sources', []), ocr_conflicts=item.get('ocr_conflicts', []), pdf_text=item.get('pdf_text', []),
                    eskalation=item.get('eskalation', []), eskalation_art=item.get('eskalation_art', ''))
         ocr_gate(item)
-        if sender_folders.active(config['_root']):
-            note_filing_facts(item, registry)
+        note_filing_facts(item, registry)
         if row.get('status') not in core.VALID or row.get('category_status') == 'PENDING':
             row.setdefault('pruefprotokoll', item.get('trace', []))
         # K5-05: Zustandsfolge je Dokument (Erkennung 9b -> Belegpruefung -> ggf. 27b -> Freigabe oder Pruefung)
         row['ablauf'] = '_'.join(item.get('stufen') or (['9b'] if settings['modell_strategie'] == '9b_dann_27b' else ['27b'])) + \
-            ('_pruefung' if needs_review(row, config['_root'], config) else '_frei')
+            ('_frei' if decide_filing(row, config).file else '_pruefung')
 
 
 def trace_codes(row):
@@ -1291,7 +1166,7 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
     base.assert_writable(root)
     settings = load_settings(root)
     config = runtime_config(root, settings)
-    base.ensure_dirs(root, config)
+    base.ensure_dirs(root)
     persistent = names.Registry.load(root / 'Programm' / NAMES_FILE)
     registry = persistent.copy()
     if gruppe is not None:
@@ -1411,11 +1286,10 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                 except Exception:
                     tagged = best  # Kennzeichnung ist nie Grund fuer Datenverlust
                 row['part_id'] = item['part_id']
-                if sender_folders.active(root):
-                    decide_filing(row, config)
+                decide_filing(row, config)
                 review = review_record(tagged, row, token, before, item['part_hash'])
                 with timer.step('archivierung'):
-                    dest = publish_part(journal, item, 'pruefung', tagged, root / '02_Pruefen', f'{token}_Dokument-{n:03d}', review,
+                    publish_part(journal, item, 'pruefung', tagged, root / '02_Pruefen', f'{token}_Dokument-{n:03d}', review,
                                         history.analysis(f"{token}:{item['part_id'][:16]}", item['part_id'], row, action='intake',
                                                          source_sha256=before, reason=review['grund_code']))
                 if hasattr(reporter, 'count'):
@@ -1494,7 +1368,7 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                         reviewed += 1
                         continue
                     pending = fields['archiveStatus'] == 'pending'
-                    if not pending and sender_folders.active(root):
+                    if not pending:
                         folder = sender_folders.prepare(root, row['index']['absender'], fields['archivePath'])
                     row['part_id'] = item['part_id']
                     review = review_record(output, row, token, before, item['part_hash']) if pending else None
@@ -1668,8 +1542,7 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
                             'datum': a.get('datum', '0000-00-00'), 'route': c.get('route') or prop.get('route', ''), 'entity': canonical,
                             'fahrzeug_dokument': literal, 'archivpfad': rel, 'dateiname': stem, 'status': row.get('status', ''),
                             'name_date': row['index'].get('name_date', ''),
-                            'category_status': sender_category(row, core.config_for(c or None, config))['categoryStatus']
-                            if sender_folders.active(root) else '',
+                            'category_status': sender_category(row, core.config_for(c or None, config))['categoryStatus'],
                             'automatisch_moeglich': bool(auto),
                             'grund_code': REASON_CODES.get(row.get('status'), '') or (row.get('freigabe') or {}).get('code', ''),
                             'grund': str(row.get('reason') or (row.get('freigabe') or {}).get('text', ''))[:400],
@@ -1735,45 +1608,17 @@ def precision_of(datum):
 
 
 def proposed(root, row, config, settings):
-    b = archive_location.folder(root)
     if row.get('status') not in core.VALID:
         return False, '', ''
-    cfg = core.config_for(row.get('classified'), config)
-    if sender_folders.active(root):
-        try:
-            _folder, stem, fields = sender_destination(root, row, cfg, settings)
-        except (ValueError, KeyError) as exc:
-            if not row.get('freigabe'):         # another reason for a review, such as hidden text, stays visible
-                note_name_problem(row, exc)
-            return False, '', ''
-        return fields['archiveStatus'] == 'assigned', fields['archivePath'], stem
     try:
-        folder = planned_folder(root, row, cfg)
-    except (ValueError, OSError, KeyError):
-        reason = folder_reason(root, row, cfg)
-        if reason:
-            note_folder_problem(row, reason)
-        row.setdefault('freigabe', {'code': 'KATEGORIE_OFFEN', 'text': 'Kategorie offen'})
-        # K5-02/K5-03: vorgeschlagener, aber noch zu bestaetigender Archivpfad bleibt in der Auswertung sichtbar
-        rel = (row.get('category_proposal') or {}).get('pfad', '') if not row.get('classified') else ''
-        try:
-            return False, rel, naming.stem_for(row['index'], root / '02_Pruefen', settings, root, vehicle=name_vehicle(row, cfg))[0]
-        except (ValueError, KeyError):
-            return False, '', ''
-    rel = folder.relative_to(b).as_posix()
-    try:
-        return True, rel, naming.stem_for(row['index'], folder, settings, root, vehicle=name_vehicle(row, cfg))[0]
+        _folder, stem, fields = destination(root, row, config, settings)
     except (ValueError, KeyError) as exc:
-        # R16: Kategorie und Archivordner sind bestimmt; nur der Dateiname passt nicht (R12: kein verlustbehaftetes
-        # Kuerzen). Als eigener Grund melden, nicht als offene Kategorie; der bestimmte Archivpfad bleibt sichtbar.
-        note_name_problem(row, exc)
-        return False, rel, ''
-
-
-def note_name_problem(row, exc):
-    code = 'PFAD_ZU_LANG' if 'Path budget' in str(exc) else 'DATEINAME_FEHLER'
-    row['freigabe'] = {'code': code, 'text': 'Dateiname ohne Informationsverlust zu lang fuer den Pfad'
-                       if code == 'PFAD_ZU_LANG' else 'Dateiname nicht bildbar'}
+        if not row.get('freigabe'):         # another reason for a review, such as hidden text, stays visible
+            code = 'PFAD_ZU_LANG' if 'Path budget' in str(exc) else 'DATEINAME_FEHLER'
+            row['freigabe'] = {'code': code, 'text': 'Dateiname ohne Informationsverlust zu lang fuer den Pfad'
+                               if code == 'PFAD_ZU_LANG' else 'Dateiname nicht bildbar'}
+        return False, '', ''
+    return fields['archiveStatus'] == 'assigned', fields['archivePath'], stem
 
 
 def evaluate(root, folder, call, stop=None, out=print, strategy=None, label='bewertung'):

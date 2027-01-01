@@ -32,9 +32,8 @@ NUR_WINDOWS = os.name == 'nt'
 FEHLGESCHLAGEN, UNVOLLSTAENDIG = 1, 4
 # Diese Kennungen muessen im Regressionsprotokoll als ausgefuehrt erscheinen (K22-P0, K23-P0 und Lieferumfang Abschnitt 5).
 # Fehlt eine, gilt die Pruefung als nicht durchgefuehrt - auch wenn kein Fehler gemeldet wurde.
-PFLICHT = ('K18-T', 'K22-W01', 'K22-W02', 'K22-W03', 'K22-W04', 'K22-W05', 'K22-W06', 'K22-W07', 'K22-W08', 'K22-W09', 'K22-W11',
-           'K22-W12', 'K22-W14', 'K22-W17', 'K22-W20', 'K22-W21', 'K22-W22', 'K22-W23', 'K22-W24/W25', 'K18-GUI',
-           'K23-F03-TEXTEBENE', 'K23-F03-OCR', 'K23-F11-ZUSTAND', 'K23-F11-ABBRUCH', 'K23-F11-GUI')
+PFLICHT = ('K22-W01', 'K22-W02', 'K22-W03', 'K22-W04', 'K22-W05', 'K22-W06', 'K22-W07', 'K22-W08', 'K22-W09', 'K22-W11',
+           'K22-W12', 'K22-W14', 'K22-W17', 'K22-W20', 'K22-W21', 'K22-W22', 'K22-W23', 'K22-W24/W25', 'K23-F03-TEXTEBENE', 'K23-F03-OCR', 'K23-F11-ZUSTAND', 'K23-F11-ABBRUCH', 'K23-F11-GUI')
 AUSSERHALB = (('K23-F05', 'Windows-Skript unter Windows PowerShell 5.1: zwei Laeufe, erzwungene Sperre, Abbruch, Exitcodes',
                'Windows-Abnahmetest der Entwicklung'),
               ('W11', 'Neue Installation, Update, Unterbruch, Ruecknahme und Sicherung', 'Windows-Abnahmetest der Entwicklung'),
@@ -168,12 +167,11 @@ def main():
     zeilen.append('')
     modus = '--windows' if NUR_WINDOWS else '--portable'
     schritte = [('1_Regression', ['Selbsttest_KI_Scan.py', modus], 3600),
-                ('2_Diagnose', ['Selbsttest_Diagnose.py'], 900),
-                ('3_K18-T', ['Test_K18_T_Ordnervorschau.py'], 900)]
+                ('2_Diagnose', ['Selbsttest_Diagnose.py'], 900)]
     if not a.ohne_dauerlauf:
-        schritte.append(('4_Dauerlauf_W26', ['Dauerlauf.py', '--bericht', str(ordner / 'Dauerlauf.json')], 3600))
-    schritte += [('5_Messvergleich', ['Test_Messvergleich.py'], 1800),
-                 ('6_Pruefergebnis', ['Test_Pruefergebnis.py'], 900)]
+        schritte.append(('3_Dauerlauf_W26', ['Dauerlauf.py', '--bericht', str(ordner / 'Dauerlauf.json')], 3600))
+    schritte += [('4_Messvergleich', ['Test_Messvergleich.py'], 1800),
+                 ('5_Pruefergebnis', ['Test_Pruefergebnis.py'], 900)]
     fehlgeschlagen, offen = [], []
     if a.ohne_dauerlauf:
         offen.append('K22-W26: Dauerlauf ausgelassen (--ohne-dauerlauf)')

@@ -1,6 +1,6 @@
-"""Where the filed documents are: the folder 01_Fertig of the installation, or a folder of their own (#8, D-06).
+"""Where the filed documents are: in a folder of their own, outside the installation (#8, D-06).
 
-The file archive_location.json names a separate archive folder and the installation that it belongs to. A copy of an
+The file archive_location.json names the archive folder and the installation that it belongs to. A copy of an
 installation, for example for a test, therefore refuses to work instead of writing into the real archive.
 """
 
@@ -11,7 +11,7 @@ from pathlib import Path
 
 FILE = 'archive_location.json'
 OWNER = 'ScanToPaperless.txt'      # in the archive folder; names the installation that files documents there
-DEFAULT = '01_Fertig'
+DEFAULT = '01_Fertig'     # how logs, messages and backups name the archive folder
 
 
 class ArchiveLocationError(RuntimeError):
@@ -24,8 +24,9 @@ def folder(root):
     path = root / 'Programm' / FILE
     try:
         state = path.stat()
-    except FileNotFoundError:
-        return root / DEFAULT
+    except FileNotFoundError as exc:
+        raise ArchiveLocationError('Diese Installation hat keinen Archivordner. Eine neue Installation in einem '
+                                   'eigenen Ordner anlegen.') from exc
     except OSError as exc:
         raise ArchiveLocationError(f'Programm\\{FILE} ist nicht lesbar ({type(exc).__name__})') from exc
     return _read(root, state.st_mtime_ns, state.st_size)
@@ -54,16 +55,10 @@ def _check(root, archive):
         raise ArchiveLocationError('Der Archivordner muss ein eigener Ordner ausserhalb der Installation sein')
 
 
-def is_separate(root):
-    return folder(root) != Path(root) / DEFAULT
-
-
 def problem(root):
-    """Why documents cannot be filed safely in a separate archive folder, or ''."""
+    """Why documents cannot be filed safely in the archive folder, or ''."""
     try:
         archive = folder(root)
-        if not is_separate(root):
-            return ''
         if text := _unusable(root, archive):
             return text
         if any((Path(root) / DEFAULT).rglob('*.[pP][dD][fF]')):      # no search, check or backup would see them

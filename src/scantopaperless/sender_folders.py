@@ -1,4 +1,4 @@
-"""The folders in a separate archive: one readable folder per sender, optionally with a level per year (#8, ADR-0004).
+"""The folders in the archive: one readable folder per sender, optionally with a level per year (#8, ADR-0004).
 
 A sender keeps the folder of its first document, also when its short name changes later. Two senders never share one.
 The category is metadata only; it neither names a folder nor keeps a document from being filed.
@@ -23,11 +23,6 @@ MAX_LENGTH = 65
 
 class SenderFolderError(ValueError):
     """The folder of a sender is not known for certain. The text is for the user."""
-
-
-def active(root):
-    """Sender folders belong to a separate archive; 01_Fertig keeps its category folders, so the two never mix."""
-    return archive_location.is_separate(root)
 
 
 def target(root, sender, date, folder=''):
@@ -124,8 +119,7 @@ def undo_conflicts(root, steps):
 def problem(root):
     """Why the folder of a sender cannot be found, or ''."""
     try:
-        if active(root):
-            _load(root)
+        _load(root)
     except (OSError, ValueError, archive_location.ArchiveLocationError) as exc:
         return str(exc)
     return ''

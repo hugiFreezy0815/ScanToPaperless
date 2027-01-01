@@ -44,7 +44,7 @@ class Base(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = self.mods['k22'].neue_wurzel(Path(folder.name))
         (self.root / '00_Eingang').mkdir(exist_ok=True)
-        self.documents = reference_run._separate_archive(self.root, {})
+        self.documents = self.mods['k22'].ablage(self.root)
         self.file = self.root / 'Programm' / self.folders.FILE
 
     def configure(self, **changes: Any) -> None:
@@ -188,7 +188,7 @@ class PipelineTest(Pipeline):
         xmp = self.scan.read_xmp(pdf)
         self.assertEqual([xmp.get(k, '') for k in ('category', 'subcategory', 'archivePath', 'categoryStatus')],
                          [*STATEMENT['expected']['category'], SENDER, 'confirmed'])
-        self.assertEqual([p.name for p in self.documents.iterdir()], [SENDER])
+        self.assertEqual([p.name for p in self.documents.iterdir() if p.is_dir()], [SENDER])
         self.assertEqual(self.recorded(), {SENDER: SENDER})
         self.assertNotIn('ORDNER_AUSSTELLER_ABWEICHEND', self.findings())
 
@@ -212,11 +212,11 @@ class PipelineTest(Pipeline):
                          'dokumentart': 'Rechnung', 'betreff': 'Rechnung'}}
         folder, _stem, fields = self.scan.destination(self.root, row, *self.options)
         self.assertEqual((folder.name, fields['archiveStatus']), ('02_Pruefen', 'pending'))
-        self.assertTrue(self.scan.needs_review(row, self.root, self.options[0]))
+        self.assertFalse(self.scan.decide_filing(row, self.options[0]).file)
         del row['dokumentart_konflikt']
-        self.assertFalse(self.scan.needs_review(row, self.root, self.options[0]))
+        self.assertTrue(self.scan.decide_filing(row, self.options[0]).file)
         self.assertTrue(self.scan.proposed(self.root, row, *self.options)[0])
-        self.assertEqual(list(self.documents.iterdir()), [])
+        self.assertEqual(list(self.documents.rglob('*.pdf')), [])
 
     def test_changing_the_category_does_not_move_the_file(self) -> None:
         pdf = self.process(STATEMENT)
@@ -324,24 +324,19 @@ class PipelineTest(Pipeline):
 
     def test_move_in_the_explorer(self) -> None:
         pdf = self.process(STATEMENT)
-        config, settings = self.options
-        self.archive.reconcile(self.root, config, settings, stable_seconds=0)
+        config = self.options[0]
+        self.archive.reconcile(self.root, config, stable_seconds=0)
         for folder, result in ((SENDER + '/2026', 'nachgefuehrt'), ('Fremder Ordner', 'zur_pruefung')):
             with self.subTest(folder):
                 target = self.documents / folder / pdf.name
                 target.parent.mkdir(parents=True)
                 pdf = pdf.rename(target)
-                report = self.archive.reconcile(self.root, config, settings, stable_seconds=0)
+                report = self.archive.reconcile(self.root, config, stable_seconds=0)
                 self.assertEqual(len(report[result]), 1, report)
-        [item] = self.archive.align_plan(self.root, [self.archive.rel_of(self.root, pdf)], config)
+        [item] = self.archive.align_plan(self.root, [self.archive.rel_of(self.root, pdf)])
         self.assertEqual(item['ausgeschlossen'], 'anderer_aussteller')
         self.assertEqual(self.scan.read_xmp(pdf)['archivePath'], SENDER + '/2026')
         self.assertEqual(self.findings().get('ORDNER_AUSSTELLER_ABWEICHEND'), 1)
-
-    def test_folders_are_not_merged(self) -> None:
-        self.process(STATEMENT)
-        with self.assertRaisesRegex(self.archive.ArchiveOpError, 'Aussteller korrigieren'):
-            self.archive.merge_plan(self.root, SENDER, 'Andere', *self.options)
 
     def test_search_by_main_category(self) -> None:
         pdf = self.process(STATEMENT)

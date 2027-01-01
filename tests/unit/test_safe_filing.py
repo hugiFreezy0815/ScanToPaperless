@@ -24,7 +24,11 @@ import case_files  # noqa: E402 - found through the path added above
 import reference_run  # noqa: E402
 
 CASE = case_files.load('R18_*')[0]
-UNDATED = case_files.load('R11_*')[0]      # is filed with an entry in the list of missing dates
+PAYSLIP = case_files.load('R05_*')[0]
+# Filed under its period, with an entry in the list of missing dates
+UNDATED = {**PAYSLIP,
+           'pages': [['Alpenblick Treuhand AG', 'Lohnabrechnung', 'Zeitraum: Maerz 2026', 'Lohn CHF 7000.00']],
+           'model': {**PAYSLIP['model'], 'date': 'none of the dates'}}
 
 
 class PowerCutError(BaseException):
@@ -54,8 +58,11 @@ class FilingCase(unittest.TestCase):
         self.inbox = self.root / '00_Eingang'
         self.inbox.mkdir()
         reference_run._prepare(self.mods, self.root, case)
-        if case is UNDATED:     # with the list of document types it would go to review
-            (self.root / 'Programm' / 'document_types.json').unlink()
+        if case is UNDATED:
+            document_types = importlib.import_module('document_types')
+            types = document_types.read(self.root)
+            types.entry(case['model']['doctype'])['period_in_front'] = True
+            document_types.save(self.root, types, 'period in front')
         self.model = reference_run.simulated_model(self.mods, case['model'])
 
     def scanned(self, pages: list[list[Any]] | None = None, name: str = 'a.pdf') -> Path:
@@ -64,7 +71,7 @@ class FilingCase(unittest.TestCase):
         return path
 
     def filed(self) -> list[Path]:
-        return sorted((self.root / '01_Fertig').rglob('*.pdf'))
+        return sorted(self.mods['k22'].ablage(self.root).rglob('*.pdf'))
 
     def reviews(self) -> list[dict[str, Any]]:
         return self.actions.review_documents(self.root)
@@ -228,7 +235,7 @@ class PossibleDuplicateTest(FilingCase):
         [filed] = self.filed()
         [review] = self.reviews()
         self.assertEqual(review['grund_code'], 'MOEGLICHES_DUPLIKAT')
-        self.assertIn(filed.relative_to(self.root).as_posix(), review['grund'])
+        self.assertIn(self.mods['k22'].kurz(self.root, filed), review['grund'])
         self.assertIn(self.content, [p.read_bytes() for p in (self.root / '03_Originale').iterdir()])
         settings = self.scan.load_settings(self.root)
         config = self.scan.runtime_config(self.root, settings)
@@ -296,7 +303,7 @@ class LeftoversTest(FilingCase):
         [finding] = self.found()
         self.assertEqual((finding['stufe'], finding['anzahl']), ('warnung', 3))
         for path in left:
-            self.assertIn(path.relative_to(self.root).as_posix(), finding['text'])
+            self.assertIn(self.mods['k22'].kurz(self.root, path), finding['text'])
             self.assertTrue(path.exists())
         self.assertEqual(self.found(processing=True), [])   # the folder of a running batch is not a leftover
 

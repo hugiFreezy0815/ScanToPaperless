@@ -28,7 +28,7 @@ def stapel_pdf(pfad, kopf='Mustertel AG', betrag='49.00'):
 
 def wurzel(tmp, *aussteller):
     import Selbsttest_K22 as k22
-    root = k22.v5_wurzel(tmp, ARBEITGEBER_A, ARBEITGEBER_B, *aussteller)
+    root = k22.neue_wurzel(tmp, ARBEITGEBER_A, ARBEITGEBER_B, *aussteller)
     (root / '00_Eingang').mkdir()
     return root
 
@@ -805,7 +805,7 @@ def f02_datum(base, fx):
     import ki_scan_archive as arc
     import ki_scan_db as kdb
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K23-', ignore_cleanup_errors=True) as tmp:
-        root = k22.v5_wurzel(tmp)
+        root = k22.neue_wurzel(tmp)
         pdf = k22.pdf_mit_xmp(root, 'Finanzen/0000-00-00_Muster-AG_Schreiben.pdf', ['ohne Datum'],
                               {'documentdate': '0000-00-00', 'documentDatePrecision': 'unknown', 'subject': 'x',
                                'documentDateStatus': 'DATE_PENDING', 'fileNameProvider': 'Muster-AG', 'fileNameSubject': 'Schreiben'})
@@ -825,60 +825,6 @@ def f02_datum(base, fx):
                      'Index; Ruecknahme byte-genau')
 
 
-def f04_kurzform(base, fx):
-    """Ausstellerordner mit Kurznamen: ohne Bestaetigung blockiert; nach bestaetigter Kurzform nur die sieben markierten
-    Dateien angepasst, die achte byte-gleich, nichts verschoben. Unklare Zuordnungen bleiben blockiert."""
-    import hashlib
-    import Selbsttest_K22 as k22
-    import ki_scan_actions as actions
-    import ki_scan_archive as arc
-    import ki_scan_categories as cats
-    import ki_scan_db as kdb
-    import ki_scan_names as names
-    # The confirmed short form of a folder only exists with category folders; it goes together with them.
-    voll = 'ASSEPRO Berufliche Vorsorge AG'
-    with tempfile.TemporaryDirectory(prefix='KI-Scan-K23-', ignore_cleanup_errors=True) as tmp:
-        root = k22.neue_wurzel(tmp)
-        kdb.startup(root)
-        rels = []
-        for n in range(1, 9):
-            rel = f'Versicherungen/Sonstiges/Assepro/2026-0{n}-01_Assepro_Ausweis-{n}.pdf'
-            k22.pdf_mit_xmp(root, rel, [f'Ausweis {n}'], {'provider': voll, 'documentType': 'Ausweis', 'subject': f'Ausweis {n}',
-                                                          'category': 'Finanzen', 'archivePath': 'Finanzen/Bank/Assepro',
-                                                          'documentdate': f'2026-0{n}-01', 'documentDateStatus': 'DATE_VALID'})
-            rels.append(rel)
-        cfg = cats.load_config(root, base.load_settings(root))
-        reg = lambda: names.Registry.load(root / 'Programm' / base.NAMES_FILE)
-        stand = lambda: {k22.kurz(root, p): hashlib.sha256(p.read_bytes()).hexdigest()
-                         for p in k22.ablage(root).rglob('*.pdf')}
-        vorher = stand()
-        plan = arc.align_plan(root, rels[:7], cfg, reg())
-        assert [i['ausgeschlossen'] for i in plan] == ['anderer_aussteller'] * 7, plan
-        ok, grund = actions.folder_alias_check(reg(), 'Assepro', voll)
-        assert ok, grund
-        for ordner in ('Zeta', 'Vorsorgewerk', 'A'):
-            assert not actions.folder_alias_check(reg(), ordner, voll)[0], ordner
-        r2 = reg()
-        r2.apply([('sender_new', 'Assepro Treuhand GmbH')])
-        ok2, grund2 = actions.folder_alias_check(r2, 'Assepro-Treuhand', voll)
-        assert not ok2, grund2
-        actions.confirm_folder_alias(root, 'Assepro', voll)
-        assert stand() == vorher, 'Bestaetigen aendert keine Datei'
-        plan = arc.align_plan(root, rels[:7], cfg, reg())
-        assert not any(i['ausgeschlossen'] for i in plan), plan
-        _res, corr = arc.align_apply(root, plan, cfg)
-        nach = stand()
-        assert set(nach) == set(vorher), 'nichts verschoben oder umbenannt'
-        geaendert = sorted(k for k in nach if nach[k] != vorher[k])
-        assert geaendert == sorted('01_Fertig/' + r for r in rels[:7]), geaendert
-        assert len(arc.align_plan(root, rels[:7], cfg, reg())) == 7 and all(
-            i['unveraendert'] for i in arc.align_plan(root, rels[:7], cfg, reg())), 'Wiederholung ohne weitere Aenderung'
-        base.CorrectionJournal(root).undo(corr)
-        assert stand() == vorher
-    fx.ok('K23-F04', 'Kurzname-Ordner erst nach bestaetigter Kurzform; 7 markierte angepasst, 8. unveraendert, nichts '
-                     'verschoben; unklare Kurzformen blockiert; Ruecknahme byte-genau')
-
-
 def f10_rueckgaengig(base, fx):
     """Vorschau vor Einzel- und Sammelruecknahme; Abbrechen ohne Wirkung; spaeter veraenderte Datei wird nie
     ueberschrieben."""
@@ -889,7 +835,7 @@ def f10_rueckgaengig(base, fx):
     import ki_scan_actions as actions
     import ki_scan_db as kdb
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K23-', ignore_cleanup_errors=True) as tmp:
-        root = k22.v5_wurzel(tmp)
+        root = k22.neue_wurzel(tmp)
         kdb.startup(root)
         settings = base.load_settings(root)
         pdfs = [k22.pdf_mit_xmp(root, f'Finanzen/0000-00-00_Muster-AG_Schreiben-{n}.pdf', [f'Blatt {n}'],
@@ -945,7 +891,7 @@ def f09_oberflaeche(base, fx):
     import ki_scan_bestand as bestand
     import ki_scan_db as kdb
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K23-', ignore_cleanup_errors=True) as tmp:
-        root = k22.v5_wurzel(tmp)
+        root = k22.neue_wurzel(tmp)
         kdb.startup(root)
         lang = 'Sehr ausfuehrlicher Betreff ' * 6
         pdf = k22.pdf_mit_xmp(root, 'Finanzen/0000-00-00_Muster-AG_Schreiben.pdf', ['Blatt'],
@@ -1008,7 +954,7 @@ def f08_abgleich(base, fx):
     import ki_scan_db as kdb
     import ki_scan_ids as ids
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K23-', ignore_cleanup_errors=True) as tmp:
-        root = k22.v5_wurzel(tmp)
+        root = k22.neue_wurzel(tmp)
         kdb.startup(root)
         for n in range(23):
             k22.pdf_mit_xmp(root, f'Finanzen/Sonstiges/Muster/2026-01-01_Muster_Ohne-{n:02d}.pdf', [f'ohne {n}'],
@@ -1018,7 +964,7 @@ def f08_abgleich(base, fx):
                             {'documentId': '', 'sourcePartId': f'teil-{n:02d}'})
         cfg = cats.load_config(root, base.load_settings(root))
         stand = lambda: {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in k22.ablage(root).rglob('*.pdf')}
-        arc.reconcile(root, cfg, base.load_settings(root), stable_seconds=0)
+        arc.reconcile(root, cfg, stable_seconds=0)
         q = arc.load_queue(root)
         offen = [e for e in q.values() if e['status'] == 'offen' and e['art'] == 'bericht_ohne_id']
         assert len(offen) == 23, len(offen)
@@ -1033,9 +979,9 @@ def f08_abgleich(base, fx):
         assert sum(nach[k] == vorher[k] for k in vorher if 'Ersatz' in k) == 20, 'Ersatz-IDs unveraendert'
         inv = ids.inventory(root)
         assert inv['anzahl']['doppelt'] == 0 and inv['anzahl']['ersatz'] == 20 and inv['anzahl']['eindeutig'] == 23, inv['anzahl']
-        arc.reconcile(root, cfg, base.load_settings(root), stable_seconds=0)
+        arc.reconcile(root, cfg, stable_seconds=0)
         zweite = arc.load_queue(root)
-        arc.reconcile(root, cfg, base.load_settings(root), stable_seconds=0)
+        arc.reconcile(root, cfg, stable_seconds=0)
         assert arc.load_queue(root) == zweite and stand() == nach and ids.plan(root) == [], 'Wiederholung aendert nichts'
     fx.ok('K23-F08', '23 Meldungen ohne Dokument-ID nach Ergaenzung als Historie; 20 Ersatz-IDs unveraendert; keine Doppel; '
                      'Wiederholung ohne Aenderung')
@@ -1052,7 +998,7 @@ def keep_sammelkorrektur(base, fx):
     import ki_scan_categories as cats
     import ki_scan_db as kdb
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K23-', ignore_cleanup_errors=True) as tmp:
-        root = k22.v5_wurzel(tmp)
+        root = k22.neue_wurzel(tmp)
         kdb.startup(root)
         rels = []
         for n in range(1, 5):
@@ -1097,7 +1043,6 @@ def run(base, fx):
     f08_abgleich(base, fx)
     f09_oberflaeche(base, fx)
     f10_rueckgaengig(base, fx)
-    f04_kurzform(base, fx)
     f02_datum(base, fx)
     f06_status(base, fx)
     f12_gruppe(base, fx)

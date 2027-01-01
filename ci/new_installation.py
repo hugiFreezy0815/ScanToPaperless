@@ -175,12 +175,14 @@ def update_and_roll_back(new: NewInstallation) -> None:
         assert new.program_files() == files, phase
     new.step('install')
     assert new.build() == build
+    assert not (new.program / installations.DROPPED_FILE).exists()
     new.check()
     assert new.documents() == documents
     new.process('filed', 'Mai')
     documents = new.documents()
     new.step('rollback')
     assert new.build() == installations.OLD_BUILD
+    assert (new.program / installations.DROPPED_FILE).exists(), 'the rollback did not bring the dropped file back'
     assert new.documents() == documents, 'the rollback of the program changed documents'
     new.step('install')
     new.check()

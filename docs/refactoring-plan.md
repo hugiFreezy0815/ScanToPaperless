@@ -65,11 +65,11 @@ every push: start it by hand at the end of the step (see "Test levels" in the [R
    - **File names** (done): Git keeps the versions, so the file names have no version and build suffixes any more
      (`ki_scan_base_v480` is now `ki_scan_base`). Three names say what the file does: `archive_routing` (was
      `archive_v4`), `ki_scan_gui_archive` (was `..._k15_v480`) and `ki_scan_gui_reanalysis` (was `..._k16_v480`).
-     `Selbsttest_K22`, `Selbsttest_K23` and `Test_K18_T_Ordnervorschau` keep the name of the work package they test.
+     `Selbsttest_K22` and `Selbsttest_K23` keep the name of the work package they test.
    - V5 does not update installations of V4.6 to K23 (D-14). The installer refuses such a folder and changes nothing in
      it; V5 is installed in a folder of its own. `ci/new_installation.py` proves this.
-   - An update does not delete program files that a later package no longer has. The first V5 version that drops or renames
-     a file must add this, with a backup, so that a rollback brings the file back.
+   - When a package no longer has a program file, its name goes into `REMOVED_FILES` of the installer. An update then
+     saves and deletes the file, and a rollback brings it back.
    - Start files (`KI-Scan-V480-*.cmd`, used by shortcuts) and data files in an installation (`ki_scan_v480.sqlite`,
      settings, learned rules) keep their names until step 5.
 5. Versioned data migration to English names: backup first, dry run, verification, rollback.

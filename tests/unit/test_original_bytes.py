@@ -72,6 +72,9 @@ class PipelineTest(PdfTest):
         self.assertIn(content, [p.read_bytes() for p in (self.root / '03_Originale').rglob('*.pdf')])
         return content
 
+    def filed(self) -> list[Path]:
+        return list(self.mods['k22'].ablage(self.root).rglob('*.pdf'))
+
     def pdfs(self, folder: str) -> list[Path]:
         return list((self.root / folder).rglob('*.pdf'))
 
@@ -79,7 +82,7 @@ class PipelineTest(PdfTest):
         for variant in ({}, {'signed': True}):
             with self.subTest(variant):
                 content = self.processed(**variant)
-                [filed] = self.pdfs('01_Fertig')
+                [filed] = self.filed()
                 self.assertTrue(filed.read_bytes().startswith(content))
                 record = self.scan.read_xmp(filed)
                 self.assertEqual(record['provider'], CASE['model']['sender'])
@@ -91,7 +94,7 @@ class PipelineTest(PdfTest):
     def test_encrypted_file_goes_to_review_unchanged_even_without_a_password(self) -> None:
         with patch.object(self.scan, 'prepare_batch', side_effect=AssertionError('no analysis')):
             content = self.processed(encrypt='owner')
-        self.assertEqual(self.pdfs('01_Fertig'), [])
+        self.assertEqual(self.filed(), [])
         [item] = importlib.import_module('ki_scan_actions').review_documents(self.root)
         self.assertEqual(item['pdf'].read_bytes(), content)
         self.assertEqual(item['daten']['grund_code'], 'PDF_VERSCHLUESSELT')
@@ -103,14 +106,14 @@ class PipelineTest(PdfTest):
 
     def test_locked_signature_field_goes_to_review_unchanged(self) -> None:
         content = self.processed(signed='field_lock')
-        self.assertEqual(self.pdfs('01_Fertig'), [])
+        self.assertEqual(self.filed(), [])
         [item] = importlib.import_module('ki_scan_actions').review_documents(self.root)
         self.assertEqual(item['pdf'].read_bytes(), content)
         self.assertEqual((item['daten']['grund_code'], item['daten']['signatur']), ('PDF_SIGNATUR_SPERRT', 'locked'))
 
     def test_later_correction_keeps_the_signature(self) -> None:
         content = self.processed(signed=True)
-        [filed] = self.pdfs('01_Fertig')
+        [filed] = self.filed()
         self.assertIsNone(self.archive.write_check(filed))
         corrected = self.folder / 'corrected.pdf'
         self.archive.write_pdf(filed, corrected, {'subject': 'Neuer Betreff'}, {'subject': 'Neuer Betreff'})
@@ -119,7 +122,7 @@ class PipelineTest(PdfTest):
 
     def test_signature_without_allowed_changes_goes_to_review_unchanged(self) -> None:
         content = self.processed(signed='no_changes')
-        self.assertEqual(self.pdfs('01_Fertig'), [])
+        self.assertEqual(self.filed(), [])
         actions = importlib.import_module('ki_scan_actions')
         [item] = actions.review_documents(self.root)
         self.assertEqual(item['pdf'].read_bytes(), content)
@@ -138,7 +141,7 @@ class PipelineTest(PdfTest):
         with self.assertRaises(self.pdf_update.SignatureLockedError):
             actions.finalize_review(self.root, item, values, self.scan.runtime_config(self.root, settings), settings)
         self.assertEqual(item['pdf'].read_bytes(), content)
-        self.assertEqual(self.pdfs('01_Fertig'), [])
+        self.assertEqual(self.filed(), [])
 
     def test_signed_file_with_a_faulty_object_table_goes_to_review_unchanged(self) -> None:
         """The signature is valid, but the PDF library has to repair the file and can only write it anew."""
@@ -157,7 +160,7 @@ class PipelineTest(PdfTest):
             self.assertFalse(self.pdf_update.can_append(doc))
 
         self.assertTrue(self.scan.process(path, self.root, self.model))
-        self.assertEqual(self.pdfs('01_Fertig'), [])
+        self.assertEqual(self.filed(), [])
         [copy] = self.pdfs('02_Pruefen')
         self.assertEqual(copy.read_bytes(), content)
         record = json.loads(copy.with_suffix(self.mods['base'].REVIEW_SUFFIX).read_text(encoding='utf-8'))

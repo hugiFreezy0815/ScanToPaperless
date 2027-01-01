@@ -62,7 +62,7 @@ NEW_FILES = ['ki_scan_base.py', 'ki_scan_ocr.py', 'ki_scan_model.py', 'ki_scan_r
              'ki_scan_bestandspruefung.py', 'Selbsttest_Pruefbericht.py',
              # K22: temporaere Auftragsdateien, Dokument-IDs, Betriebssicherheit, Regressionstests
              'ki_scan_temp.py', 'ki_scan_ids.py', 'ki_scan_betrieb.py', 'ki_scan_rollen.py', 'Selbsttest_K22.py',
-             'Test_K18_T_Ordnervorschau.py', 'Selbsttest_K23.py',
+             'Selbsttest_K23.py',
              # K24: shared basics of the AI analysis; the other two are V4.7 files whose imports changed
              'analysis_basics.py', 'ki_scan_names.py', 'ki_scan_progress.py', 'pdf_check.py', 'pdf_update.py',
              'possible_duplicates.py', 'history.py', 'document_types.py', 'document_types_gui.py',
@@ -70,6 +70,8 @@ NEW_FILES = ['ki_scan_base.py', 'ki_scan_ocr.py', 'ki_scan_model.py', 'ki_scan_r
              'pdf_fields.py', 'name_template.py', 'name_template_gui.py', 'stored_file.py',
              'filing_decision.py', 'hidden_text.py', 'set_aside.py',
              'set_aside_gui.py', 'category_review.py', 'category_review_gui.py', 'archive_routing.py', 'ki_scan_date.py']
+# Shipped by an earlier build of V5, no longer needed. An update removes them, a rollback brings them back.
+REMOVED_FILES = ['Test_K18_T_Ordnervorschau.py']
 DATA_FILES = ['ki_scan_v480_einstellungen.json', 'namen_v472.json', 'kategorien.json',
               'kategorie_lernen_v480.json', 'ergaenzungen_v480.json', 'abkuerzungen_v480.json', 'migrationen.json', 'korrekturen_v480.jsonl',
               'kurznamen_v480.json', 'namensprofile_v480.json', 'document_types.json', 'archive_location.json', 'sender_folders.json',
@@ -189,7 +191,7 @@ def inventar(root):
     Ein eigener Archivordner gehoert dazu; seine Dateien stehen unter ARCHIVE_AREA."""
     out = _inventar(root)
     try:
-        if location().is_separate(root):
+        if (Path(root) / 'Programm' / location().FILE).is_file():     # eine alte Version hat noch keinen
             out.update({f'{ARCHIVE_AREA}/{rel}': h for rel, h in _inventar(location().folder(root)).items()})
     except location().ArchiveLocationError as exc:
         raise InstallError(f'{exc} Bestandsvergleich nicht moeglich.') from exc
@@ -359,11 +361,9 @@ def preflight(root, require_models=True, archive=None, ollama=None):
             'Eine neue Installation braucht den Ordner fuer die abgelegten Dokumente, zum Beispiel --archiv H:\\DigitalDocuments'
     else:
         text = location().problem(root)
-        if v == 'V4.8.0' and not text and not location().is_separate(root):
-            text = 'Diese Installation hat keinen eigenen Archivordner. Eine neue Installation in einem eigenen Ordner anlegen.'
     if text:
         errors.append(text)
-    else:
+    elif v != 'neu':
         info['archiv_pdfs'] = len(archive_pdfs(root))
     return errors, notes, info
 
@@ -381,18 +381,7 @@ def plan(root):
     done = read_migrations(prog)
     dirs = [d for d in ('Programm/Stapel', 'Programm/Korrektur-Sicherungen', 'Programm/Pruefabschluss', 'Sicherungen')
             if not (root / d).exists()]
-    cfg = {}
-    try:
-        cfg = json.loads((prog / 'kategorien.json').read_text(encoding='utf-8-sig'))
-    except (OSError, ValueError):
-        pass
-    for r in cfg.get('routes', {}).values():
-        first = (r.get('path') or [''])[0]
-        if first and first != '{entity}' and not location().is_separate(root) and not (location().folder(root) / first).exists():
-            d = '01_Fertig/' + first
-            if d not in dirs:
-                dirs.append(d)
-    backups = [f for f in NEW_FILES + DATA_FILES if (prog / f).exists()]
+    backups = [f for f in NEW_FILES + REMOVED_FILES + DATA_FILES if (prog / f).exists()]
     backups += startdateien(prog)   # K19: vorhandene Startdateien sichern - eine Rueckstellung stellt sie wieder her
     return {'dateien': files, 'migrationen_offen': [m for m in MIGRATIONS if m not in done], 'ordner_neu': dirs,
             'sicherung': backups, 'einstellungen': settings_preview(prog),
@@ -438,9 +427,7 @@ def migrate(root, log):
         kbase.atomic_json(target, merged)
         done('M480-01-einstellungen', f'{len(present)} vorhandene Werte uebernommen, neue Schalter mit Standardwerten')
     if 'M480-02-ordner' not in state['ausgefuehrt']:
-        import archive_routing
-        cfg = archive_routing.load(prog / 'kategorien.json')
-        created = kbase.ensure_dirs(root, cfg)
+        created = kbase.ensure_dirs(root)
         for d in ('Stapel', 'Korrektur-Sicherungen', 'Pruefabschluss'):
             (prog / d).mkdir(exist_ok=True)
         done('M480-02-ordner', 'neu: ' + (', '.join(created) or 'keine'))
@@ -1012,9 +999,12 @@ def probemigration(root, log):
         ziel = kopie / 'Programm'
         ziel.mkdir(parents=True)
         (kopie / PROBE_MARKE).write_text('nur Probe', encoding='ascii')
-        for f in DATA_FILES + V48_DATA:     # the copy must not know the real archive
-            if (prog / f).is_file() and f != 'archive_location.json':
+        for f in DATA_FILES + V48_DATA:
+            if (prog / f).is_file():
                 shutil.copy2(prog / f, ziel / f)
+        archiv = Path(tmp) / 'Archiv'       # the copy must not know the real archive
+        archiv.mkdir()
+        location().write(kopie, archiv)
         for d in ('Korrekturen', 'Stapel'):
             if (prog / d).is_dir():
                 (ziel / d).mkdir()
@@ -1121,6 +1111,8 @@ def _install(root, log, require_models, fail_after_switch, run_selftests, archiv
                 os.replace(tmp, prog / f)
                 if i == 3:
                     _fault('umschaltung')
+            for f in REMOVED_FILES:             # saved by backup()
+                (prog / f).unlink(missing_ok=True)
             if fail_after_switch:
                 raise InstallError('Simulierter Fehler nach der Umschaltung')
             save_state(prog, phase='migration')

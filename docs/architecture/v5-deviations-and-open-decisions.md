@@ -22,7 +22,7 @@ decision already taken, so that the implementation follows it.
 | D-10 | K24 plan keeps German category folders | decided | Update the K24 plan: no new category folders |
 | D-11 | Collision suffix | decided | Keep K23 `_002`, `_003` … |
 | D-12 | Freedom of the file name template | decided | Order and fixed words after date and sender; date and sender stay in front |
-| D-13 | Filing decision only for a separate archive | decided | New rules for a separate archive only; `01_Fertig` keeps the K23 rules |
+| D-13 | Filing decision | decided | One set of rules for every document |
 | D-14 | Relation to the old releases | decided | V5 stands on its own; all documents are archived newly with it |
 
 ---
@@ -43,7 +43,7 @@ umlauts transliterated, `&` → `und`, spaces → hyphens, max 65 characters. Ex
 **Decision (product owner, 28 Dec 2026): B.** All Windows checks from #8 still apply (invalid characters, reserved names, trailing dots and
 spaces, length, case-insensitive collisions).
 
-**Implemented (#8)** for a separate archive folder (D-06): the folder is the short name, or the sender without its legal
+**Implemented (#8):** the folder is the short name, or the sender without its legal
 form. `Programm\sender_folders.json` holds the folder of each sender and the option `year_folder`:
 
 ```json
@@ -82,22 +82,22 @@ as "file name and date differ".
 
 ## D-03 · Uncertain category (decided)
 
-**Finding.** K23 setting `kategorie_unsicher` defaults to `pruefen`: an uncertain category sends the document to
-review (`KATEGORIE_OFFEN`). The alternative `absender_ordner` files into `01_Fertig/Unsortiert/<Sender>`.
+**Finding.** The K23 setting `kategorie_unsicher` defaulted to `pruefen`: an uncertain category sends the document to
+review (`KATEGORIE_OFFEN`). The alternative `absender_ordner` filed into `01_Fertig/Unsortiert/<Sender>`.
 
 **Decision (product owner, 28 Dec 2026):** the category never blocks filing. The document is filed in its sender
-folder with the category marked unconfirmed and listed for later confirmation (#9, #13). Both K23 options and the
-`Unsortiert` folder become obsolete.
+folder with the category marked unconfirmed and listed for later confirmation (#9, #13). The K23 setting and the
+`Unsortiert` folder are removed.
 
-**Implemented (#8)** for a separate archive folder (D-06): the metadata field `categoryStatus` says `confirmed` or
+**Implemented (#8):** the metadata field `categoryStatus` says `confirmed` or
 `unconfirmed`; the consistency check lists the unconfirmed ones. The window "Kategorien bestaetigen" (#9)
 confirms the proposal or sets another category, also for several documents at once. A correction of the category changes
 the metadata only and never moves the file. Accepting all results of a re-analysis holds back a document whose new
 category is only a proposal; the user can choose it for the single document. A document type without proof still sends
-the document to review. A vehicle is metadata, but no folder; without vehicle folders the program knows only the vehicle
-names from `kategorien.json`.
+the document to review. A vehicle is metadata, but no folder; the program knows the vehicle names from
+`kategorien.json` and the vehicles of the filed documents whose category is confirmed.
 
-In a separate archive the standard PDF fields show the same values in every PDF reader: title = subject, author = sender,
+The standard PDF fields show the same values in every PDF reader: title = subject, author = sender,
 subject = document type, keywords = main category, detail category, document type, sender and year. Every correction
 keeps them in step.
 
@@ -188,13 +188,13 @@ The file must only be created while the archive is empty, because existing docum
 start if the file is damaged, belongs to another installation (a copied test installation never writes into the real
 archive), or names a folder that is missing, inside the installation or on another drive. It does not start either while
 PDFs are still in `01_Fertig` of the installation, for example after a rollback to K23: no backup or check would see
-them. In logs, the history and full backups the documents still appear under `01_Fertig`. In a separate archive the
-documents are filed by sender (D-01, D-03); `01_Fertig` keeps its category folders.
+them. In logs, the history and full backups the documents still appear under `01_Fertig`. The documents are
+filed by sender (D-01, D-03).
 
-A full backup leaves the file out, so that a restored copy works by itself with its documents in `01_Fertig`.
-Corrections from before the backup cannot be undone there, because they name the separate folder. To restore the original
-installation, move the content of `01_Fertig` to the folder that `archivordner` in `manifest.json` names, and create
-`archive_location.json` again. Then undo works too.
+A full backup contains the file and the documents as `01_Fertig`. To restore an installation, copy the backup to the
+folder where the installation was, and move the content of its `01_Fertig` to the archive folder (`archivordner` in
+`manifest.json`). Until then the program does not start and says so. Corrections from before the backup can be undone.
+A copy in another folder never starts with the real archive. The restore check uses a temporary archive folder.
 
 ## D-07 · Vehicle in the file name
 
@@ -266,13 +266,12 @@ The longest path (`path_limit`, 120 to 240 characters, default 240) is stored in
 possible: many Windows programs fail above 260, and a backup adds its own folder. It also holds for names that the user
 types and for moves to another folder; such a document is left out of the correction with a message.
 
-## D-13 · Filing decision only for a separate archive (decided)
+## D-13 · Filing decision (decided)
 
 **Finding.** #13 wants one function that decides between filing and review, and the first document of a new sender
-always in review. K23 files new senders automatically; the golden results and the users of `01_Fertig` rely on that.
+always in review. K23 filed new senders automatically.
 
-**Decision, implemented (#13).** `filing_decision.decide` decides for a separate archive (D-06) only; `01_Fertig` keeps
-the K23 rules. A document is filed if the analysis found no problem, the PDF has no hidden text, the user has confirmed
+**Decision, implemented (#13).** `filing_decision.decide` decides for every document. A document is filed if the analysis found no problem, the PDF has no hidden text, the user has confirmed
 the sender once, the heading does not contradict the document type, the name has a date (day, month, year or period),
 and a folder and name are possible. The category never blocks. Every decision is stored in the history with its facts,
 reasons and the number of the rules.
@@ -306,7 +305,7 @@ documents are archived newly with it.
 
 **Carried out so far:** a new installation always has its own archive folder, with sender folders, the filing rules
 of #13 and the list of document types turned on. `ci/new_installation.py` tests its whole life on Windows. The installer no longer updates V4.6 to K23: it refuses such a
-folder without writing to it, and an installation without its own archive folder. The regression suite, the golden
-results, the endurance run and the measurement run work in such an installation, too. **Next:** remove the category
-folders in `01_Fertig`. Only the tests of merging category folders (`K17-P0`, `K18`) and of the short name of such a
-folder (`K23-F04`) still use them; they go together with these functions.
+folder without writing to it, and an installation without its own archive folder. All tests work in such an
+installation. The category folders in `01_Fertig` are removed with everything that only served them: choosing and
+creating such a folder, merging two folders (`K17-P0`, `K18`), the confirmed short form of a folder name (`K23-F04`)
+and the setting `kategorie_unsicher`. Logs, messages and backups still name the archive folder `01_Fertig`.

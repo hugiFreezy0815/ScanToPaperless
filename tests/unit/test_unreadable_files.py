@@ -126,7 +126,7 @@ class PipelineTest(unittest.TestCase):
         with self.assertRaises(Exception):  # noqa: B017 - PyMuPDF raises different types; the state below counts
             actions.finalize_review(self.root, item, values, config, settings)
         self.assertEqual(item['pdf'].read_bytes(), content)
-        self.assertEqual(list((self.root / '01_Fertig').rglob('*.pdf')), [])
+        self.assertEqual(list(self.mods['k22'].ablage(self.root).rglob('*.pdf')), [])
 
     def test_watcher_continues_with_the_other_scans(self) -> None:
         with patch.dict(sys.modules, {} if os.name == 'nt' else {'msvcrt': types.ModuleType('msvcrt')}):
@@ -150,14 +150,14 @@ class PipelineTest(unittest.TestCase):
             control.watch(self.model)
             self.assertFalse(control.PENDING.exists())
         self.assertEqual([r['grund_code'] for r in self.reviews()], ['PDF_BESCHAEDIGT'])
-        self.assertEqual(len(list((self.root / '01_Fertig').rglob('*.pdf'))), 1)
+        self.assertEqual(len(list(self.mods['k22'].ablage(self.root).rglob('*.pdf'))), 1)
         self.assertEqual(list(self.inbox.iterdir()), [])
 
     def test_group_files_the_readable_documents(self) -> None:
         files = [self.scanned('1.pdf', truncate=0.6), self.scanned('2.pdf'), self.scanned('3.pdf', encrypt='user')]
         self.assertTrue(self.scan.process_group(files, self.root, self.model))
         self.assertEqual({r['grund_code'] for r in self.reviews()}, {'PDF_BESCHAEDIGT', 'PDF_VERSCHLUESSELT'})
-        self.assertEqual(len(list((self.root / '01_Fertig').rglob('*.pdf'))), 1)
+        self.assertEqual(len(list(self.mods['k22'].ablage(self.root).rglob('*.pdf'))), 1)
 
     def test_reasons_are_known_everywhere(self) -> None:
         diagnose = importlib.import_module('ki_scan_diagnose')

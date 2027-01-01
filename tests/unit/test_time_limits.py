@@ -173,12 +173,12 @@ class PipelineTest(Base):
         with patch.object(self.checker, 'check', side_effect=['REVIEW_PDF_TIME', '']):
             self.assertTrue(self.scan.process_group(files, self.root, self.model))
         self.assertEqual([r['grund_code'] for r in self.actions.review_documents(self.root)], ['PDF_ZEITLIMIT'])
-        self.assertEqual(len(list((self.root / '01_Fertig').rglob('*.pdf'))), 1)
+        self.assertEqual(len(list(self.mods['k22'].ablage(self.root).rglob('*.pdf'))), 1)
 
     def test_reanalysis_checks_the_file_first(self) -> None:
         path = self.written('a.pdf').rename(self.root / '00_Eingang' / 'a.pdf')
         self.assertTrue(self.scan.process(path, self.root, self.model))
-        [filed] = (self.root / '01_Fertig').rglob('*.pdf')
+        [filed] = self.mods['k22'].ablage(self.root).rglob('*.pdf')
         for status, result in (('REVIEW_IMAGE_LIMIT', 'fehlgeschlagen'), ('', 'ergebnis_bereit')):
             with self.subTest(status):
                 request = self.actions.request_reanalysis(self.root, filed)
@@ -223,7 +223,7 @@ class PipelineTest(Base):
 
         def run() -> tuple[list[str], int]:
             requests.clear()
-            for filed in (self.root / '01_Fertig').rglob('*.pdf'):
+            for filed in self.mods['k22'].ablage(self.root).rglob('*.pdf'):
                 filed.unlink()      # otherwise the document is a possible duplicate
             path = self.root / '00_Eingang' / 'a.pdf'
             path.write_bytes(self.written('x.pdf').read_bytes() + b'\n' * run.count)
@@ -231,7 +231,7 @@ class PipelineTest(Base):
             known = {r['pdf'] for r in self.actions.review_documents(self.root)}
             self.assertTrue(self.scan.process(path, self.root, TimedModel(1)))
             codes = [r['grund_code'] for r in self.actions.review_documents(self.root) if r['pdf'] not in known]
-            return codes, len(list((self.root / '01_Fertig').rglob('*.pdf')))
+            return codes, len(list(self.mods['k22'].ablage(self.root).rglob('*.pdf')))
         run.count = 0
 
         self.assertEqual(run(), ([], 1))

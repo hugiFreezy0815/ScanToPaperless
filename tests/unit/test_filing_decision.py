@@ -228,7 +228,7 @@ class PipelineTest(folders.Pipeline):
         self.assertEqual((first.parent.name, item['grund_code']), ('02_Pruefen', 'ABSENDER_NEU'))
         self.assertIn('Neuer Aussteller', item['grund'])
         self.assertEqual(self.decision(first)['reasons'], ['ABSENDER_NEU'])
-        self.assertEqual(list(self.documents.iterdir()), [])
+        self.assertEqual(list(self.documents.rglob('*.pdf')), [])
         filed, correction = self.finish()
         self.assertEqual((filed.parent, self.sender_status()), (self.documents / SENDER, 'bestaetigt'))
         april = [line.replace('31. Maerz', '30. April').replace('Maerz', 'April') for line in case['pages'][0]]
@@ -333,6 +333,15 @@ class PipelineTest(folders.Pipeline):
         with journal.transaction('test', 'test') as tx:
             self.actions.confirm_sender(self.root, {'absender': SENDER + ' AG', 'dokumentart': 'Brief'}, tx)
         self.assertEqual(registry.read_bytes(), before)
+
+
+class SettingsTest(unittest.TestCase):
+
+    def test_removed_setting_does_not_stop_an_updated_installation(self) -> None:
+        base = importlib.import_module('ki_scan_base')
+        self.assertEqual(base.validate_settings({'kategorie_unsicher': 'absender_ordner'}), base.DEFAULTS)
+        with self.assertRaises(base.SettingsError):
+            base.validate_settings({'unbekannt': 1})
 
 
 if __name__ == '__main__':

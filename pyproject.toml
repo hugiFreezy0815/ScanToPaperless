@@ -41,7 +41,6 @@ extend-exclude = [
     "tests/regression/Selbsttest_K23.py",
     "tests/regression/Selbsttest_KI_Scan.py",
     "tests/regression/Selbsttest_Pruefbericht.py",
-    "tests/regression/Test_K18_T_Ordnervorschau.py",
     "tests/regression/Test_Messvergleich.py",
     "tests/regression/Test_Pruefergebnis.py",
     "tests/regression/Testdaten.py",

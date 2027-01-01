@@ -5,8 +5,8 @@ Grundsaetze
   Anpassungen bestehender Routen und Vorschlaege liegen in Programm\\kategorien_benutzer_v480.json und werden erst zur
   Laufzeit hinzugefuegt (effective_config). Die Gesamtzahl der Routen ist damit nicht auf 60 begrenzt; der KI werden
   nur aktive Routen angeboten, bei grossen Katalogen eine lokal vorausgewaehlte Kandidatenliste mit Rueckfall auf alle.
-- Stabile ID (Routenschluessel) getrennt von Anzeigename und Ordnername. Umbenennen aendert nur den betroffenen Teil;
-  fruehere Ordnernamen bleiben fuer bestehende Dokumente zuordenbar. Deaktivieren/Zusammenfuehren loescht nichts.
+- Stabile ID (Routenschluessel) getrennt von Anzeigename und Ordnername. Umbenennen aendert nur den betroffenen Teil.
+  Deaktivieren/Zusammenfuehren loescht nichts.
 - Bestehende Hauptkategorien und Sonderstrukturen (Autos/<Fahrzeug>/..., Arbeit/<Arbeitgeber>/...) bleiben; eine neue
   Unterkategorie uebernimmt die Struktur ihrer Hauptkategorie.
 - Vorschlaege aus der Analyse haben keinen Schreibzugriff auf das Archiv; Modelltexte werden nie ungeprueft als Pfad
@@ -128,8 +128,7 @@ def effective_config(root, base_cfg, settings=None):
         if adj.get('beschreibung'):
             r['description'] = adj['beschreibung'][:200]
         meta[rid] = {'name': adj.get('name') or _sub_of(path) or path[0], 'haupt': path[0], 'unter': _sub_of(path),
-                     'synonyme': list(adj.get('synonyme') or []), 'quelle': 'standard', 'pfad': path,
-                     'fruehere_ordner': list(adj.get('fruehere_ordner') or [])}
+                     'synonyme': list(adj.get('synonyme') or []), 'quelle': 'standard', 'pfad': path}
         if adj.get('aktiv') is False:
             inactive.add(rid)
         if adj.get('ersetzt_durch'):
@@ -146,8 +145,7 @@ def effective_config(root, base_cfg, settings=None):
         mode = u.get('entity')
         cfg['routes'][rid] = {'path': path, 'description': (u.get('beschreibung') or u.get('name') or rid)[:200], 'entity': mode}
         meta[rid] = {'name': u.get('name') or _sub_of(path), 'haupt': path[0], 'unter': _sub_of(path),
-                     'synonyme': list(u.get('synonyme') or []), 'quelle': u.get('quelle', 'benutzer'), 'pfad': path,
-                     'fruehere_ordner': list(u.get('fruehere_ordner') or [])}
+                     'synonyme': list(u.get('synonyme') or []), 'quelle': u.get('quelle', 'benutzer'), 'pfad': path}
         if u.get('aktiv') is False:
             inactive.add(rid)
         if u.get('ersetzt_durch'):
@@ -182,36 +180,6 @@ def resolve(cfg, rid):
 def label(cfg, rid):
     m = cfg.get('_meta', {}).get(rid) or {}
     return f"{m.get('haupt', '')} / {m.get('name', rid)}" + (' (inaktiv)' if rid in set(cfg.get('_inaktiv', ())) else '')
-
-
-def route_for_folder(cfg, rel):
-    """Ordner (relativ zu 01_Fertig) -> (route, entity) oder (None, Grund). Aktuelle und fruehere Ordnernamen."""
-    parts = [p for p in Path(rel).parts if p]
-    hits = []
-    for rid, r in cfg['routes'].items():
-        paths = [r['path']]
-        for old in (cfg.get('_meta', {}).get(rid) or {}).get('fruehere_ordner', []):
-            p = list(r['path'])
-            i = next((n for n, x in enumerate(p) if n > 0 and x != '{entity}'), None)
-            if i is not None:
-                p[i] = old
-                paths.append(p)
-        for p in paths:
-            if len(p) != len(parts):
-                continue
-            entity, ok = None, True
-            for seg, actual in zip(p, parts):
-                if seg == '{entity}':
-                    entity = actual
-                elif seg.casefold() != actual.casefold():
-                    ok = False
-                    break
-            if ok:
-                hits.append((rid, entity))
-                break
-    if len(hits) == 1:
-        return hits[0]
-    return None, ('mehrdeutig' if hits else 'unbekannt')
 
 
 # ---------------------------------------------------------------- KI-Kandidaten (Nachtrag 3: Katalog != Kandidaten)
@@ -322,7 +290,7 @@ def create(root, haupt, name, ordner=None, entity='provider', beschreibung='', s
         raise CategoryError('Ungueltige oder vergebene ID')
     entry = {'name': name, 'pfad': path, 'entity': mode, 'beschreibung': (beschreibung or name)[:200],
              'synonyme': [s.strip() for s in synonyme if s.strip()][:20], 'aktiv': True, 'ersetzt_durch': None,
-             'quelle': quelle, 'erstellt': now(), 'fruehere_ordner': []}
+             'quelle': quelle, 'erstellt': now()}
 
     def mutate(data):
         data['routen'][rid] = entry
@@ -359,9 +327,6 @@ def rename(root, rid, name=None, ordner=None):
         if name:
             t['name'] = ' '.join(name.split())[:60]
         if seg and seg != m['unter']:
-            olds = t.setdefault('fruehere_ordner', [])
-            if m['unter'] and m['unter'] not in olds:
-                olds.append(m['unter'])
             if rid in data['routen']:
                 t['pfad'] = [seg if x == m['unter'] else x for x in t['pfad']]
             else:
@@ -442,7 +407,7 @@ def ensure_pension_route(data, base_cfg, root=None):
         return None
     data['routen'][PK_ID] = {'name': 'Pensionskasse', 'pfad': ['Finanzen', 'Pensionskasse', '{entity}'], 'entity': 'provider',
                              'beschreibung': PK_DESCRIPTION, 'synonyme': ['Vorsorgeausweis', 'Pensionskassenausweis', 'BVG'],
-                             'aktiv': True, 'ersetzt_durch': None, 'quelle': 'standard', 'erstellt': now(), 'fruehere_ordner': []}
+                             'aktiv': True, 'ersetzt_durch': None, 'quelle': 'standard', 'erstellt': now()}
     return PK_ID
 
 

@@ -13,8 +13,8 @@ import datetime as dt
 import re
 import unicodedata
 from pathlib import Path
-import archive_location
 import ki_scan_base as base
+import ki_scan_db as kdb
 
 DOC_TYPES = ('rechnung', 'monatsrechnung', 'gutschrift', 'mahnung', 'offerte', 'vertrag', 'police', 'versicherungsschein', 'kontoauszug',
              'lohnabrechnung', 'veranlagungsverfuegung', 'steuererklaerung', 'verfuegung', 'bescheid', 'quittung', 'beleg',
@@ -165,14 +165,11 @@ def literal_in_text(text, name):
 
 
 def known_vehicles(config, root=None):
-    """Bestaetigte Fahrzeuge: Alias -> Ordnername (kategorien.json) und vorhandene Autoordner."""
-    known = {k: v for k, v in (config.get('shared_auto_aliases') or {}).items()}
-    if root:
-        autos = archive_location.folder(root) / 'Autos'
-        if autos.is_dir():
-            for p in autos.iterdir():
-                if p.is_dir():
-                    known.setdefault(p.name.replace('-', ' '), p.name)
+    """Bestaetigte Fahrzeuge: Alias -> Name (kategorien.json) und die Fahrzeuge der abgelegten Dokumente."""
+    known = dict(config.get('shared_auto_aliases') or {})
+    if root and kdb.path(root).exists():
+        for name in kdb.confirmed_vehicles(root):
+            known.setdefault(name.replace('-', ' '), name)
     return known
 
 

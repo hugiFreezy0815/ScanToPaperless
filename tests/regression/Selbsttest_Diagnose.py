@@ -40,7 +40,7 @@ def write_root(root, today, with_config=True):
             'Hans Meier Privat': {'path': ['X'], 'entity': None}}, 'aliases': {'wohnen_telekom': {'EWB Hans': 'EWB'}},
             'shared_auto_aliases': {'Korvi 4KT': 'Korvi-4KT'}}), encoding='utf-8')
         (root / 'Programm/ki_scan_v480_einstellungen.json').write_text(json.dumps({
-            'modell_strategie': 'nur_27b', 'cpu_threads': 'auto', 'kategorie_unsicher': 'Hans Meier', 'leere_seiten_entfernen': False}), encoding='utf-8')
+            'modell_strategie': 'nur_27b', 'cpu_threads': 'auto', 'ocr_modelle': 'Hans Meier', 'leere_seiten_entfernen': False}), encoding='utf-8')
     (root / 'Programm/ki_scan.py').write_text('#', encoding='utf-8')
     (root / 'Programm/ki_scan_Hans_Meier.py').write_text('#', encoding='utf-8')  # Programmname mit Grossbuchstaben -> nicht erlaubt
     t1, t2, t3 = 'TOK-HANS-MEIER-1', '20261215-020000-bbbb', '20261215-030000-cccc'
@@ -133,7 +133,7 @@ def run():
         assert 'nicht direkt messbar' in text and 'SCHAETZUNG' not in text
         assert st[1]['ergebnisse'][0]['analysezeit_naeherung_s'] == 1798
         ok('F40', 'Gemessene Zeiten (Prompt, Antwort, Laden, Summe), Modellwechsel, Neuverarbeitungen; keine Cache-Schaetzung')
-        assert js['umgebung']['einstellungen']['kategorie_unsicher'] == '' and set(js['umgebung']['kategorien']) == {'K01', 'K02', 'K03'}
+        assert js['umgebung']['einstellungen']['ocr_modelle'] == '' and set(js['umgebung']['kategorien']) == {'K01', 'K02', 'K03'}
         assert js['umgebung']['programmdateien'] == ['ki_scan.py'] and js['umgebung']['weitere_programmdateien'] == 1
         ok('F38/F44', 'Kategorien nur als Kennungen K01...; eigene Kategorie-Schluessel und Programmnamen nie im Export')
         assert 'Hans Meier Privat' in data['_kategorie_zuordnung'] and '_kategorie_zuordnung' not in text
@@ -256,7 +256,7 @@ def k15_tests(today):
         (prog / 'abgleich_offen_v480.json').write_text(_j.dumps({'version': 1, 'eintraege': {
             'a': {'art': 'kopie', 'status': 'offen', 'pfad': 'Gesundheit/Dr. med. Weber/Befund Hans Meier.pdf'},
             'b': {'art': 'Hans Meier', 'status': 'offen', 'pfad': 'H:/Hans.pdf'},
-            'c': {'art': 'unbekannter_ordner', 'status': 'erledigt', 'pfad': 'Patient/Anna Muster.pdf'}}}))
+            'c': {'art': 'unbekannte_datei', 'status': 'erledigt', 'pfad': 'Patient/Anna Muster.pdf'}}}))
         (prog / 'ablageregeln_v480.json').write_text(_j.dumps({'version': 1, 'regeln': {
             'r1': {'art': 'aussteller_dokumentart', 'aussteller': 'Hans Meier Treuhand', 'dokumentart': 'Befund', 'route': 'route_privat',
                    'aktiv': True},
@@ -285,7 +285,7 @@ def k15_tests(today):
         assert ke['anderes']['sperren'] == {'anderes': 1} and ke['anderes']['quelle'] == {'anderes': 1} and ke['anderes']['ki_aufrufe'] == 0, ke
         assert 'regel_id' not in _j.dumps(ke) and b['ocr']['ungueltig'] == 1
         st = js['verarbeitungsstand']
-        assert st['explorer_abgleich'] == {'kopie_offen': 1, 'anderes_offen': 1, 'unbekannter_ordner_erledigt': 1}, st['explorer_abgleich']
+        assert st['explorer_abgleich'] == {'kopie_offen': 1, 'anderes_offen': 1, 'unbekannte_datei_erledigt': 1}, st['explorer_abgleich']
         assert st['lernen'] == {'regeln_aktiv': 1, 'regeln_inaktiv': 1, 'beobachtungen_manuell': 1, 'beobachtungen_automatisch': 1,
                                 'altbestand_ungeklaert': 1}, st['lernen']
         assert st['benutzerkategorien'] == {'aktiv': 1, 'inaktiv': 1, 'zusammengefuehrt': 1}, st['benutzerkategorien']

@@ -131,7 +131,8 @@ class PipelineTest(Base):
         reference_run.write_pdf(path, case['pages'])
         self.model = reference_run.simulated_model(self.mods, {**case['model'], **model})
         self.assertTrue(self.scan.process(path, self.root, self.model))
-        [document] = [p for f in ('01_Fertig', '02_Pruefen') for p in (self.root / f).rglob('*.pdf')]
+        folders = self.mods['k22'].ablage(self.root), self.root / '02_Pruefen'
+        [document] = [p for folder in folders for p in folder.rglob('*.pdf')]
         return document
 
     def run_of(self, pdf: Path) -> dict[str, Any]:
@@ -225,7 +226,7 @@ class PipelineTest(Base):
             with self.subTest(text), self.assertRaisesRegex(self.module.DocumentTypesError, 'aus einer Sicherung'):
                 self.scan.process(path, self.root, None)
             self.assertTrue(path.exists())
-            self.assertFalse(list((self.root / '01_Fertig').rglob('*.pdf')))
+            self.assertFalse(list(self.mods['k22'].ablage(self.root).rglob('*.pdf')))
 
     def test_change_has_a_revision_and_can_be_undone(self) -> None:
         self.module.save(self.root, self.types, 'first')

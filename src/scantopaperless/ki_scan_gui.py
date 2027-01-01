@@ -977,10 +977,10 @@ class App(DocumentTypesTab, NameTemplateRow, SenderFoldersBox, SetAsideButtons, 
         self.renames = {}
         form = ttk.Frame(f)
         form.pack(fill='x', pady=4)
+        self.build_path_limit(form)     # zuerst: in einem schmalen Fenster werden nur die Erklaerungen gekuerzt
+        ttk.Button(form, text='Speichern', command=self.save_settings).pack(side='right', anchor='s', padx=8)
         self.setting_form(form, [k for k, m in k15.SETTING_META.items() if m[0] == 'dateinamen'],
-                          'Regeln fuer Dateinamen').pack(side='left')
-        ttk.Button(form, text='Speichern', command=self.save_settings).pack(side='left', anchor='s', padx=8)
-        self.build_path_limit(form)
+                          'Regeln fuer Dateinamen').pack(side='left', fill='x', expand=True)
         self.payroll_profile = tk.BooleanVar(value=naming.load_profiles(ROOT)['lohnabrechnung'])
         ttk.Checkbutton(f, text='Einheitliche Namen fuer Lohnabrechnungen: "Lohnabrechnung <Monat> <Jahr>" ohne Empfaengername '
                                 '(nur neue Dokumente; Monat nur, wenn er im Dokument steht)',
@@ -998,9 +998,10 @@ class App(DocumentTypesTab, NameTemplateRow, SenderFoldersBox, SetAsideButtons, 
         self.short_sender, self.short_value, self.short_preview = tk.StringVar(), tk.StringVar(), tk.StringVar()
         ttk.Label(box, text='Absender').grid(row=1, column=0, sticky='w')
         self.short_combo = ttk.Combobox(box, textvariable=self.short_sender, width=60)
-        self.short_combo.grid(row=1, column=1, sticky='w')
+        self.short_combo.grid(row=1, column=1, sticky='we')
         ttk.Label(box, text='Kurzname').grid(row=1, column=2, sticky='w', padx=(8, 0))
-        ttk.Entry(box, textvariable=self.short_value, width=28).grid(row=1, column=3, sticky='w')
+        ttk.Entry(box, textvariable=self.short_value, width=28).grid(row=1, column=3, sticky='we')
+        box.columnconfigure((1, 3), weight=1)     # in einem schmalen Fenster werden die Felder schmaler, nicht die Schaltflaechen
         ttk.Button(box, text='Vorschau', command=self.preview_short).grid(row=1, column=4, padx=3)
         ttk.Button(box, text='Speichern', command=lambda: self.save_short(False)).grid(row=1, column=5, padx=3)
         ttk.Button(box, text='Entfernen', command=lambda: self.save_short(True)).grid(row=1, column=6, padx=3)
@@ -1090,17 +1091,12 @@ class App(DocumentTypesTab, NameTemplateRow, SenderFoldersBox, SetAsideButtons, 
         ttk.Entry(form, textvariable=self.reg_a, width=50).grid(row=0, column=1)
         ttk.Label(form, text='Name B / neu').grid(row=1, column=0)
         ttk.Entry(form, textvariable=self.reg_b, width=50).grid(row=1, column=1)
-        for col, (text, action) in enumerate((('A ist derselbe Aussteller wie B', 'gleich'), ('A und B sind verschieden', 'getrennt'),
-                                              ('A umbenennen in B', 'umbenennen')), 2):
-            ttk.Button(form, text=text, command=lambda a=action: self.register(a)).grid(row=0, column=col, padx=3)
-        folders = ttk.LabelFrame(f, text='Archivordner zusammenfuehren (nur bestaetigt identische Aussteller)', padding=6)
-        folders.pack(fill='x')
-        self.merge_src, self.merge_dst = tk.StringVar(), tk.StringVar()
-        for row, (label, var) in enumerate((('Quelle', self.merge_src), ('Ziel', self.merge_dst))):
-            ttk.Label(folders, text=label).grid(row=row, column=0)
-            ttk.Entry(folders, textvariable=var, width=90).grid(row=row, column=1)
-            ttk.Button(folders, text='...', command=lambda v=var: v.set(filedialog.askdirectory(initialdir=archive_location.folder(ROOT)) or v.get())).grid(row=row, column=2)
-        ttk.Button(folders, text='Vorschau und Zusammenfuehren', command=self.merge).grid(row=0, column=3, rowspan=2, padx=6)
+        buttons = ttk.Frame(f)
+        buttons.pack(fill='x')
+        for text, action in (('A ist derselbe Aussteller wie B', 'gleich'), ('A und B sind verschieden', 'getrennt'),
+                             ('A umbenennen in B', 'umbenennen')):
+            ttk.Button(buttons, text=text, command=lambda a=action: self.register(a)).pack(side='left')
+        k15.flow(buttons)
 
     def load_register(self):
         reg = names.Registry.load(PROGRAM / base.NAMES_FILE)
@@ -1114,41 +1110,6 @@ class App(DocumentTypesTab, NameTemplateRow, SenderFoldersBox, SetAsideButtons, 
         try:
             actions.register_action(ROOT, action, a, b)
             self.load_register()
-        except Exception as exc:
-            self.error(exc)
-
-    def merge(self):
-        """K18 (P0-01): Die angezeigte und bestaetigte Vorschau wird unveraendert ausgefuehrt."""
-        try:
-            preview = actions.merge_preview(ROOT, self.merge_src.get(), self.merge_dst.get())
-            lines = []
-            for p in preview:
-                if p['identisch_vorhanden']:
-                    line = 'identisch vorhanden (nicht doppelt)'
-                    if p['xmp_ziel']:
-                        line += '; Angaben der Zieldatei werden an die Ablage angepasst'
-                elif p['ausgeschlossen']:
-                    line = 'gesperrt: ' + p['ausgeschlossen']
-                else:
-                    line = 'Kollision -> ' + p['ziel'] if p['kollision'] else 'verschieben'
-                lines.append(f"{p['datei'].name}: {line}")
-            text = '\n'.join(lines) or 'Keine Dateien'
-            if actions.merge_blocked(preview):
-                messagebox.showwarning('Zusammenfuehren nicht moeglich', text)
-                return
-            if not messagebox.askyesno('Zusammenfuehren', text + '\n\nAusfuehren? (rueckgaengig moeglich)'):
-                return
-            r = actions.merge_execute(ROOT, preview)
-            msg = (f"{r['verschoben']} verschoben, {r['duplikate']} identisch vorhanden (nicht doppelt), "
-                   f"{r['xmp_korrigiert']} Zieldatei(en) angepasst.\nAbschliessende Konsistenzpruefung ohne Befund.")
-            if r['weitere_abweichend']:
-                msg += (f"\nHinweis: {r['weitere_abweichend']} weitere Datei(en) im Zielordner nennen im XMP einen anderen Ordner "
-                        '(nicht Teil dieses Vorgangs; Archiv neu analysieren -> Konsistenzpruefung).')
-            messagebox.showinfo('Zusammenfuehren', msg)
-        except actions.VorschauVeraltet as exc:
-            messagebox.showwarning('Vorschau veraltet', 'Der Bestand entspricht nicht mehr der angezeigten Vorschau. Das '
-                                   'Zusammenfuehren wurde abgebrochen, es wurde nichts veraendert. Bitte erneut '
-                                   '"Vorschau und Zusammenfuehren" waehlen.\n\n' + str(exc))
         except Exception as exc:
             self.error(exc)
 

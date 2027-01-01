@@ -10,6 +10,7 @@ from pathlib import Path
 
 MODELS = ('qwen3.5/9b', 'qwen3.5/27b')
 OLD_BUILD = 'V480-K24-20200101'
+DROPPED_FILE = 'Test_K18_T_Ordnervorschau.py'    # one of REMOVED_FILES in the installer
 OLD_FILES = {
     'Programm/ki_scan_v480.py': "print('old program')\n",
     'Programm/ki_scan_base_v480.py': "BUILD = 'V480-K14-20261220'\n",
@@ -44,6 +45,7 @@ def pretend_older_build(root: Path) -> None:
     text = base.read_text(encoding='utf-8')
     base.write_text(text.replace(f"BUILD = '{installed_build(root)}'", f"BUILD = '{OLD_BUILD}'"), encoding='utf-8')
     (root / 'Programm' / 'set_aside.py').write_text('# older version\n', encoding='utf-8')
+    (root / 'Programm' / DROPPED_FILE).write_text('# no longer shipped\n', encoding='utf-8')
     assert installed_build(root) == OLD_BUILD
 
 
