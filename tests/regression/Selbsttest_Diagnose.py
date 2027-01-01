@@ -256,7 +256,7 @@ def k15_tests(today):
         (prog / 'abgleich_offen_v480.json').write_text(_j.dumps({'version': 1, 'eintraege': {
             'a': {'art': 'kopie', 'status': 'offen', 'pfad': 'Gesundheit/Dr. med. Weber/Befund Hans Meier.pdf'},
             'b': {'art': 'Hans Meier', 'status': 'offen', 'pfad': 'H:/Hans.pdf'},
-            'c': {'art': 'unbekannter_ordner', 'status': 'erledigt', 'pfad': 'Patient/Anna Muster.pdf'}}}))
+            'c': {'art': 'unbekannte_datei', 'status': 'erledigt', 'pfad': 'Patient/Anna Muster.pdf'}}}))
         (prog / 'ablageregeln_v480.json').write_text(_j.dumps({'version': 1, 'regeln': {
             'r1': {'art': 'aussteller_dokumentart', 'aussteller': 'Hans Meier Treuhand', 'dokumentart': 'Befund', 'route': 'route_privat',
                    'aktiv': True},
@@ -285,7 +285,7 @@ def k15_tests(today):
         assert ke['anderes']['sperren'] == {'anderes': 1} and ke['anderes']['quelle'] == {'anderes': 1} and ke['anderes']['ki_aufrufe'] == 0, ke
         assert 'regel_id' not in _j.dumps(ke) and b['ocr']['ungueltig'] == 1
         st = js['verarbeitungsstand']
-        assert st['explorer_abgleich'] == {'kopie_offen': 1, 'anderes_offen': 1, 'unbekannter_ordner_erledigt': 1}, st['explorer_abgleich']
+        assert st['explorer_abgleich'] == {'kopie_offen': 1, 'anderes_offen': 1, 'unbekannte_datei_erledigt': 1}, st['explorer_abgleich']
         assert st['lernen'] == {'regeln_aktiv': 1, 'regeln_inaktiv': 1, 'beobachtungen_manuell': 1, 'beobachtungen_automatisch': 1,
                                 'altbestand_ungeklaert': 1}, st['lernen']
         assert st['benutzerkategorien'] == {'aktiv': 1, 'inaktiv': 1, 'zusammengefuehrt': 1}, st['benutzerkategorien']
