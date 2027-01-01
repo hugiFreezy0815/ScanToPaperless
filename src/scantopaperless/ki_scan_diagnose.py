@@ -912,6 +912,8 @@ def known_names(root, sidecars):
         fertig = root / archive_location.DEFAULT
     if fertig.is_dir():
         for p in fertig.rglob('*'):
+            if p.name == archive_location.OWNER:        # not the name of a document
+                continue
             add(p.stem if p.is_file() else p.name)
     for p, sc in sidecars:
         f = sc.get('felder') or {}

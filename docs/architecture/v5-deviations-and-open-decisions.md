@@ -177,7 +177,8 @@ it belongs to:
 
 Without the file, everything stays at `<root>\01_Fertig`. The installer writes the file for a new
 installation, which cannot be made without an archive folder. The folder must exist and be empty, and `--ollama` uses the
-AI models that are already there:
+AI models that are already there. The file `ScanToPaperless.txt` in the archive folder names the installation, so that no
+second one is set up with the same folder. `--zuruecksetzen` does not go back to the state before the first installation:
 
 ```
 python Install_KI_Scan.py --installieren --ziel H:\ScanToPaperless --archiv H:\DigitalDocuments --ollama H:\KI-Scan\Ollama
