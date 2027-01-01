@@ -201,6 +201,19 @@ class LocationTest(Base):
             (models / 'Modelle' / 'manifests' / 'registry.ollama.ai' / 'library' / model).mkdir(parents=True)
         self.assertNotIn('KI-Modelle fehlen', self.new_installation(*archive, '--ollama', str(models))[1])
 
+    def test_inventory_covers_the_archive_folder(self) -> None:
+        (self.documents / 'Muster').mkdir()
+        pdf = self.documents / 'Muster' / 'a.pdf'
+        pdf.write_bytes(b'x')
+        before = self.installer.inventar(self.root)
+        self.assertIn('(Archivordner)/Muster/a.pdf', before)
+        pdf.unlink()
+        missing = self.installer.archive_compare(before, self.installer.inventar(self.root))['fehlt']
+        self.assertEqual(missing, ['(Archivordner)/Muster/a.pdf'])
+        shutil.rmtree(self.documents)
+        with self.assertRaises(self.installer.InstallError):
+            self.installer.inventar(self.root)
+
     def test_interrupted_write_leaves_no_damaged_file(self) -> None:
         path = self.root / 'Programm' / 'new.json'
         with patch.object(self.installer.os, 'replace', side_effect=OSError), self.assertRaises(OSError):

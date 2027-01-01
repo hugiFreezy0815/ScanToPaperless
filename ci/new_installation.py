@@ -97,8 +97,9 @@ def old_version_is_not_touched(new: NewInstallation) -> None:
     installations.create_old_version(root)
     before = {path: path.read_bytes() for path in root.rglob('*') if path.is_file()}
     installer = str(new.package / 'Install_KI_Scan.py')
-    for action in ('--installieren', '--zuruecksetzen', '--startdateien'):
-        output = new._run([installer, action, '--ziel', str(root)], '', 1)
+    backup = ('--vollsicherung', str(root.with_name('old backup')))
+    for action in (('--installieren',), ('--zuruecksetzen',), ('--startdateien',), backup):
+        output = new._run([installer, *action, '--ziel', str(root)], '', 1)
         assert 'aeltere Version' in output, output
     left = {path: path.read_bytes() for path in root.rglob('*') if path.is_file()}
     assert left == before, set(left) ^ set(before)
@@ -152,7 +153,7 @@ def failing_self_test_changes_nothing(new: NewInstallation) -> None:
 def protected(new: NewInstallation) -> None:
     """The only program cannot be removed by a reset, and its archive cannot be used by another installation."""
     files, documents = new.program_files(), new.documents()
-    output = new.installer('--zuruecksetzen', code=1)
+    output = new.installer('--zuruecksetzen', code=6)
     assert 'kein Programm' in output, output
     second = new.root.with_name('Second')
     output = new.installer('--installieren', *new.folders, root=second, code=1)
