@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 
 FILE = 'archive_location.json'
+OWNER = 'ScanToPaperless.txt'      # in the archive folder; names the installation that files documents there
 DEFAULT = '01_Fertig'
 
 
@@ -43,10 +44,14 @@ def _read(root, _changed, _size):
     if _real(data['installation']) != _real(root):
         raise ArchiveLocationError(f'Der Archivordner gehoert zu einer anderen Installation ({data["installation"]}). '
                                    'Es wird nichts veraendert.')
-    archive, installation = _real(data['archive']), _real(root)
+    _check(root, data['archive'])
+    return Path(data['archive'])
+
+
+def _check(root, archive):
+    archive, installation = _real(archive), _real(root)
     if archive.parent == archive or archive.is_relative_to(installation) or installation.is_relative_to(archive):
         raise ArchiveLocationError('Der Archivordner muss ein eigener Ordner ausserhalb der Installation sein')
-    return Path(data['archive'])
 
 
 def is_separate(root):
@@ -59,16 +64,68 @@ def problem(root):
         archive = folder(root)
         if not is_separate(root):
             return ''
-        if not archive.is_dir():
-            return f'Der Archivordner {archive} ist nicht erreichbar. Laufwerk pruefen oder den Ordner anlegen.'
-        if archive.stat().st_dev != Path(root).stat().st_dev:
-            return f'Der Archivordner {archive} muss auf demselben Laufwerk liegen wie die Installation.'
+        if text := _unusable(root, archive):
+            return text
         if any((Path(root) / DEFAULT).rglob('*.[pP][dD][fF]')):      # no search, check or backup would see them
             return (f'Im Ordner {DEFAULT} der Installation liegen noch Dokumente, das Archiv ist aber {archive}. '
                     'Diese Dokumente zuerst in denselben Unterordner des Archivs verschieben.')
     except (ArchiveLocationError, OSError) as exc:
         return str(exc)
     return ''
+
+
+def _unusable(root, archive):
+    if not archive.is_dir():
+        return f'Der Archivordner {archive} ist nicht erreichbar. Laufwerk pruefen oder den Ordner anlegen.'
+    if archive.stat().st_dev != Path(root).stat().st_dev:
+        return f'Der Archivordner {archive} muss auf demselben Laufwerk liegen wie die Installation.'
+    return ''
+
+
+def problem_for_new(root, archive):
+    """Why a new installation in `root` cannot use the folder `archive`, or ''. Changes nothing."""
+    root, archive = Path(root), Path(archive)
+    if not root.is_absolute() or not archive.is_absolute():
+        return 'Installation und Archivordner brauchen vollstaendige Pfade'
+    try:
+        _check(root, archive)
+        existing = next(p for p in (root, *root.parents) if p.exists())
+        if text := _unusable(existing, archive):
+            return text
+        if any((root / DEFAULT).rglob('*.[pP][dD][fF]')):
+            return (f'Im Ordner {root / DEFAULT} liegen schon Dokumente. '
+                    'Fuer eine neue Installation ein anderes Ziel waehlen.')
+        return _not_empty(root, archive)
+    except StopIteration:
+        return f'Das Laufwerk von {root} ist nicht erreichbar.'
+    except (ArchiveLocationError, OSError) as exc:
+        return str(exc)
+
+
+def _not_empty(root, archive):
+    found = {p.name for p in archive.iterdir()}
+    if OWNER in found:
+        owner = (archive / OWNER).read_text(encoding='utf-8-sig', errors='replace').strip()
+        if not owner or _real(owner) != _real(root):
+            return (f'Der Archivordner {archive} gehoert zu einer anderen Installation '
+                    f'({owner or "unbekannt"}, siehe {OWNER}).')
+    if others := sorted(found - {OWNER}):
+        return (f'Der Archivordner {archive} ist nicht leer (zum Beispiel {others[0]}); '
+                'eine neue Installation braucht einen leeren.')
+    return ''
+
+
+def write(root, archive):
+    """Name the archive folder of a new installation, and the installation in that folder.
+
+    `problem_for_new` has checked both.
+    """
+    (Path(archive) / OWNER).write_text(f'{root}\n', encoding='utf-8')
+    data = {'version': 1, 'installation': str(root), 'archive': str(archive)}
+    path = Path(root) / 'Programm' / FILE
+    temporary = path.with_name(FILE + '.new')
+    temporary.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
+    os.replace(temporary, path)
 
 
 def short_path(root, path):
