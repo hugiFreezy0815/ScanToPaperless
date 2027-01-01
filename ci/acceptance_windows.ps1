@@ -2,8 +2,8 @@
 .SYNOPSIS
   K24 acceptance test under Windows PowerShell 5.1, using synthetic data only.
 .DESCRIPTION
-  Exercises the delivered control script KI-Scan.ps1 (finding F05), the upgrade paths (W10) and a new installation (W11).
-  Run it from a tree created by materialize_versions.py.
+  Exercises the delivered control script KI-Scan.ps1 (finding F05) with a new installation and its updates, and the
+  installer without the script (W11). Run it from a checkout of the repository.
   Exit code 0 = all cases passed, 1 = at least one case failed.
 #>
 param(
@@ -15,16 +15,18 @@ $ErrorActionPreference = 'Stop'
 $env:PYTHONUTF8 = '1'
 $env:PYTHONIOENCODING = 'utf-8'
 $ciDirectory = $PSScriptRoot
-$treeDirectory = Split-Path -Parent $ciDirectory
 $packageDirectory = Join-Path $WorkDirectory 'pkg'
+$packageFiles = Join-Path $packageDirectory 'package'
 $production = Join-Path $WorkDirectory 'prod\KI-Scan'
-$testInstallation = Join-Path $WorkDirectory 'test\KI-Scan-Test'
+$testInstallation = Join-Path $WorkDirectory 'test\ScanToPaperless'
+$archive = Join-Path $WorkDirectory 'test\DigitalDocuments'
 $logDirectory = Join-Path $WorkDirectory 'prot'
 $reportDirectory = Join-Path $WorkDirectory 'bericht'
 [void][IO.Directory]::CreateDirectory($reportDirectory)
 $script:Results = New-Object 'System.Collections.Generic.List[string]'
 $script:Failures = 0
 $targetBuild = 'V480-K24-20261229'
+$olderBuild = 'V480-K24-20200101'      # see test_installations.py
 $script:RunNumber = 0
 
 function Add-Result([string]$Name, [bool]$Passed, [string]$Actual) {
@@ -35,10 +37,9 @@ function Add-Result([string]$Name, [bool]$Passed, [string]$Actual) {
 }
 
 function Get-InstalledBuild([string]$Root) {
-    # Builds up to K23 have the version in the file name. Finding both files is an error of the update.
-    $files = @(Get-ChildItem -Path (Join-Path $Root 'Programm\*') -Include 'ki_scan_base.py', 'ki_scan_base_v480.py')
-    if ($files.Count -ne 1) { return ('unclear: ' + $files.Count + ' base modules') }
-    $t = Select-String -LiteralPath $files[0].FullName -Pattern "^BUILD = '([^']+)'" | Select-Object -First 1
+    $file = Join-Path $Root 'Programm\ki_scan_base.py'
+    if (-not (Test-Path -LiteralPath $file)) { return 'not installed' }
+    $t = Select-String -LiteralPath $file -Pattern "^BUILD = '([^']+)'" | Select-Object -First 1
     if ($null -eq $t) { return '' }
     return $t.Matches[0].Groups[1].Value
 }
@@ -49,9 +50,24 @@ function Get-Snapshot([string]$Root, [string]$Filter = '*') {
     return ($lines -join "`n")
 }
 
+# All documents: filed ones in the separate archive, the others in the installation.
+function Get-Documents {
+    return (Get-Snapshot $archive '*.pdf') + "`n" + (Get-Snapshot $testInstallation '*.pdf')
+}
+
+# Runs a Python script of the ci folder and returns its exit code; the output goes to a file.
+function Invoke-Python([string]$Name, [string[]]$Arguments) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    & $Python -B (Join-Path $ciDirectory $Arguments[0]) @($Arguments | Select-Object -Skip 1) 2>&1 | ForEach-Object { [string]$_ } | Out-File -LiteralPath (Join-Path $reportDirectory $Name) -Encoding utf8
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    return $code
+}
+
 function Get-CommonArguments([string]$Target) {
     return @('-Zip', (Join-Path $packageDirectory 'KI-Scan-V480-K24.zip'), '-Ziel', $Target, '-Produktion', $production,
-             '-ProduktionBuild', 'V480-K14-20261220', '-Python', $Python, '-Arbeitsordner', (Join-Path $WorkDirectory 'ks'),
+             '-Python', $Python, '-Arbeitsordner', (Join-Path $WorkDirectory 'ks'),
              '-SicherungNach', (Join-Path $WorkDirectory 'sich'), '-Protokollordner', $logDirectory)
 }
 
@@ -119,12 +135,10 @@ function Get-ChildPython {
 Write-Host ('PowerShell ' + $PSVersionTable.PSVersion + ', ' + [Environment]::OSVersion.VersionString)
 & $Python -B (Join-Path $ciDirectory 'build_packages.py') $packageDirectory
 if ($LASTEXITCODE -ne 0) { throw 'Building the packages failed' }
-& $Python -B (Join-Path $ciDirectory 'setup_installations.py') $production 'k14'
-if ($LASTEXITCODE -ne 0) { throw 'Setting up production (K14) failed' }
-& $Python -B (Join-Path $ciDirectory 'setup_installations.py') $testInstallation 'k22'
-if ($LASTEXITCODE -ne 0) { throw 'Setting up the test installation (K22) failed' }
+& $Python -B (Join-Path $ciDirectory 'test_installations.py') 'old' $production
+if ($LASTEXITCODE -ne 0) { throw 'Setting up the old production failed' }
+[void][IO.Directory]::CreateDirectory($archive)
 $productionBefore = Get-Snapshot $production
-$archiveBefore = Get-Snapshot $testInstallation '*.pdf'
 Add-Result 'T00 Windows PowerShell 5.1' ($PSVersionTable.PSVersion.Major -eq 5) ([string]$PSVersionTable.PSVersion)
 
 # ---------------------------------------------------------------- T01/T02: two checks
@@ -152,18 +166,36 @@ foreach ($i in 1, 2) {
         if ($inOpenBlock) { $open += $line.Trim() }
     }
     $openIds = (@($open | ForEach-Object { ($_ -split ':')[0] }) -join ',')
-    Add-Result "T0$i open are exactly K23-F05, K22-W10, K22-W27" ($openIds -eq 'K23-F05,K22-W10,K22-W27') ($open -join ' | ')
+    Add-Result "T0$i open are exactly K23-F05, W11, K22-W27" ($openIds -eq 'K23-F05,W11,K22-W27') ($open -join ' | ')
     Add-Result "T0$i no step failed, character test passed" ((-not ($lines -match '^\d_\S+: fehlgeschlagen')) -and ($lines -match '^7_Zeichen_PowerShell_CMD: bestanden')) (($lines -match '^\d_') -join ' | ')
     Add-Result "T0$i verdict is incomplete and not releasable" ([bool]($lines -match '^GESAMT: UNVOLLSTAENDIG - nicht freigabefaehig')) (($lines -match '^GESAMT') -join '')
 }
 
-# ---------------------------------------------------------------- T03/T04: two test installations
+# ---------------------------------------------------------------- T03: new installation; T04: update
 $run = Invoke-Run 'Testinstallation'
-Add-Result 'T03 test installation K22 -> K24: exit code 0, build K24' (($run.Code -eq 0) -and ((Get-InstalledBuild $testInstallation) -eq $targetBuild)) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
+Add-Result 'T03 new installation without an archive folder: exit code 1, nothing created' (($run.Code -eq 1) -and ($run.Text -match '-Archiv') -and (-not (Test-Path -LiteralPath $testInstallation))) ([string]$run.Code)
+$run = Invoke-Run 'Testinstallation' ((Get-CommonArguments $testInstallation) + @('-Archiv', (Join-Path $production '01_Fertig')))
+Add-Result 'T03 archive folder in production: exit code 1, nothing created' (($run.Code -eq 1) -and (-not (Test-Path -LiteralPath $testInstallation))) ([string]$run.Code)
+$newArguments = (Get-CommonArguments $testInstallation) + @('-Archiv', $archive)
+$run = Invoke-Run 'Vorabcheck' $newArguments
+Add-Result 'T03 preliminary check of a new installation: exit code 0, nothing created' (($run.Code -eq 0) -and (-not (Test-Path -LiteralPath $testInstallation))) ([string]$run.Code)
+$run = Invoke-Run 'Testinstallation' $newArguments
+Add-Result 'T03 new installation: exit code 0, build K24' (($run.Code -eq 0) -and ((Get-InstalledBuild $testInstallation) -eq $targetBuild)) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
+$codes = @()
+foreach ($step in @(@('review', 'Maerz'), @('confirm', 'Maerz'), @('filed', 'April'))) {
+    $codes += Invoke-Python ('document-' + $step[0] + '.txt') @('process_document.py', $testInstallation, $step[0], $step[1])
+}
+Add-Result 'T03 the installed program files two documents in the archive folder' ((($codes -join ',') -eq '0,0,0') -and (@(Get-ChildItem -LiteralPath $archive -Recurse -File -Filter '*.pdf').Count -eq 2)) ($codes -join ',')
+$documentsBefore = Get-Documents
+$run = Invoke-Run 'Rueckstellung'
+Add-Result 'T03 reset of the only program: refused with exit code 1, program and documents unchanged' (($run.Code -eq 1) -and ($run.Text -match 'kein Programm') -and ($run.Text -match 'keine Installation geaendert') -and ((Get-InstalledBuild $testInstallation) -eq $targetBuild) -and ((Get-Documents) -eq $documentsBefore)) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
+
+$code = Invoke-Python 'older-build.txt' @('test_installations.py', 'older-build', $testInstallation)
+if (($code -ne 0) -or ((Get-InstalledBuild $testInstallation) -ne $olderBuild)) { throw 'Preparing the older build failed' }
 $known = @(Get-AllLogs)
 $run = Invoke-Run 'Testinstallation'
-Add-Result 'T04 second test installation: exit code 0, own log' (($run.Code -eq 0) -and (@(Get-NewLogs 'Testinstallation' $known).Count -eq 1)) ([string]$run.Code)
-Add-Result 'T04 archived PDFs and production unchanged' (((Get-Snapshot $testInstallation '*.pdf') -eq $archiveBefore) -and ((Get-Snapshot $production) -eq $productionBefore)) 'difference'
+Add-Result 'T04 update of an older build: exit code 0, build K24, own log' (($run.Code -eq 0) -and ((Get-InstalledBuild $testInstallation) -eq $targetBuild) -and (@(Get-NewLogs 'Testinstallation' $known).Count -eq 1)) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
+Add-Result 'T04 documents and production unchanged' (((Get-Documents) -eq $documentsBefore) -and ((Get-Snapshot $production) -eq $productionBefore)) 'difference'
 
 # ---------------------------------------------------------------- T05: concurrent reader; T06: forced write lock
 $known = @(Get-AllLogs)
@@ -224,9 +256,15 @@ Add-Result 'T08 modified package: exit code 1, nothing changed' (($run.Code -eq 
 $run = Invoke-Run 'Testinstallation' (Get-CommonArguments $production)
 Add-Result 'T09 production folder as target: exit code 1, production unchanged' (($run.Code -eq 1) -and ((Get-Snapshot $production) -eq $productionBefore)) ([string]$run.Code)
 
+$oldTest = Join-Path $WorkDirectory 'old\KI-Scan-Test'
+if ((Invoke-Python 'old-version.txt' @('test_installations.py', 'old', $oldTest)) -ne 0) { throw 'Setting up the old version failed' }
+$oldBefore = Get-Snapshot $oldTest
+$run = Invoke-Run 'Testinstallation' (Get-CommonArguments $oldTest)
+Add-Result 'T09 old version as target: exit code 1, old version unchanged' (($run.Code -eq 1) -and ($run.Text -match 'aeltere Version') -and ((Get-Snapshot $oldTest) -eq $oldBefore)) ([string]$run.Code)
+
 # ---------------------------------------------------------------- T10: rollback; T11: hard abort while staging
 $run = Invoke-Run 'Rueckstellung'
-Add-Result 'T10 rollback: exit code 0, build K22, archive unchanged' (($run.Code -eq 0) -and ((Get-InstalledBuild $testInstallation) -eq 'V480-K22-20261222') -and ((Get-Snapshot $testInstallation '*.pdf') -eq $archiveBefore)) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
+Add-Result 'T10 rollback: exit code 0, older build, archive unchanged' (($run.Code -eq 0) -and ((Get-InstalledBuild $testInstallation) -eq $olderBuild) -and ((Get-Documents) -eq $documentsBefore)) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
 
 $background = Start-Run 'Testinstallation'
 $staging = Join-Path $testInstallation 'Programm\.staging-v480'
@@ -239,27 +277,23 @@ foreach ($attempt in 1..3) {
 }
 $background.Process.WaitForExit()
 Add-Result 'T11 installation killed during its tests: exit code 2' ($reached -and ($background.Process.ExitCode -eq 2)) ('reached ' + $reached + ', code ' + $background.Process.ExitCode)
-Add-Result 'T11 previous build and archive preserved' (((Get-InstalledBuild $testInstallation) -eq 'V480-K22-20261222') -and ((Get-Snapshot $testInstallation '*.pdf') -eq $archiveBefore)) (Get-InstalledBuild $testInstallation)
+Add-Result 'T11 previous build and archive preserved' (((Get-InstalledBuild $testInstallation) -eq $olderBuild) -and ((Get-Documents) -eq $documentsBefore)) (Get-InstalledBuild $testInstallation)
 Start-Sleep -Seconds 3
 $run = Invoke-Run 'Testinstallation'
 Add-Result 'T11 next call detects the open operation: exit code 1 and points to rollback' (($run.Code -eq 1) -and ($run.Text -match 'Aktion Rueckstellung')) ([string]$run.Code)
 $run = Invoke-Run 'Rueckstellung'
-Add-Result 'T11 rollback after the abort: exit code 0, build K22' (($run.Code -eq 0) -and ((Get-InstalledBuild $testInstallation) -eq 'V480-K22-20261222')) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
+Add-Result 'T11 rollback after the abort: exit code 0, older build' (($run.Code -eq 0) -and ((Get-InstalledBuild $testInstallation) -eq $olderBuild)) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
 
 # ---------------------------------------------------------------- T12: hard abort in the middle of the switch
 $env:KI_SCAN_INSTALL_FEHLER = 'umschaltung:exit'
-$previous = $ErrorActionPreference
-$ErrorActionPreference = 'Continue'
-& $Python -B (Join-Path $ciDirectory 'install_step.py') (Join-Path $treeDirectory 'k24') 'install' $testInstallation 2>&1 | Out-File -LiteralPath (Join-Path $reportDirectory 'abort-during-switch.txt') -Encoding utf8
-$code = $LASTEXITCODE
-$ErrorActionPreference = $previous
+$code = Invoke-Python 'abort-during-switch.txt' @('install_step.py', $packageFiles, 'install', $testInstallation)
 Remove-Item Env:KI_SCAN_INSTALL_FEHLER
 $stateFile = Join-Path $testInstallation 'Programm\installation.state.json'
 Add-Result 'T12 abort in the middle of the switch produced' (($code -eq 9) -and (Test-Path -LiteralPath $stateFile)) ([string]$code)
 $run = Invoke-Run 'Rueckstellung'
-Add-Result 'T12 rollback restores K22: exit code 0' (($run.Code -eq 0) -and ((Get-InstalledBuild $testInstallation) -eq 'V480-K22-20261222') -and (-not (Test-Path -LiteralPath $stateFile))) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
+Add-Result 'T12 rollback restores the older build: exit code 0' (($run.Code -eq 0) -and ((Get-InstalledBuild $testInstallation) -eq $olderBuild) -and (-not (Test-Path -LiteralPath $stateFile))) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
 $run = Invoke-Run 'Testinstallation'
-Add-Result 'T12 repetition succeeds: exit code 0, build K24, archive unchanged' (($run.Code -eq 0) -and ((Get-InstalledBuild $testInstallation) -eq $targetBuild) -and ((Get-Snapshot $testInstallation '*.pdf') -eq $archiveBefore)) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
+Add-Result 'T12 repetition succeeds: exit code 0, build K24, archive unchanged' (($run.Code -eq 0) -and ((Get-InstalledBuild $testInstallation) -eq $targetBuild) -and ((Get-Documents) -eq $documentsBefore)) ('code ' + $run.Code + ', ' + (Get-InstalledBuild $testInstallation))
 
 # ---------------------------------------------------------------- T13: production changes during a run
 $foreignFile = Join-Path $production '01_Fertig\foreign.txt'
@@ -271,31 +305,12 @@ Remove-Item -LiteralPath $foreignFile
 Add-Result 'T13 change in production is reported: exit code 3' ($reached -and ($background.Process.ExitCode -eq 3)) ('code ' + $background.Process.ExitCode)
 Add-Result 'T13 production back in its initial state' ((Get-Snapshot $production) -eq $productionBefore) 'difference'
 
-# ---------------------------------------------------------------- W10: upgrade paths, each twice; failing self-test
-$env:KI_SCAN_PAKET = Join-Path $treeDirectory 'k24'
-$env:KI_SCAN_ARBEIT = Join-Path $WorkDirectory 'up'
-foreach ($case in @(@('k14', 'full'), @('k22', 'full'), @('k22', 'selftest-failure'), @('k23', 'quick'))) {
-    $name = $case[0] + '-' + $case[1]
-    $outputFile = Join-Path $reportDirectory "upgrade-$name.txt"
-    $previous = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    & $Python -B (Join-Path $ciDirectory 'upgrade_paths.py') $case[0] $case[1] 2>&1 | ForEach-Object { [string]$_ } | Out-File -LiteralPath $outputFile -Encoding utf8
-    $code = $LASTEXITCODE
-    $ErrorActionPreference = $previous
-    Add-Result "W10 upgrade path $name" ($code -eq 0) ((Get-Content -LiteralPath $outputFile -Tail 6) -join ' | ')
-}
-
-# ---------------------------------------------------------------- W11: new installation with its own archive folder
-$outputFile = Join-Path $reportDirectory 'new-installation.txt'
-$previous = $ErrorActionPreference
-$ErrorActionPreference = 'Continue'
-& $Python -B (Join-Path $ciDirectory 'new_installation.py') (Join-Path $treeDirectory 'k24') (Join-Path $WorkDirectory 'new') 'full' 2>&1 | ForEach-Object { [string]$_ } | Out-File -LiteralPath $outputFile -Encoding utf8
-$code = $LASTEXITCODE
-$ErrorActionPreference = $previous
-Add-Result 'W11 new installation, documents, update, rollback, backup' ($code -eq 0) ((Get-Content -LiteralPath $outputFile -Tail 6) -join ' | ')
+# ---------------------------------------------------------------- W11: the installer without the control script
+$code = Invoke-Python 'new-installation.txt' @('new_installation.py', $packageFiles, (Join-Path $WorkDirectory 'new'), 'full')
+Add-Result 'W11 new installation, documents, update, rollback, backup' ($code -eq 0) ((Get-Content -LiteralPath (Join-Path $reportDirectory 'new-installation.txt') -Tail 6) -join ' | ')
 
 # ---------------------------------------------------------------- Report
-if ($script:Failures -eq 0) { $verdict = 'F05, W10 and W11: all cases passed. K22-W27 (restart of the computer) stays open: overall result remains INCOMPLETE.' }
+if ($script:Failures -eq 0) { $verdict = 'F05 and W11: all cases passed. K22-W27 (restart of the computer) stays open: overall result remains INCOMPLETE.' }
 else { $verdict = "$($script:Failures) case(s) FAILED." }
 $report = @('KI-Scan K24 - Windows acceptance test, ' + (Get-Date -Format 'yyyy-MM-dd HH:mm'),
             'PowerShell ' + $PSVersionTable.PSVersion + ', ' + [Environment]::OSVersion.VersionString, '') + @($script:Results.ToArray()) + @('', $verdict)

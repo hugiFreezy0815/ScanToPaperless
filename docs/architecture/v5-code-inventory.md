@@ -55,7 +55,7 @@ The decision is spread over several places (motivation for #13):
 
 **File names:** since refactoring step 4 the names have no version. `ki_scan_base_v480` is now `ki_scan_base`, and so on;
 `archive_v4` became `archive_routing`, `ki_scan_gui_k15_v480` became `ki_scan_gui_archive` and `ki_scan_gui_k16_v480`
-became `ki_scan_gui_reanalysis`. The ADRs still use the old names. `RENAMED` in the installer is the complete list.
+became `ki_scan_gui_reanalysis`. The ADRs still use the old names. The commit history has the complete list.
 Removed modules are listed under the name they had.
 
 Reachability was computed from the import graph (static `import` statements) starting at the product entry points
@@ -165,14 +165,14 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 
 | File | Role | V5 decision |
 |---|---|---|
-| `Install_KI_Scan.py` (1287) | Install, migrate (`M480-01` … `M480-14`), backup, staging, rollback; ships `NEW_FILES` + `BASE_FILES` | **Change:** V5 migration (#15), hash manifest (#14) |
+| `Install_KI_Scan.py` (1287) | Install, migrate (`M480-01` … `M480-14`), backup, staging, rollback; ships `NEW_FILES` | **Change:** V5 migration (#15), hash manifest (#14) |
 | `KI-Scan.ps1` | Package check, test install, backup, rollback, measurement | **Change** for V5 |
 | `Selbsttest_KI_Scan.py`, `Selbsttest_K22.py`, `Selbsttest_K23.py`, `Selbsttest_Pruefbericht.py`, `Selbsttest_Diagnose.py`, `Selbsttest_Kategorien.json` | Regression tests with isolation guard (fails on any access to a real installation) | **Reuse**; extend for V5 |
 | `Pruefskript.py`, `Messlauf.py`, `Dauerlauf.py`, `Testdaten.py`, `Test_*.py` | Windows check, measurement against the real model, long-run, test data, focused regressions | **Reuse**; `Messlauf` is the basis of the #3 comparison |
 
 ### 3.8 Unused code
 
-All removed in refactoring step 3a. Since step 4 the update also removes the copies in upgraded installations.
+All removed in refactoring step 3a. Old installations are not updated (D-14).
 
 | Module | Finding | V5 decision |
 |---|---|---|

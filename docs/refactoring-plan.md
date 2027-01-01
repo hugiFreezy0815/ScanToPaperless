@@ -57,12 +57,6 @@ every push: start it by hand at the end of the step (see "Test levels" in the [R
         (now `windows` in `analysis_basics`). Step 3b is complete.
 
      `ki_scan_date_v46`, `ki_scan_names_v472`, `ki_scan_progress_v473` and `archive_v4` were kept and renamed in step 4.
-
-     **Rule for old files:** the installer compares every file in `BASE_FILES` with the installed copy and refuses
-     the upgrade if they differ (`preflight`). A deleted file leaves `BASE_FILES`. A file that has to be edited, for
-     example because a module it imports moves, goes from `BASE_FILES` to `NEW_FILES` in the same pull request. In both
-     cases its entry in `BASIS` (`Selbsttest_K22.py`) is removed. This is why the order is top down: bottom up,
-     every file above the folded layer would have to be edited first.
    - **Build name (done):** `main` has its own build ID `V480-K24-20261229`, package name and control script
      (now `KI-Scan.ps1`), because a rollback skips backups of the same build. The date is the day the ID was
      introduced. Give every package that is really installed a build ID of its own; `tests/unit/test_build_id.py`
@@ -72,15 +66,10 @@ every push: start it by hand at the end of the step (see "Test levels" in the [R
      (`ki_scan_base_v480` is now `ki_scan_base`). Three names say what the file does: `archive_routing` (was
      `archive_v4`), `ki_scan_gui_archive` (was `..._k15_v480`) and `ki_scan_gui_reanalysis` (was `..._k16_v480`).
      `Selbsttest_K22`, `Selbsttest_K23` and `Test_K18_T_Ordnervorschau` keep the name of the work package they test.
-   - The update backs up the files with old names (`RENAMED` in the installer) and the V4.6 to V4.7.3 files without a
-     successor (`REMOVED`), installs the new names and then removes the old ones. A rollback brings them back.
-     `ci/upgrade_paths.py` proves this for K14, K22 and K23, also for an update that is interrupted.
-   - A rollback to V4.7.3 uses the backup of the first V4.8 installer, which did not list every V4.7.3 file. The missing
-     ones, for example `ki_scan_control_v473`, come from the backup of the update that removed them.
-   - Use the K24 package for a rollback. The K23 package restores K23 as well, but does not know the new names and leaves
-     those files unused in the program folder. The next K24 update recognises this and cleans up. Never use the K23
-     package to go back to V4.7.3: it cannot bring back the files mentioned above. A rollback with the K24 package
-     repairs that.
+   - V5 does not update installations of V4.6 to K23 (D-14). The installer refuses such a folder and changes nothing in
+     it; V5 is installed in a folder of its own. `ci/new_installation.py` proves this.
+   - An update does not delete program files that a later package no longer has. The first V5 version that drops or renames
+     a file must add this, with a backup, so that a rollback brings the file back.
    - Start files (`KI-Scan-V480-*.cmd`, used by shortcuts) and data files in an installation (`ki_scan_v480.sqlite`,
      settings, learned rules) keep their names until step 5.
 5. Versioned data migration to English names: backup first, dry run, verification, rollback.

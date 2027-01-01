@@ -21,8 +21,6 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0  # older versions are taken from earlier commits
       - uses: actions/setup-python@v5
         with:
           python-version: '3.15'
@@ -48,13 +46,10 @@ jobs:
         run: |
           C:\kitest\venv\Scripts\python.exe -B tests\characterisation\k23_golden.py --check
           exit $LASTEXITCODE
-      - name: Lay out product versions
-        shell: powershell
-        run: C:\kitest\venv\Scripts\python.exe -B ci\materialize_versions.py C:\kitest\tree
       - name: Acceptance test (Windows PowerShell 5.1)
         shell: powershell
         run: |
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\kitest\tree\ci\acceptance_windows.ps1 -WorkDirectory C:\kitest -Python C:\kitest\venv\Scripts\python.exe
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File ci\acceptance_windows.ps1 -WorkDirectory C:\kitest -Python C:\kitest\venv\Scripts\python.exe
           exit $LASTEXITCODE
       - name: Publish the report as annotation
         if: always()

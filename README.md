@@ -67,7 +67,7 @@ not executed, so the result is not releasable.
 |---|---|---|---|
 | 1 Quick | `checks` | every pull request, every push to `main` | Lint, unit tests, golden results on Linux and Windows, reference report |
 | 2 Regression | `windows-regression` | pull requests that change `src/`, `tests/regression/`, `tools/`, `installer/` or `ci/` | A new installation with documents, update and rollback; regression suite once on Windows |
-| 3 Full | `windows-acceptance` | by hand, and for every version tag (`v…`) | Full technical check, installation, upgrade paths, rollback, aborted installations (about 70 minutes) |
+| 3 Full | `windows-acceptance` | by hand, and for every version tag (`v…`) | Full technical check, new installation, update, rollback and aborted installations with the control script (about 70 minutes) |
 
 Level 3 is **required** before a new version, at the end of each refactoring step, and before merging a change to
 `installer/` or `ci/`. Start it under *Actions → windows-acceptance → Run workflow* and select the branch.

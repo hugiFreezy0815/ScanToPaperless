@@ -1480,7 +1480,7 @@ def extra_tests(base, scan, core, rules, ocr, model):
     # Einstellungen und Migration der Werte
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
         (Path(t) / 'Programm').mkdir()
-        (Path(t) / 'Programm' / 'ki_scan_v473_einstellungen.json').write_text(json.dumps({'modell_strategie': 'nur_27b', 'cpu_threads': 6}))
+        (Path(t) / 'Programm' / 'ki_scan_v480_einstellungen.json').write_text(json.dumps({'modell_strategie': 'nur_27b', 'cpu_threads': 6}))
         s = base.load_settings(t)
         assert s['modell_strategie'] == 'nur_27b' and s['cpu_threads'] == 6 and s['ocr_strategie'] == 'immer_neu' and s['abkuerzungen'] is False
         try:
@@ -1488,7 +1488,7 @@ def extra_tests(base, scan, core, rules, ocr, model):
             raise AssertionError
         except base.SettingsError:
             pass
-    ok('F111/F89', 'Einstellungen: V4.7.3-Werte uebernommen, neue Schalter mit Standardwerten, ungueltige Werte abgelehnt')
+    ok('F111/F89', 'Einstellungen: vorhandene Werte uebernommen, neue Schalter mit Standardwerten, ungueltige Werte abgelehnt')
 
 
 
@@ -4322,7 +4322,7 @@ def k20_tests(base, scan, core, rules, portable):
     namen = re.compile(r'korvi|\b4kt\b|von moos|\bvw\b|volkswagen|mercedes|\bubs\b|raiffeisen|postfinance|swisscom|sunrise|sanitas|'
                        r'helsana|swica|mobiliar\b|\baxa\b|allianz|helvetia|baloise|r[u\u00fc]bendorf', re.I)
     funde = []
-    liste = sorted(f for f in inst.NEW_FILES + inst.BASE_FILES + [installer.name] if f.endswith('.py')
+    liste = sorted(f for f in inst.NEW_FILES + [installer.name] if f.endswith('.py')
                    and not f.startswith('Selbsttest')) if inst else []
     for p in (HERE / f for f in liste):          # nur ausgelieferte Dateien, keine Altbestaende im Programmordner
         tree = ast.parse(p.read_text(encoding='utf-8-sig'))

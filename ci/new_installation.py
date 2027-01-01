@@ -10,16 +10,15 @@ the installed program files, the text recognition and the published files.
 import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+import test_installations as installations
+
 CI = Path(__file__).resolve().parent
-MODELS = ('qwen3.5/9b', 'qwen3.5/27b')
-OLD_BUILD = 'V480-K24-20200101'
-PHASES = ('umschaltung', 'entfernen', 'migration')
+PHASES = ('umschaltung', 'migration')
 SENDER = 'Musterkasse Beispielstadt'
 FAULT = 'KI_SCAN_INSTALL_FEHLER'
 
@@ -35,8 +34,7 @@ class NewInstallation:
         self.archive = folder / 'DigitalDocuments'
         self.models = folder / 'Ollama'
         self.archive.mkdir(parents=True)
-        for model in MODELS:
-            (self.models / 'Modelle/manifests/registry.ollama.ai/library' / model).mkdir(parents=True)
+        installations.create_models(self.models)
 
     def installer(self, action: str, *options: str, root: Path | None = None, code: int = 0) -> str:
         """The command that a user enters."""
@@ -91,16 +89,21 @@ class NewInstallation:
         self.process('start-check', '-')
 
     def build(self) -> str:
-        text = (self.program / 'ki_scan_base.py').read_text(encoding='utf-8')
-        return re.search(r"^BUILD = '([^']+)'", text, re.MULTILINE)[1]
+        return installations.installed_build(self.root)
 
-    def pretend_older_build(self) -> None:
-        """Installations of V5 are updated from an older V5 build. There is none yet, so change the installed one."""
-        base = self.program / 'ki_scan_base.py'
-        text = base.read_text(encoding='utf-8')
-        base.write_text(text.replace(f"BUILD = '{self.build()}'", f"BUILD = '{OLD_BUILD}'"), encoding='utf-8')
-        (self.program / 'set_aside.py').write_text('# older version\n', encoding='utf-8')
-        assert self.build() == OLD_BUILD
+
+def old_version_is_not_touched(new: NewInstallation) -> None:
+    root = new.root.parent / 'KI-Scan'
+    installations.create_old_version(root)
+    before = {path: path.read_bytes() for path in root.rglob('*') if path.is_file()}
+    installer = str(new.package / 'Install_KI_Scan.py')
+    backup = ('--vollsicherung', str(root.with_name('old backup')))
+    for action in (('--installieren',), ('--zuruecksetzen',), ('--startdateien',), backup):
+        output = new._run([installer, *action, '--ziel', str(root)], '', 1)
+        assert 'aeltere Version' in output, output
+    left = {path: path.read_bytes() for path in root.rglob('*') if path.is_file()}
+    assert left == before, set(left) ^ set(before)
+    print('OK: an old version is refused and stays unchanged')
 
 
 def refused_without_archive(new: NewInstallation) -> None:
@@ -133,10 +136,24 @@ def file_documents(new: NewInstallation) -> None:
     print('OK: first document confirmed, the next one of the same sender filed automatically')
 
 
+def failing_self_test_changes_nothing(new: NewInstallation) -> None:
+    broken = new.root.parent / 'package with a failing test'
+    shutil.copytree(new.package, broken)
+    test = broken / 'Selbsttest_Diagnose.py'
+    test.write_text('raise SystemExit("deliberate test failure")\n', encoding='utf-8')
+    (broken / 'Selbsttest_KI_Scan.py').write_text('print("skipped")\n', encoding='utf-8')
+    before = new.program_files()
+    output = new._run([str(broken / 'Install_KI_Scan.py'), '--installieren', '--ziel', str(new.root)], '', 1)
+    assert 'deliberate test failure' in output, output[-3000:]
+    assert new.program_files() == before
+    new.check()
+    print('OK: failing self-test aborted the update without changing it')
+
+
 def protected(new: NewInstallation) -> None:
     """The only program cannot be removed by a reset, and its archive cannot be used by another installation."""
     files, documents = new.program_files(), new.documents()
-    output = new.installer('--zuruecksetzen', code=1)
+    output = new.installer('--zuruecksetzen', code=6)
     assert 'kein Programm' in output, output
     second = new.root.with_name('Second')
     output = new.installer('--installieren', *new.folders, root=second, code=1)
@@ -148,12 +165,13 @@ def protected(new: NewInstallation) -> None:
 
 def update_and_roll_back(new: NewInstallation) -> None:
     build = new.build()
-    new.pretend_older_build()
+    installations.pretend_older_build(new.root)
+    failing_self_test_changes_nothing(new)
     files, documents = new.program_files(), new.documents()
     for phase in PHASES:
         new.step('install', fault=phase + ':exit', code=9)
         assert new.program_files() != files, phase
-        new.step('rollback_latest')
+        new.step('rollback')
         assert new.program_files() == files, phase
     new.step('install')
     assert new.build() == build
@@ -161,13 +179,13 @@ def update_and_roll_back(new: NewInstallation) -> None:
     assert new.documents() == documents
     new.process('filed', 'Mai')
     documents = new.documents()
-    new.step('rollback_latest')
-    assert new.build() == OLD_BUILD
+    new.step('rollback')
+    assert new.build() == installations.OLD_BUILD
     assert new.documents() == documents, 'the rollback of the program changed documents'
     new.step('install')
     new.check()
     assert new.documents() == documents
-    print('OK: update interrupted in three phases and undone, updated, rolled back, updated again; all documents kept')
+    print('OK: update interrupted in two phases and undone, updated, rolled back, updated again; all documents kept')
 
 
 def back_up(new: NewInstallation) -> None:
@@ -180,6 +198,7 @@ def back_up(new: NewInstallation) -> None:
 
 def main(package: str, work: str, mode: str) -> None:
     new = NewInstallation(Path(package).resolve(), Path(work).resolve())
+    old_version_is_not_touched(new)
     refused_without_archive(new)
     install(new, mode)
     file_documents(new)

@@ -4,7 +4,7 @@ Verarbeitet dieselben elf synthetischen Monatsabrechnungen (Januar bis Oktober A
 mit jedem angegebenen Programmpaket, je einmal ohne und einmal mit bestaetigter Regel, jeweils aus gleichem Ausgangsstand
 und mit entladenen Modellen. Es wird nur in neuen Temp-Ordnern gearbeitet; keine Installation wird veraendert.
 
-  python -B Messlauf.py --paket ORDNER_K22 --paket ORDNER_K23 --ausgabe ORDNER
+  python -B Messlauf.py --paket ORDNER [--paket ORDNER_2 zum Vergleich] --ausgabe ORDNER
       [--ollama ORDNER]          Ollama-Ordner (Programm\\ollama.exe, Modelle); ohne: laufendes Ollama verwenden
       [--installation ORDNER]    Kategorien, Einstellungen und Ollama-Ordner dieser Installation verwenden (nur lesen)
       [--einstellungen DATEI]    ki_scan_v480_einstellungen.json (gleiche OCR- und Modelleinstellungen)
@@ -19,8 +19,6 @@ Exitcode: 0 = alle Laeufe vollstaendig, jedes Dokument entspricht der Referenz u
           1 = mindestens eine Abweichung oder ein unvollstaendiger Lauf (Einzelheiten im Bericht).
 """
 import argparse
-import importlib.abc
-import importlib.util
 import json
 import logging
 import os
@@ -216,33 +214,10 @@ def zuordnen(root, arc, pymupdf):
     return dokumente, belegt
 
 
-class AlteNamen(importlib.abc.MetaPathFinder, importlib.abc.Loader):
-    """Loads the modules of a package up to K23 under their present names.
-
-    Without this, a present name would not be found in the old package but next to this script, and the run would
-    silently measure the wrong package.
-    """
-
-    def __init__(self, paket):
-        import Install_KI_Scan as installer
-        self.namen = {Path(neu).stem: Path(alt).stem for alt, neu in installer.RENAMED.items() if (Path(paket) / alt).is_file()}
-
-    def find_spec(self, name, path=None, target=None):
-        return importlib.util.spec_from_loader(name, self) if name in self.namen else None
-
-    def create_module(self, spec):
-        return importlib.import_module(self.namen[spec.name])
-
-    def exec_module(self, module):
-        pass                                                 # already executed under its old name
-
-
 def einzeln(paket, regel, ziel, simuliert, einstellungen, kategorien=None, tessdata=None):
     sys.path.insert(0, str(Path(paket).resolve()))          # Module des zu messenden Pakets
     sys.path.append(str(HIER))                              # nur fuer die synthetischen Dokumente und die Simulation
-    alte = AlteNamen(paket)
-    sys.meta_path.insert(0, alte)
-    testkategorien = Path(paket) / (alte.namen.get('Selbsttest_Kategorien', 'Selbsttest_Kategorien') + '.json')
+    testkategorien = Path(paket) / 'Selbsttest_Kategorien.json'
     with tempfile.TemporaryDirectory(prefix='KI-Scan-Messlauf-', ignore_cleanup_errors=True) as tmp:
         root = Path(tmp) / 'KI-Scan'
         for name in ('00_Eingang', '01_Fertig', '02_Pruefen', '03_Originale', '04_Protokolle', '05_Temp', 'Programm'):

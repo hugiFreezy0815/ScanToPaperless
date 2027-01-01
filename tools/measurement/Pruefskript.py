@@ -37,7 +37,7 @@ PFLICHT = ('K18-T', 'K22-W01', 'K22-W02', 'K22-W03', 'K22-W04', 'K22-W05', 'K22-
            'K23-F03-TEXTEBENE', 'K23-F03-OCR', 'K23-F11-ZUSTAND', 'K23-F11-ABBRUCH', 'K23-F11-GUI')
 AUSSERHALB = (('K23-F05', 'Windows-Skript unter Windows PowerShell 5.1: zwei Laeufe, erzwungene Sperre, Abbruch, Exitcodes',
                'Windows-Abnahmetest der Entwicklung'),
-              ('K22-W10', 'Upgradewege aus aelteren Staenden auf K23, je zweimal', 'Windows-Abnahmetest der Entwicklung'),
+              ('W11', 'Neue Installation, Update, Unterbruch, Ruecknahme und Sicherung', 'Windows-Abnahmetest der Entwicklung'),
               ('K22-W27', 'Neustart des Rechners waehrend der Verarbeitung', 'nur von Hand auf einem Testrechner'))
 
 

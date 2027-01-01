@@ -305,5 +305,6 @@ documents are archived newly with it.
 - The checks that protect originals and prevent the loss of data stay.
 
 **Carried out so far:** a new installation always has its own archive folder, with sender folders, the filing rules
-of #13 and the list of document types turned on. `ci/new_installation.py` tests its whole life on Windows. **Proposed next:** remove the category folders in `01_Fertig` and the upgrades from old versions, together with
-the tests that only describe them.
+of #13 and the list of document types turned on. `ci/new_installation.py` tests its whole life on Windows. The installer no longer updates V4.6 to K23: it refuses such a
+folder without writing to it, and an installation without its own archive folder. **Next:** remove the category folders
+in `01_Fertig`, together with the tests that only describe them.

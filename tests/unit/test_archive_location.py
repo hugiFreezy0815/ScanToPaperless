@@ -174,6 +174,7 @@ class LocationTest(Base):
         self.assertIn('ein anderes Ziel', self.location.problem_for_new(old, self.documents))
 
     def test_reset_never_removes_the_only_program(self) -> None:
+        (self.root / 'Programm' / 'ki_scan_base.py').write_text("BUILD = 'installed'\n", encoding='utf-8')
         backups = self.root / 'Sicherungen'
         for number, before in enumerate(('neu', 'V4.8.0'), 1):
             backup = backups / f'V480-Installation-{number}'
@@ -181,15 +182,15 @@ class LocationTest(Base):
             (backup / 'manifest.json').write_text(json.dumps(
                 {'version_vorher': before, 'build_vorher': '', 'dateien': {}}), encoding='utf-8')
             files = sorted(self.root.rglob('*'))
-            with patch.object(self.installer, 'restore') as restore, patch.object(self.installer, 'restore_unlisted'):
+            with patch.object(self.installer, 'restore') as restore:
                 if before == 'neu':
                     with self.assertRaisesRegex(self.installer.InstallError, 'kein Programm'):
-                        self.installer._rollback(self.root, print, None, False)
+                        self.installer._rollback(self.root, print, None)
                     restore.assert_not_called()
                     self.assertEqual(sorted(self.root.rglob('*')), files)
                 else:       # after an update: back to the program before it
                     with contextlib.redirect_stdout(io.StringIO()):
-                        self.installer._rollback(self.root, print, None, False)
+                        self.installer._rollback(self.root, print, None)
                     self.assertEqual(restore.call_args.args[1], backup)
 
     def test_new_installation_uses_existing_models(self) -> None:
@@ -199,6 +200,19 @@ class LocationTest(Base):
         for model in self.installer.MODELS:
             (models / 'Modelle' / 'manifests' / 'registry.ollama.ai' / 'library' / model).mkdir(parents=True)
         self.assertNotIn('KI-Modelle fehlen', self.new_installation(*archive, '--ollama', str(models))[1])
+
+    def test_inventory_covers_the_archive_folder(self) -> None:
+        (self.documents / 'Muster').mkdir()
+        pdf = self.documents / 'Muster' / 'a.pdf'
+        pdf.write_bytes(b'x')
+        before = self.installer.inventar(self.root)
+        self.assertIn('(Archivordner)/Muster/a.pdf', before)
+        pdf.unlink()
+        missing = self.installer.archive_compare(before, self.installer.inventar(self.root))['fehlt']
+        self.assertEqual(missing, ['(Archivordner)/Muster/a.pdf'])
+        shutil.rmtree(self.documents)
+        with self.assertRaises(self.installer.InstallError):
+            self.installer.inventar(self.root)
 
     def test_interrupted_write_leaves_no_damaged_file(self) -> None:
         path = self.root / 'Programm' / 'new.json'

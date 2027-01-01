@@ -1429,21 +1429,6 @@ def w11(base, fx):
                      'Fremdschluesseln, Volltextsuche und Hashes; spaetere Scans bleiben; Neuaufbau behaelt Entscheidungen')
 
 
-# Auslieferungsstand der Basisdateien (seit V4.7.3 unveraendert; der Installer bricht bei Abweichung ab)
-BASIS = {'archive_routing.py': 'f332c554a136275d', 'ki_scan_date.py': 'f81b79d0768e3308'}
-
-
-def basisdateien(base, fx):
-    abweichend = []
-    for name, erwartet in BASIS.items():
-        if (HIER / name).is_file():
-            text = (HIER / name).read_bytes().decode('utf-8-sig').replace('\r\n', '\n').replace('\r', '\n')
-            if hashlib.sha256(text.encode('utf-8')).hexdigest()[:16] != erwartet:
-                abweichend.append(name)
-    assert not abweichend, ('Basisdateien veraendert - Upgrade wuerde abbrechen', abweichend)
-    fx.ok('K22-W10-BASIS', f'{len(BASIS)} Basisdateien entsprechen dem Auslieferungsstand (Upgrade von jeder V4.8.0 moeglich)')
-
-
 SPITAL = """Kantonsspital Beispielstadt
 Klinik fuer Innere Medizin
 Brauerstrasse 15
@@ -2205,7 +2190,6 @@ def anzeige_vorhanden():
 
 
 def run(base, fx):
-    basisdateien(base, fx)
     w13_rollen(base, fx)
     w14_kategorien(base, fx)
     w15_nur_datum(base, fx)

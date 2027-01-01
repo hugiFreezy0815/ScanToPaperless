@@ -57,7 +57,7 @@ def main():
         assert code == 0 and schluss(text) == 'GESAMT: vollstaendig bestanden', (code, text[-1500:])
         code, text = lauf_mit(tmp, 'ausserhalb')
         assert code == 4 and 'UNVOLLSTAENDIG - nicht freigabefaehig (3 ' in schluss(text), (code, text[-1500:])
-        assert all(k in text for k in ('K23-F05', 'K22-W10', 'K22-W27')), text[-1500:]
+        assert all(k in text for k in ('K23-F05', 'W11', 'K22-W27')), text[-1500:]
         print('  [K23-PRUEF-1] Vollstaendig nur ohne offene Punkte; F05, W10, W27 stehen sonst als offen (Exitcode 4)')
 
         ohne_ocr = VOLL.replace('[K23-F03-OCR] bestanden', '[K23-F03-OCR] NICHT GEPRUEFT - Tesseract nicht gefunden')

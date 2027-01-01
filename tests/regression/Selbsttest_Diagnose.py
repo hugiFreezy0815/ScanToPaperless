@@ -39,7 +39,7 @@ def write_root(root, today, with_config=True):
             'wohnen_telekom': {'path': ['Wohnen', 'Telekommunikation', '{entity}'], 'entity': 'provider'},
             'Hans Meier Privat': {'path': ['X'], 'entity': None}}, 'aliases': {'wohnen_telekom': {'EWB Hans': 'EWB'}},
             'shared_auto_aliases': {'Korvi 4KT': 'Korvi-4KT'}}), encoding='utf-8')
-        (root / 'Programm/ki_scan_v473_einstellungen.json').write_text(json.dumps({
+        (root / 'Programm/ki_scan_v480_einstellungen.json').write_text(json.dumps({
             'modell_strategie': 'nur_27b', 'cpu_threads': 'auto', 'kategorie_unsicher': 'Hans Meier', 'leere_seiten_entfernen': False}), encoding='utf-8')
     (root / 'Programm/ki_scan.py').write_text('#', encoding='utf-8')
     (root / 'Programm/ki_scan_Hans_Meier.py').write_text('#', encoding='utf-8')  # Programmname mit Grossbuchstaben -> nicht erlaubt
@@ -268,7 +268,7 @@ def k15_tests(today):
             'u_1': {'haupt': 'Gesundheit', 'name': 'Dr. med. Weber Diabetes', 'ordner': 'Diabetes-Weber'},
             'u_2': {'haupt': 'Finanzen', 'name': 'Kontoauszug Hans', 'aktiv': False},
             'u_3': {'haupt': 'Finanzen', 'name': 'Patient', 'ersetzt_durch': 'u_1'}}}))
-        (prog / 'ki_scan_v473_einstellungen.json').write_text(_j.dumps({
+        (prog / 'ki_scan_v480_einstellungen.json').write_text(_j.dumps({
             'modell_strategie': '9b_dann_27b', 'regeln_direkt': True, 'unterkategorien_automatisch': False,
             'freigegebene_hauptkategorien': ['Gesundheit Hans Meier'], 'ki_kandidaten_max': 45, 'abgleich_intervall': 60}))
         data = d.build(root, 7)

@@ -38,16 +38,9 @@ class BuildId(unittest.TestCase):
         self.assertEqual(value(REPOSITORY / 'installer' / 'Install_KI_Scan.py', r"^BUILD = '([^']+)'"), self.build)
         self.assertEqual(value(CONTROL_SCRIPT, r"^\$NeuerBuild = '([^']+)'"), self.build)
         self.assertEqual(value(REPOSITORY / 'ci' / 'acceptance_windows.ps1', r"^\$targetBuild = '([^']+)'"), self.build)
-        short = value(REPOSITORY / 'ci' / 'upgrade_paths.py', r"^TARGET_BUILD = '([^']+)'")
-        self.assertEqual(short, self.build.rpartition('-')[0])
 
     def test_build_id_differs_from_released_builds(self) -> None:
         self.assertNotIn(self.build, RELEASED_BUILDS)
-
-    def test_control_script_accepts_released_builds_and_itself(self) -> None:
-        allowed = re.findall(r"'([^']+)'", value(CONTROL_SCRIPT, r'^\$Ausgangsbuilds = @\(([^)]*)\)'))
-        for build in (*RELEASED_BUILDS, self.build):
-            self.assertIn(build, allowed)
 
     def test_same_package_name_everywhere(self) -> None:
         name = value(CONTROL_SCRIPT, r"^\$Paketname = '([^']+)'")
