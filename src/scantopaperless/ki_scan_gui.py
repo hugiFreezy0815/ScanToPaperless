@@ -1093,14 +1093,6 @@ class App(DocumentTypesTab, NameTemplateRow, SenderFoldersBox, SetAsideButtons, 
         for col, (text, action) in enumerate((('A ist derselbe Aussteller wie B', 'gleich'), ('A und B sind verschieden', 'getrennt'),
                                               ('A umbenennen in B', 'umbenennen')), 2):
             ttk.Button(form, text=text, command=lambda a=action: self.register(a)).grid(row=0, column=col, padx=3)
-        folders = ttk.LabelFrame(f, text='Archivordner zusammenfuehren (nur bestaetigt identische Aussteller)', padding=6)
-        folders.pack(fill='x')
-        self.merge_src, self.merge_dst = tk.StringVar(), tk.StringVar()
-        for row, (label, var) in enumerate((('Quelle', self.merge_src), ('Ziel', self.merge_dst))):
-            ttk.Label(folders, text=label).grid(row=row, column=0)
-            ttk.Entry(folders, textvariable=var, width=90).grid(row=row, column=1)
-            ttk.Button(folders, text='...', command=lambda v=var: v.set(filedialog.askdirectory(initialdir=archive_location.folder(ROOT)) or v.get())).grid(row=row, column=2)
-        ttk.Button(folders, text='Vorschau und Zusammenfuehren', command=self.merge).grid(row=0, column=3, rowspan=2, padx=6)
 
     def load_register(self):
         reg = names.Registry.load(PROGRAM / base.NAMES_FILE)
@@ -1114,41 +1106,6 @@ class App(DocumentTypesTab, NameTemplateRow, SenderFoldersBox, SetAsideButtons, 
         try:
             actions.register_action(ROOT, action, a, b)
             self.load_register()
-        except Exception as exc:
-            self.error(exc)
-
-    def merge(self):
-        """K18 (P0-01): Die angezeigte und bestaetigte Vorschau wird unveraendert ausgefuehrt."""
-        try:
-            preview = actions.merge_preview(ROOT, self.merge_src.get(), self.merge_dst.get())
-            lines = []
-            for p in preview:
-                if p['identisch_vorhanden']:
-                    line = 'identisch vorhanden (nicht doppelt)'
-                    if p['xmp_ziel']:
-                        line += '; Angaben der Zieldatei werden an die Ablage angepasst'
-                elif p['ausgeschlossen']:
-                    line = 'gesperrt: ' + p['ausgeschlossen']
-                else:
-                    line = 'Kollision -> ' + p['ziel'] if p['kollision'] else 'verschieben'
-                lines.append(f"{p['datei'].name}: {line}")
-            text = '\n'.join(lines) or 'Keine Dateien'
-            if actions.merge_blocked(preview):
-                messagebox.showwarning('Zusammenfuehren nicht moeglich', text)
-                return
-            if not messagebox.askyesno('Zusammenfuehren', text + '\n\nAusfuehren? (rueckgaengig moeglich)'):
-                return
-            r = actions.merge_execute(ROOT, preview)
-            msg = (f"{r['verschoben']} verschoben, {r['duplikate']} identisch vorhanden (nicht doppelt), "
-                   f"{r['xmp_korrigiert']} Zieldatei(en) angepasst.\nAbschliessende Konsistenzpruefung ohne Befund.")
-            if r['weitere_abweichend']:
-                msg += (f"\nHinweis: {r['weitere_abweichend']} weitere Datei(en) im Zielordner nennen im XMP einen anderen Ordner "
-                        '(nicht Teil dieses Vorgangs; Archiv neu analysieren -> Konsistenzpruefung).')
-            messagebox.showinfo('Zusammenfuehren', msg)
-        except actions.VorschauVeraltet as exc:
-            messagebox.showwarning('Vorschau veraltet', 'Der Bestand entspricht nicht mehr der angezeigten Vorschau. Das '
-                                   'Zusammenfuehren wurde abgebrochen, es wurde nichts veraendert. Bitte erneut '
-                                   '"Vorschau und Zusammenfuehren" waehlen.\n\n' + str(exc))
         except Exception as exc:
             self.error(exc)
 

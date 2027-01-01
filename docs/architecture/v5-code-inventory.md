@@ -44,8 +44,7 @@ The decision is spread over several places (motivation for #13):
 
 - `row['status']` not in `core.VALID` (AI/cross-check result) → review (`ki_scan.analyse_steps`, line ≈527).
 - `category_status == 'PENDING'` or `archiveStatus == 'pending'` → review with code `KATEGORIE_OFFEN`
-  (`ki_scan.destination`); alternative setting `kategorie_unsicher = 'absender_ordner'` files into
-  `01_Fertig/Unsortiert/<Sender>`.
+  (`ki_scan.destination`). In V5 the category never blocks (D-03).
 - `row['freigabe']` set by later checks, e.g. `DOKUMENTART_NICHT_BELEGT`, `PFAD_ZU_LANG` → review.
 - A missing date does **not** block: the document is filed with the placeholder prefix `0000-00-00_` and added to
   the supplement list (`supplement_add`; reason is the date code, e.g. `DATUM_KEINE_KANDIDATEN`, else `DATUM_OFFEN`); the XMP date stays empty with status `DATE_PENDING`
@@ -101,20 +100,20 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `possible_duplicates` | 77 | Compares a document with filed documents of the same date and sender; nearly the same text sends it to review with the name of the filed document | **Reuse** | #4, #13 |
 | `history` | 535 | Decision history in the program database: per run and field the value, status, source, candidates, check and correction; restored from the journals if the database is lost | **Reuse** | #5 |
 | `document_types` | 260 | Controlled list of document types with synonyms and the period rule; maps the AI's words to one entry or to review. On in a new installation, elsewhere off until turned on, because rules of a V4.8 archive use free texts | **Reuse** | #6 |
-| `archive_location` | 125 | Where the filed documents are: `01_Fertig` or a separate folder (D-06), with the checks that protect it | **Reuse** | #8 |
-| `sender_folders` | 248 | One readable folder per sender, optionally per year, and the register that keeps it stable (ADR-0004); category as metadata | **Reuse** | #8 |
+| `archive_location` | 120 | Where the filed documents are: `01_Fertig` or a separate folder (D-06), with the checks that protect it | **Reuse** | #8 |
+| `sender_folders` | 242 | One readable folder per sender, optionally per year, and the register that keeps it stable (ADR-0004); category as metadata | **Reuse** | #8 |
 | `sender_folder_move` | 61 | Moves filed documents on request after a new short name or a change of the year option | **Reuse** | #8 |
-| `sender_folders_gui` | 87 | Buttons for the sender folders | **Reuse** | #8 |
+| `sender_folders_gui` | 85 | Buttons for the sender folders | **Reuse** | #8 |
 | `pdf_fields` | 42 | Cleaned metadata values and the standard PDF fields (title, author, subject, keywords) | **Reuse** | #8, #14 |
 | `name_template` | 87 | Template for the last part of a file name (document type, subject, fixed words), and the longest path | **Reuse** | #8 |
 | `name_template_gui` | 51 | Template with a preview while typing, and the longest path | **Reuse** | #8 |
 | `stored_file` | 25 | Compares a stored file with the approved folder and name; a difference goes to review or undoes the correction; after an interrupted run it is only reported | **Reuse** | #8 |
-| `filing_decision` | 58 | The rules that decide whether a document is filed automatically or goes to review, without side effects; for a separate archive | **Reuse** | #13 |
+| `filing_decision` | 58 | The rules that decide whether a document is filed automatically or goes to review, without side effects | **Reuse** | #13 |
 | `hidden_text` | 149 | Finds text that the program reads but a person cannot see; on pictures by comparing the used values with the text recognition | **Reuse** | #13, #7 |
 | `set_aside` | 46 | Takes a document out of review without filing it, with a reason; can be undone | **Reuse** | #9, #4 |
 | `set_aside_gui` | 49 | Its buttons on the review tab, and the one that opens the document to compare with | **Reuse** | #9 |
-| `category_review` | 64 | Confirms or changes the category of filed documents in a separate archive; changes the metadata only | **Reuse** | #9 |
-| `category_review_gui` | 100 | Its window, opened from the tab for additions | **Reuse** | #9 |
+| `category_review` | 64 | Confirms or changes the category of filed documents; changes the metadata only | **Reuse** | #9 |
+| `category_review_gui` | 98 | Its window, opened from the tab for additions | **Reuse** | #9 |
 | `document_types_gui` | 113 | Tab to edit the list | **Reuse** | #6 |
 | `ki_scan_text_v46` | 81 | Text windows; moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_date` | 91 | Date evidence recognition | **Reuse** | #6 |
@@ -209,8 +208,8 @@ No hard-coded sender list, month or layout drives processing logic.
 |---|---|---|
 | Full-text search and filters | `ki_scan_archive.search_db/search`, `ki_scan_db` FTS5 table `dokumente_fts`, archive view in `ki_scan_gui_archive` | Remove from UI and database (also removes the stored full text from the database) |
 | Writing an OCR text layer into archived PDFs | `ki_scan_ocr.embed_text_layer`, post-OCR job in `ki_scan_archive` (≈line 1650), `ki_scan_benchmark.textlayer_probe` | Remove or disable |
-| Category-based folder routing | `kategorien.json` paths, `archive_routing`, `ki_scan.archive_or_review_folder`, `_folder_for()` in `ki_scan_archive` | Replace by sender folders (#8) |
-| `01_Fertig/Unsortiert/<Sender>` fallback | `ki_scan.destination` (`kategorie_unsicher = 'absender_ordner'`) | Obsolete; sender folder is the normal case |
+| Category-based folder routing | Was in `ki_scan`, `ki_scan_actions` and `ki_scan_archive` | **Removed**; replaced by sender folders (#8) |
+| `01_Fertig/Unsortiert/<Sender>` fallback | Setting `kategorie_unsicher` | **Removed**; the sender folder is the normal case |
 
 ## 6. Category list derived from the K23 routes
 
@@ -352,7 +351,7 @@ the window.
 | `abkuerzungen` | `false` | on/off | Use the abbreviation register | Keep |
 | `fahrzeug_im_dateinamen` | `basismodell` | `basismodell`, `vollstaendig` | Vehicle part of the name | Keep (D-07) |
 | `fahrzeugvarianten` | `pruefen` | `pruefen`, `automatisch` | New vehicle variants | Keep |
-| `kategorie_unsicher` | `pruefen` | `pruefen`, `absender_ordner` | Uncertain category: review or `Unsortiert` folder | **Remove**: category never blocks (D-03) |
+| `kategorie_unsicher` | `pruefen` | `pruefen`, `absender_ordner` | Uncertain category: review or `Unsortiert` folder | **Removed**: category never blocks (D-03) |
 | `kategorie_wiederverwenden` | `true` | on/off | Reuse a sender's category | Keep (#6 determination order) |
 | `regeln_direkt` | `false` | on/off | Learned rules active or shadow mode | Keep (#9) |
 | `unterkategorien_automatisch` | `false` | on/off | Create subcategories automatically | Keep, metadata only |

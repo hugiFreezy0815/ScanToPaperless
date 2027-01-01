@@ -124,17 +124,17 @@ def startpruefung(root, abweichungen=True, processing=None):
     try:
         if stand and not folder.is_dir():
             speicher_ok = False
-            add('ARCHIV_FEHLT', 'blockiert', 'Der Archivordner 01_Fertig ist nicht erreichbar. Laufwerk pruefen; es wird '
+            add('ARCHIV_FEHLT', 'blockiert', 'Der Archivordner ist nicht erreichbar. Laufwerk pruefen; es wird '
                                              'nichts veraendert.', len(stand))
         elif stand and not _vorhanden(root):
             speicher_ok = False
-            add('ARCHIV_LEER', 'blockiert', 'Der Archivordner 01_Fertig ist unerwartet leer (z.B. Laufwerk nicht '
+            add('ARCHIV_LEER', 'blockiert', 'Der Archivordner ist unerwartet leer (z.B. Laufwerk nicht '
                                             'verbunden). Der bekannte Bestand bleibt erhalten.', len(stand))
         elif folder.is_dir():
             os.listdir(folder)
     except (OSError, base.StorageUnavailable):
         speicher_ok = False
-        add('ARCHIV_NICHT_LESBAR', 'blockiert', 'Der Archivordner 01_Fertig ist nicht vollstaendig lesbar; es wird nichts '
+        add('ARCHIV_NICHT_LESBAR', 'blockiert', 'Der Archivordner ist nicht vollstaendig lesbar; es wird nichts '
                                                'veraendert.')
     lage = base.stapel_lage(root) if (root / 'Programm').is_dir() else {'verwaist': [], 'unklar': []}
     if lage['verwaist']:                                  # K23 (F11): ein laufender Stapel ist kein Befund
@@ -165,7 +165,7 @@ def startpruefung(root, abweichungen=True, processing=None):
                 add('FREMD_GEAENDERT', 'warnung', 'Archivdateien wurden ausserhalb von KI-Scan veraendert: Abgleich '
                                                   'ausfuehren und pruefen.', len(a['veraendert']))
         except (OSError, base.StorageUnavailable):
-            add('ARCHIV_NICHT_LESBAR', 'blockiert', 'Der Archivordner 01_Fertig ist nicht vollstaendig lesbar.')
+            add('ARCHIV_NICHT_LESBAR', 'blockiert', 'Der Archivordner ist nicht vollstaendig lesbar.')
     return {'blockiert': any(b['stufe'] == 'blockiert' for b in out), 'befunde': out}
 
 
@@ -240,8 +240,7 @@ MANIFEST = 'manifest.json'
 
 def _voll_dateien(root):
     """Alle zu sichernden Dateien; ohne Sperr-, Temp- und Datenbankdateien (die Datenbank kommt ueber die Backup-API),
-    je mit ihrem Platz in der Sicherung. Ein eigener Archivordner kommt als 01_Fertig hinein; seine Ortsangabe gilt fuer
-    eine zurueckgespielte Kopie nicht und bleibt deshalb weg."""
+    je mit ihrem Platz in der Sicherung. Das Archiv kommt als 01_Fertig hinein."""
     def fehler(exc):
         raise base.StorageUnavailable('Ordner nicht lesbar: ' + type(exc).__name__)
     for name in VOLL_ORDNER:
@@ -251,7 +250,7 @@ def _voll_dateien(root):
         for wurzel, dirs, namen in os.walk(base.lang(folder), onerror=fehler):
             dirs[:] = [d for d in dirs if not d.startswith('.staging') and d != '__pycache__']
             for n in namen:
-                if n.endswith('.lock') or n.startswith(kdb.path(root).name) or n == archive_location.FILE:
+                if n.endswith('.lock') or n.startswith(kdb.path(root).name):
                     continue
                 yield Path(wurzel) / n, (Path(name) / Path(wurzel).relative_to(base.lang(folder)) / n).as_posix()
 
@@ -275,8 +274,7 @@ def vollsicherung(root, ziel, fortschritt=None):
         target.mkdir(parents=True, exist_ok=False)
         manifest = {'build': base.BUILD, 'zeit': dt.datetime.now().astimezone().isoformat(timespec='seconds'), 'dateien': {},
                     'datenbank': '', 'vollstaendig': False}
-        if archive_location.is_separate(root):
-            manifest['archivordner'] = str(arc.fertig(root))       # where the documents under 01_Fertig came from
+        manifest['archivordner'] = str(arc.fertig(root))       # where the documents under 01_Fertig came from
         for n, (f, rel) in enumerate(files, 1):
             out = target / rel
             os.makedirs(base.lang(out.parent), exist_ok=True)
@@ -310,9 +308,12 @@ def rueckstellprobe(sicherung, arbeitsordner):
         return bericht
     if arbeit.exists() and any(arbeit.iterdir()):
         raise BetriebError('Der Ordner fuer die Rueckstellprobe muss leer sein.')
-    root = arbeit / 'KI-Scan'
+    root, archiv = arbeit / 'KI-Scan', arbeit / 'Archiv'
+    for ordner in (archiv, *(root / name for name in VOLL_ORDNER if name != archive_location.DEFAULT)):
+        ordner.mkdir(parents=True, exist_ok=True)
     for rel, sha in manifest['dateien'].items():
-        src, dst = sicherung / rel, root / rel
+        oben, _, rest = rel.partition('/')
+        src, dst = sicherung / rel, archiv / rest if oben == archive_location.DEFAULT else root / rel
         if not os.path.isfile(base.lang(src)):
             bericht['fehler'].append('fehlt in der Sicherung: ' + rel)
             continue
@@ -322,8 +323,7 @@ def rueckstellprobe(sicherung, arbeitsordner):
             bericht['fehler'].append('Hash abweichend: ' + rel)
         else:
             bericht['dateien'] += 1
-    for name in VOLL_ORDNER:
-        (root / name).mkdir(parents=True, exist_ok=True)
+    archive_location.write(root, archiv)        # nicht der Ort aus der Sicherung: das echte Archiv bleibt unberuehrt
     pdfs = [p for p in base.walk_pdfs(arc.fertig(root)) if not arc.is_temp(p)]
     bericht['dokumente_archiv'] = len(pdfs)
     if manifest.get('datenbank'):

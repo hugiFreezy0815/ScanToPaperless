@@ -200,7 +200,7 @@ def correction_learner(root, art='keins'):
     def learn(tx, results):
         seen = set()
         for r in results:
-            if r.get('duplikat') or r['neu'].get('route') == r['alt'].get('route') or not r.get('id'):
+            if r['neu'].get('route') == r['alt'].get('route') or not r.get('id'):
                 continue
             old, new = r['alt'], r['neu']
             withdraw(root, r['id'], old.get('absender', ''), old.get('dokumentart', ''), tx, new['absender'], new['dokumentart'])

@@ -6,7 +6,6 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-import ki_scan_actions as actions
 import ki_scan_archive as arc
 import ki_scan_base as base
 import ki_scan_categories as cats
@@ -41,7 +40,7 @@ SETTING_META = {
     'ocr_modelle': ('ocr', 'OCR-Modelle', 'BEST ist genauer und langsamer als FAST.', '', {'fast': 'FAST', 'best': 'BEST'}),
     'leere_seiten_entfernen': ('scan', 'Leere Seiten entfernen', 'Nur mit ausdruecklicher Freigabe wirksam.', '',
                                {True: 'Ja', False: 'Nein'}),
-    'abgleich_aktiv': ('system', 'Explorer-Abgleich', 'Aenderungen in 01_Fertig bei offener Oberflaeche erkennen.', '',
+    'abgleich_aktiv': ('system', 'Explorer-Abgleich', 'Aenderungen im Archivordner bei offener Oberflaeche erkennen.', '',
                        {True: 'Ein', False: 'Aus'}),
     'abgleich_intervall': ('system', 'Abgleich alle', 'Pruefabstand bei offener Oberflaeche.', 'Sekunden', None),
     # Dateinamen (Reiter Dateinamen)
@@ -59,8 +58,6 @@ SETTING_META = {
     'regeln_direkt': ('kategorien', 'Freigegebene Regeln direkt anwenden',
                       'Aus = Schattenbetrieb: Regel wird vom 9b gegengeprueft, Entscheidung nur protokolliert.', '',
                       {False: 'Aus (Schattenbetrieb)', True: 'Ein (ohne Kategorie-KI bei klarer Regel)'}),
-    'kategorie_unsicher': ('kategorien', 'Bei unklarer Kategorie', 'Pruefung oder vorlaeufig im Ordner Unsortiert/Aussteller.', '',
-                           {'pruefen': 'Zur Pruefung', 'absender_ordner': 'Unsortiert/<Aussteller>'}),
     'unterkategorien_automatisch': ('kategorien', 'Unterkategorien automatisch anlegen',
                                     'Nur bei eindeutigem, konfliktfreiem Vorschlag in freigegebenen Hauptkategorien.', '',
                                     {False: 'Nein (einmal bestaetigen)', True: 'Ja'}),
@@ -254,7 +251,7 @@ class K15Mixin:
                           ('Dokument oeffnen', self.arc_open), ('Details ...', self.arc_details)):
             ttk.Button(btn, text=text, command=cmd).pack(side='left', padx=3)
         flow(btn)
-        sync = ttk.LabelFrame(f, text='Explorer-Abgleich (Aenderungen in 01_Fertig ausserhalb von KI-Scan)', padding=6)
+        sync = ttk.LabelFrame(f, text='Explorer-Abgleich (Aenderungen im Archivordner ausserhalb von KI-Scan)', padding=6)
         sync.pack(fill='x', pady=4, side='bottom', before=edit)
         self.sync_tree = ttk.Treeview(sync, columns=('art', 'pfad', 'zeit'), show='headings', height=3)
         for c, w in (('art', 200), ('pfad', 640), ('zeit', 150)):
@@ -414,7 +411,7 @@ class K15Mixin:
                 if mapping is None:
                     return
             settings = self.settings
-            items = arc.plan(self.ROOT, rels, changes, self.config_data, settings, per_type=mapping, registry=self.arc_registry())
+            items = arc.plan(self.ROOT, rels, changes, self.config_data, settings, per_type=mapping)
             self.arc_preview_dialog(items, title)
         except Exception as exc:
             self.error(exc)
@@ -608,12 +605,12 @@ class K15Mixin:
             self.schedule_reconcile()
             return
         self.reconcile_running = True
-        root, cfg, settings, reg = self.ROOT, self.config_data, self.settings, self.arc_registry()
+        root, cfg = self.ROOT, self.config_data
 
         def work():
             try:
                 offen = arc.index_retry(root)
-                self.reconcile_result = dict(arc.reconcile(root, cfg, settings, reg), index_offen=len(offen))
+                self.reconcile_result = dict(arc.reconcile(root, cfg), index_offen=len(offen))
             except Exception as exc:
                 self.reconcile_result = {'fehler': type(exc).__name__}
             finally:
@@ -668,12 +665,10 @@ class K15Mixin:
             else:
                 queue = arc.load_queue(self.ROOT)
                 rels = list(dict.fromkeys(queue[k]['pfad'] for k in keys if k in queue))
-                items = arc.align_plan(self.ROOT, rels, self.config_data, self.arc_registry())
-                if self.offer_folder_alias(items):
-                    items = arc.align_plan(self.ROOT, rels, self.config_data, self.arc_registry())
+                items = arc.align_plan(self.ROOT, rels)
                 if not self.align_dialog(items):
                     return
-                arc.resolve_many(self.ROOT, keys, action, self.config_data, self.settings, items=items)
+                arc.resolve_many(self.ROOT, keys, action, items)
             self.load_sync()
         except Exception as exc:
             self.error(exc)
@@ -683,11 +678,9 @@ class K15Mixin:
         if not sel:
             return messagebox.showinfo('XMP anpassen', 'Dokumente markieren.')
         try:
-            items = arc.align_plan(self.ROOT, sel, self.config_data, self.arc_registry())
-            if self.offer_folder_alias(items):
-                items = arc.align_plan(self.ROOT, sel, self.config_data, self.arc_registry())
+            items = arc.align_plan(self.ROOT, sel)
             if self.align_dialog(items):
-                _res, corr = arc.align_apply(self.ROOT, items, self.config_data)
+                _res, corr = arc.align_apply(self.ROOT, items)
                 if corr:
                     messagebox.showinfo('XMP anpassen', f'Angepasst und geprueft (Korrektur {corr}).')
                 self.arc_load()
@@ -773,24 +766,6 @@ class K15Mixin:
         except Exception as exc:
             self.error(exc)
 
-    def offer_folder_alias(self, items):
-        """K23 (F04): Bei 'anderer Aussteller' je Ordner/Aussteller einmal fragen, ob der Ordnername eine Kurzform ist.
-        Unklare Zuordnungen werden nicht angeboten. Rueckgabe: True, wenn etwas bestaetigt wurde."""
-        pairs = {}
-        for it in items:
-            if it['ausgeschlossen'] == 'anderer_aussteller':
-                entity = cats.route_for_folder(self.config_data, Path(it['rel']).parent.as_posix())[1]
-                pairs.setdefault((entity, it['alt'].get('absender', '')), []).append(it['rel'])
-        done = False
-        for (folder, provider), rels in pairs.items():
-            ok, _reason = actions.folder_alias_check(self.arc_registry(), folder, provider)
-            if ok and messagebox.askyesno('Ordner-Kurzform', f'Ist der Ordner "{folder}" eine Kurzform des Ausstellers '
-                                          f'"{provider}"?\n\n{len(rels)} markierte Datei(en) betroffen. Keine Datei wird '
-                                          'verschoben; die Zuordnung ist ruecknehmbar.'):
-                actions.confirm_folder_alias(self.ROOT, folder, provider)
-                done = True
-        return done
-
     def align_dialog(self, items):
         """Vorschau je Dokument; True nur nach ausdruecklicher Bestaetigung und wenn etwas zu schreiben ist."""
         lines = []
@@ -839,6 +814,8 @@ class K15Mixin:
     # ------------------------------------------------------------ Kategorien (A01, A02, A03, A06)
     def build_categories(self):
         f = self.tabs['kategorien']
+        forms = ttk.Frame(f)
+        forms.pack(side='bottom', fill='x', pady=4)     # zuerst: in einem kleinen Fenster werden nur die Listen kuerzer
         top = ttk.Panedwindow(f, orient='horizontal')
         top.pack(fill='both', expand=True)
         left = ttk.Frame(top)
@@ -865,12 +842,12 @@ class K15Mixin:
         right = ttk.Frame(top)
         top.add(right, weight=2)
         ttk.Label(right, text='Vorschlaege aus der Analyse (offene Pruefdokumente)').pack(anchor='w')
-        self.prop_tree = ttk.Treeview(right, columns=('art', 'haupt', 'name', 'ziel', 'aehnlich', 'anzahl'), show='headings', height=7)
+        self.prop_tree = ttk.Treeview(right, columns=('art', 'haupt', 'name', 'ziel', 'aehnlich', 'anzahl'), show='headings', height=5)
         for c, w, t in (('art', 80, 'Art'), ('haupt', 100, 'Hauptkategorie'), ('name', 170, 'Name'), ('ziel', 220, 'Zielpfad'),
                         ('aehnlich', 170, 'Aehnliche'), ('anzahl', 60, 'Anzahl')):
             self.prop_tree.heading(c, text=t)
             self.prop_tree.column(c, width=w)
-        self.prop_tree.pack(fill='x')
+        self.prop_tree.pack(fill='both', expand=True)
         pb = ttk.Frame(right)
         pb.pack(fill='x', pady=2)
         for text, cmd in (('Neu anlegen', lambda: self.prop_create(False)), ('Aendern und anlegen ...', lambda: self.prop_create(True)),
@@ -878,18 +855,16 @@ class K15Mixin:
             ttk.Button(pb, text=text, command=cmd).pack(side='left', padx=2)
         ttk.Label(right, text='Ablageregeln (nur ausdruecklich freigegebene wirken)').pack(anchor='w', pady=(8, 0))
         self.rule_tree = ttk.Treeview(right, columns=('art', 'aussteller', 'dokumentart', 'kategorie', 'aktiv', 'erstellt'),
-                                      show='headings', height=7)
+                                      show='headings', height=5)
         for c, w, t in (('art', 150, 'Art'), ('aussteller', 150, 'Aussteller'), ('dokumentart', 120, 'Dokumentart'),
                         ('kategorie', 180, 'Kategorie'), ('aktiv', 60, 'Aktiv'), ('erstellt', 140, 'Erstellt')):
             self.rule_tree.heading(c, text=t)
             self.rule_tree.column(c, width=w)
-        self.rule_tree.pack(fill='x')
+        self.rule_tree.pack(fill='both', expand=True)
         rb = ttk.Frame(right)
         rb.pack(fill='x', pady=2)
         ttk.Button(rb, text='Widerrufen', command=self.rule_revoke).pack(side='left', padx=2)
         ttk.Button(rb, text='Kategorie aendern ...', command=self.rule_change).pack(side='left', padx=2)
-        forms = ttk.Frame(f)
-        forms.pack(fill='x', pady=4)
         self.setting_form(forms, [k for k, m in SETTING_META.items() if m[0] == 'kategorien'], 'Regeln und Lernen').pack(fill='x')
         row2 = ttk.Frame(forms)
         row2.pack(fill='x', pady=4)
@@ -933,7 +908,7 @@ class K15Mixin:
         name = simpledialog.askstring('Neue Unterkategorie', 'Anzeigename:', initialvalue=name, parent=self)
         if not name:
             return None
-        ordner = simpledialog.askstring('Neue Unterkategorie', 'Ordnername (leer = aus dem Namen):', initialvalue=ordner, parent=self) or None
+        ordner = simpledialog.askstring('Neue Unterkategorie', 'Name in den Metadaten (leer = aus dem Namen):', initialvalue=ordner, parent=self) or None
         try:
             rid, _tx = cats.create(self.ROOT, haupt.strip(), name, ordner)
         except cats.CategoryError as exc:
@@ -951,7 +926,7 @@ class K15Mixin:
             return
         m = self.config_data['_meta'][rid]
         name = simpledialog.askstring('Umbenennen', 'Anzeigename:', initialvalue=m['name'], parent=self)
-        ordner = simpledialog.askstring('Umbenennen', 'Ordnername (bestehende Dateien bleiben im bisherigen Ordner):',
+        ordner = simpledialog.askstring('Umbenennen', 'Name in den Metadaten (bestehende Dokumente behalten ihre Angaben):',
                                         initialvalue=m['unter'], parent=self)
         try:
             cats.rename(self.ROOT, rid, name if name != m['name'] else None, ordner if ordner and ordner != m['unter'] else None)
@@ -969,7 +944,7 @@ class K15Mixin:
                 cats.merge(self.ROOT, rid, target, learning)
                 self.after_category_change()
                 messagebox.showinfo('Zusammenfuehren', 'Kategorie zusammengefuehrt; Regeln umgestellt. Bestehende Dokumente '
-                                    'bleiben im bisherigen Ordner - Verschieben bei Bedarf im Reiter Archiv.')
+                                    'behalten ihre Angaben - Aendern bei Bedarf im Reiter Archiv.')
             except Exception as exc:
                 self.error(exc)
 
@@ -1208,7 +1183,7 @@ def choose_category(parent, cfg, title='Kategorie waehlen', mode='route', exclud
 
 
 ARC_LABELS = {'kopie': 'Kopie (gleiche Dokument-ID)', 'geloescht': 'Geloescht oder verschoben ausserhalb',
-              'unbekannter_ordner': 'Unbekannter Ordner', 'unbekannte_datei': 'Unbekannte Datei', 'mehrdeutig': 'Mehrdeutig',
+              'unbekannte_datei': 'Unbekannte Datei', 'mehrdeutig': 'Mehrdeutig',
               'anderer_aussteller': 'Ordner eines anderen Ausstellers', 'umbenennung_unklar': 'Umbenennung unklar',
               'extern_geaendert': 'Ausserhalb geaendert', 'nachfuehren_fehlgeschlagen': 'Nachfuehren fehlgeschlagen',
               'bericht_ohne_id': 'Bestand: ohne Dokument-ID', 'bericht_pfad_abweichend': 'Bestand: XMP-Pfad abweichend',

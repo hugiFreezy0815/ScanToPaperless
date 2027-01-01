@@ -1,4 +1,4 @@
-"""Buttons for the folders per sender (#8), shown only for a separate archive. Mixin for ki_scan_gui.App."""
+"""Buttons for the folders per sender (#8). Mixin for ki_scan_gui.App."""
 
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -10,8 +10,6 @@ import sender_folders
 class SenderFoldersBox:
 
     def build_sender_folders(self, parent):
-        if not sender_folders.active(self.ROOT):
-            return
         try:
             self.year_folder = tk.BooleanVar(value=sender_folders.year_folder(self.ROOT))
         except sender_folders.SenderFolderError as exc:

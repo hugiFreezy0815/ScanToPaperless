@@ -91,6 +91,18 @@ class PdfTest(folders.Pipeline):
         xmp = self.scan.read_xmp(pdf)
         self.assertEqual((xmp['categoryStatus'], xmp['entity']), ('unconfirmed', 'Wagen'))
 
+    def test_only_a_confirmed_vehicle_becomes_known(self) -> None:
+        rules = importlib.import_module('ki_scan_rules')
+        config = self.options[0]
+        route = next(k for k, r in config['routes'].items() if r.get('entity') == 'text')
+        review = self.core.CategoryReview('KEINE_PASSENDE_KATEGORIE', [], {'route': route, 'entity': 'Korvi-4KT'})
+        with patch.object(self.core, 'category', side_effect=review):
+            pdf = self.process(folders.STATEMENT)
+        listed = set(rules.known_vehicles(config))
+        self.assertEqual(set(rules.known_vehicles(config, self.root)), listed)
+        self.correct(pdf, route=route, entity='Muster-Wagen')
+        self.assertEqual(set(rules.known_vehicles(config, self.root)) - listed, {'Muster Wagen'})
+
     def test_control_characters_do_not_keep_a_document_from_being_filed(self) -> None:
         settled = self.core.refresh_status
 
@@ -101,16 +113,6 @@ class PdfTest(folders.Pipeline):
             pdf = self.process(folders.STATEMENT)
         self.assertTrue(pdf.is_relative_to(self.documents), pdf)
         self.assertEqual(self.scan.read_xmp(pdf)['subject'], 'Auszug März')
-
-    def test_category_folders_keep_their_fields(self) -> None:
-        (self.root / 'Programm' / 'archive_location.json').unlink()
-        (self.root / '01_Fertig').mkdir(exist_ok=True)
-        reference = self.documents
-        self.documents = self.root / '01_Fertig'
-        pdf = self.process(folders.STATEMENT)
-        self.assertEqual(self.shown(pdf)[3], f'2026-03-31, {folders.SENDER}, Kontoauszug')
-        self.assertEqual(list(reference.iterdir()), [])
-
 
 if __name__ == '__main__':
     unittest.main()

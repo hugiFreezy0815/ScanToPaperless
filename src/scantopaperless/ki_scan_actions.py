@@ -135,7 +135,7 @@ def route_choices(config, include_inactive=False):
 
 
 def sender_folder(root, route, vehicle, config, index, tx=None):
-    """Folder and metadata in a separate archive. The category is optional there; `tx` creates the folder."""
+    """Folder and metadata of a document. The category is optional; `tx` creates the folder."""
     if route and route not in config['routes']:
         raise ActionError('Unbekannte Kategorie')
     try:
@@ -145,33 +145,6 @@ def sender_folder(root, route, vehicle, config, index, tx=None):
         raise ActionError(str(exc)) from exc
     return folder, {**sender_folders.metadata(config, route, archive.segment(vehicle) if vehicle else '', True),
                     'archivePath': path, 'archiveStatus': 'manual'}
-
-
-def target_folder(root, route, entity, config, create=False):
-    """Zielordner nach Route; {entity} = Fahrzeug (bestaetigter Ordnername) oder Aussteller."""
-    r = config['routes'].get(route)
-    if not r:
-        raise ActionError('Unbekannte Kategorie')
-    base_dir = arc.fertig(root)
-    current = base_dir
-    for seg in r['path']:
-        part = entity if seg == '{entity}' else seg
-        if not part:
-            raise ActionError('Fahrzeug bzw. Aussteller fuer diese Kategorie angeben')
-        part = archive.segment(part) if seg == '{entity}' else part
-        existing = [p for p in current.iterdir() if p.is_dir() and p.name.casefold() == part.casefold()] if current.is_dir() else []
-        if len(existing) > 1:
-            raise ActionError('Mehrdeutiger Archivordner')
-        current = existing[0] if existing else current / part
-        if create:
-            current.mkdir(exist_ok=True)
-            archive.plain_dir(current)
-    if create and not current.resolve(strict=True).is_relative_to(base_dir.resolve(strict=True)):
-        raise ActionError('Zielordner ausserhalb des Archivs')
-    rel = current.relative_to(base_dir).parts
-    return current, {'category': rel[0], 'subcategory': base.template_subcategory(config['routes'][route]['path'], rel),
-                     'entity': entity or '',
-                     'archivePath': '/'.join(rel), 'archiveRoute': route, 'archiveStatus': 'manual'}
 
 
 def preview_review(root, item, values, config, settings):
@@ -195,10 +168,7 @@ def preview_review(root, item, values, config, settings):
     if a.get('name_date'):
         a['betreff'] = document_types.without_month(subject, a['name_date']) or a['dokumentart']
     entity = values.get('entity') or (a['absender'] if config['routes'].get(values.get('route'), {}).get('entity') == 'provider' else '')
-    if sender_folders.active(root):
-        folder, fields = sender_folder(root, values.get('route'), values.get('entity'), config, a)
-    else:
-        folder, fields = target_folder(root, values.get('route'), entity, config)
+    folder, fields = sender_folder(root, values.get('route'), values.get('entity'), config, a)
     # K11/K12: Fahrzeug im Namen - volle Bezeichnung (aus dem Dokument) und Basis (Fahrzeugordner)
     vehicle = ((values.get('fahrzeug_dokument') or values.get('entity'), values.get('entity') or '')
                if config['routes'].get(values.get('route'), {}).get('entity') == 'text' and
@@ -275,10 +245,7 @@ def finalize_review(root, item, values, config, settings, kind='pruefung_abgesch
         with journal.transaction(kind, f"{item['pdf'].name} -> {pv['felder']['archivePath']}", quelle=str(item['pdf'])) as tx:
             tx.keep_file(item['pdf'])
             _fault('sicherung')
-            if sender_folders.active(root):
-                folder, fields = sender_folder(root, values.get('route'), values.get('entity'), config, pv['index'], tx)
-            else:
-                folder, fields = target_folder(root, values['route'], pv['entity'], config, create=True)
+            folder, fields = sender_folder(root, values.get('route'), values.get('entity'), config, pv['index'], tx)
             a = dict(pv['index'], date_status=naming.date_status(pv['index']['precision'], root),
                      date_source='manuell', date_role='issue' if pv['index']['precision'] != 'unknown' else 'uncertain')
             row = {'model': data.get('model', ''), 'category_model': 'manuell', 'category_source': 'manuell',
@@ -336,7 +303,7 @@ def finalize_review(root, item, values, config, settings, kind='pruefung_abgesch
                 tx.json_set(cfg_path, ['shared_auto_aliases', values['fahrzeug_dokument']], archive.segment(values['entity']))
                 archive.load(cfg_path)  # Gueltigkeit pruefen; Fehler -> Rueckstellung
                 _fault('fahrzeugalias')
-            if learn and sender_folders.active(root):
+            if learn:
                 confirm_sender(root, a, tx)
             key = scan_doc_key(data, dest)
             if pv['index']['precision'] != 'day':
@@ -638,7 +605,7 @@ def apply_renames(root, choices):
 
 def apply_rename(root, pdf, new_stem):
     """K15 (A07): Umbenennen ueber die gemeinsame Aenderungslogik - fileNameProvider, fileNameSubject und Korrektur-ID
-    werden nachgefuehrt. Pruefdokumente (ausserhalb 01_Fertig) wie bisher."""
+    werden nachgefuehrt. Pruefdokumente (ausserhalb des Archivordners) wie bisher."""
     _check(root)
     pdf = Path(pdf)
     if not naming.STEM_RE.fullmatch(new_stem):
@@ -734,128 +701,6 @@ def register_action(root, action, *args, override=False):
         return tx.id
 
 
-def folder_alias_check(registry, folder, provider):
-    """K23 (F04): Darf der Ordnername als bestaetigte Kurzform des Ausstellers gelten? (True, '') oder (False, Grund).
-    Blockiert wird, wenn der Name zu einem anderen Aussteller gehoert oder nicht aus dem Ausstellernamen stammt."""
-    if registry is None or not provider or not folder:
-        return False, 'Aussteller oder Register nicht lesbar'
-    own = registry.entry_of(provider)
-    want = naming.fold(folder)
-    for name, e in registry.senders.items():
-        if name != own and any(naming.fold(_segment(v)) == want for v in (name, *e['varianten'])):
-            return False, f'Der Ordnername gehoert bereits zum Aussteller "{name}"'
-    parts = [p for p in want.split('-') if p]
-    words = [p for p in naming.fold(_segment(provider)).split('-') if p]
-    acronym = ''.join(w[0] for w in words)
-    if not parts or not (all(p in words for p in parts) or (len(parts) == 1 and len(parts[0]) >= 2 and parts[0] == acronym)):
-        return False, 'Der Ordnername ist keine erkennbare Kurzform des Ausstellers'
-    return True, ''
-
-
-def _segment(text):
-    try:
-        return archive.segment(text)
-    except archive.ArchiveError:
-        return ''
-
-
-def confirm_folder_alias(root, folder, provider):
-    """Kurzform nach Rueckfrage im Register bestaetigen (ruecknehmbar). Keine Datei wird verschoben oder geaendert."""
-    _check(root)
-    path = Path(root) / 'Programm' / base.NAMES_FILE
-    ok, reason = folder_alias_check(names.Registry.load(path), folder, provider)
-    if not ok:
-        raise ActionError(reason)
-    alias = folder.replace('-', ' ')
-    with base.CorrectionJournal(root).transaction('register', f'Ordner-Kurzform: {alias} | {provider}') as tx:
-        def write():
-            reg = names.Registry.load(path)
-            if reg.entry_of(provider) is None:
-                reg.apply([('sender_new', provider)])
-            reg.confirm_same(alias, reg.entry_of(provider) or provider)
-            reg.save(backup=True)
-        tx.json_file(path, write)
-        return tx.id
-
-
-class VorschauVeraltet(ActionError):
-    """K18 (P0-01): Der Bestand entspricht nicht mehr der bestaetigten Vorschau; nichts wurde geaendert."""
-
-
-class MergeVorschau(list):
-    """Anzeigezeilen der Vorschau; .auftrag (arc.MergePlan) ist genau das, was nach der Bestaetigung ausgefuehrt wird."""
-
-
-def merge_preview(root, source, target, verschiedene_aussteller=False):
-    """K15 (A07) / K18: Vorschau ueber die gemeinsame Aenderungslogik. Jede PDF erhaelt die XMP-Werte des Zielordners
-    (Kategorie, Unterkategorie, Unterordner, Pfad, Route). Im Ziel identische Dateien werden nicht doppelt abgelegt.
-    Verschiedene Aussteller werden ausgewiesen und nur mit ausdruecklicher Bestaetigung zusammengefuehrt. Der Zielordner
-    muss eindeutig einer Kategorie entsprechen."""
-    source, target = Path(source), Path(target)
-    base_dir = arc.fertig(root).resolve()
-    for p in (source, target):
-        if not p.resolve().is_relative_to(base_dir) or not p.is_dir():
-            raise ActionError('Ordner muessen im Archiv liegen')
-    if source.resolve() == target.resolve():
-        raise ActionError('Quelle und Ziel sind gleich')
-    settings = base.load_settings(root)
-    cfg = cats.load_config(root, settings)
-    src_rel, dst_rel = source.resolve().relative_to(base_dir).as_posix(), target.resolve().relative_to(base_dir).as_posix()
-    try:
-        items = arc.merge_plan(root, src_rel, dst_rel, cfg, settings, _registry(root), allow_other_sender=verschiedene_aussteller)
-    except arc.ArchiveOpError as exc:
-        raise ActionError(str(exc)) from exc
-    view = MergeVorschau({'datei': Path(it['pdf']), 'identisch_vorhanden': it.get('ausgeschlossen') == 'duplikat_im_ziel',
-                          'kollision': 'kollision' in it['konflikte'], 'aussteller_abweichend': 'anderer_aussteller' in it['konflikte'],
-                          'ausgeschlossen': it['ausgeschlossen'], 'ziel': it.get('ziel_name_vorschau', ''),
-                          'xmp_ziel': sorted(it.get('duplikat_xmp') or {}), 'element': it} for it in items)
-    view.auftrag, view.verschiedene_aussteller = items, verschiedene_aussteller
-    return view
-
-
-def merge_blocked(vorschau):
-    return [p for p in vorschau if p['ausgeschlossen'] and p['ausgeschlossen'] != 'duplikat_im_ziel']
-
-
-def merge_execute(root, vorschau):
-    """K18 (P0-01): Genau die bestaetigte Vorschau ausfuehren. Es wird nicht neu geplant; bei jeder Abweichung des
-    Quell- oder Zielbestands Abbruch (VorschauVeraltet) ohne Aenderung. Rueckgabe: Bericht."""
-    _check(root)
-    blocked = merge_blocked(vorschau)
-    if blocked:
-        raise ActionError('Nicht zusammenfuehrbar: ' + ', '.join(f"{p['datei'].name} ({p['ausgeschlossen']})" for p in blocked[:5]))
-    items = vorschau.auftrag
-    try:
-        results, corr = arc.merge_apply(root, items.source_rel, items.target_rel, items)
-    except arc.PlanOutdated as exc:
-        raise VorschauVeraltet(str(exc)) from exc
-    except arc.ArchiveOpError as exc:
-        raise ActionError(str(exc)) from exc
-    # Hinweis (nicht Teil des Vorgangs): weitere Dateien im Zielordner, deren XMP einen anderen Pfad nennt
-    other = 0
-    touched = {Path(r['rel']).name for r in results if r['rel']} | {Path(r['duplikat_ziel']).name for r in results if r.get('duplikat')}
-    for p in (arc.fertig(root) / items.target_rel).glob('*.pdf'):
-        if p.name not in touched:
-            try:
-                other += scan.read_xmp(p).get('archivePath', items.target_rel) not in ('', items.target_rel)
-            except Exception:
-                pass
-    return {'korrektur': corr, 'verschoben': sum(1 for r in results if not r.get('duplikat')),
-            'duplikate': sum(1 for r in results if r.get('duplikat')),
-            'xmp_korrigiert': len({r['duplikat_ziel'] for r in results if r.get('duplikat') and r['duplikat_xmp']}),
-            'weitere_abweichend': other}
-
-
-def merge_folders(root, source, target, apply=False, verschiedene_aussteller=False, vorschau=None):
-    """Vorschau (apply=False) oder Ausfuehrung. Mit vorschau wird genau diese ausgefuehrt; ohne vorschau (Aufruf aus
-    einem Skript, ohne Rueckfrage) wird sie im selben Aufruf erstellt. Die Oberflaeche uebergibt immer die bestaetigte."""
-    if vorschau is None:
-        vorschau = merge_preview(root, source, target, verschiedene_aussteller)
-    if apply:
-        merge_execute(root, vorschau)
-    return vorschau
-
-
 def _registry(root):
     try:
         return names.Registry.load(Path(root) / 'Programm' / base.NAMES_FILE)
@@ -941,7 +786,7 @@ def request_reanalysis(root, pdf):
             raise ActionError(scan.UNREADABLE[status])
         inside = pdf.resolve()
         if not (inside.is_relative_to((root / '02_Pruefen').resolve()) or inside.is_relative_to(arc.fertig(root).resolve())):
-            raise ActionError('Erneute Analyse nur fuer Dokumente in 02_Pruefen oder 01_Fertig')
+            raise ActionError('Erneute Analyse nur fuer Dokumente in 02_Pruefen oder im Archivordner')
         if any(r['quelle'] == str(pdf) for r in requests(root, ('angefordert', 'ergebnis_bereit'))):
             raise ActionError('Fuer dieses Dokument laeuft bereits eine erneute Analyse')
         rid = dt.datetime.now().strftime('%Y%m%d-%H%M%S') + '-' + uuid.uuid4().hex[:6]

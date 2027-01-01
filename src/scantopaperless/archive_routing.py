@@ -1,11 +1,9 @@
 """Validated local archive routing. Model returns IDs and evidence, never paths."""
 import copy
-from difflib import SequenceMatcher
 import json
 import re
 import stat
 import unicodedata
-from pathlib import Path
 
 
 class ArchiveError(ValueError):
@@ -100,67 +98,3 @@ def plain_dir(path):
     if not stat.S_ISDIR(s.st_mode) or stat.S_ISLNK(s.st_mode) or getattr(s,'st_file_attributes',0)&0x400:
         raise ArchiveError('Unsafe archive directory')
 
-
-def similar_entity(a, b):
-    # Similarity is a review signal, never proof of identity.
-    a, b = a.casefold().split('-'), b.casefold().split('-')
-    if a == b: return True
-    n = min(len(a), len(b))
-    if n and a[:n] == b[:n]: return True
-    x, y = ''.join(a), ''.join(b)
-    return x == y or (min(len(x), len(y)) >= 5 and
-                      SequenceMatcher(None, x, y).ratio() >= 0.84)
-
-
-def legal_name(name):
-    tokens = tuple(name.casefold().split('-'))
-    for suffix in ('gmbh-und-co-kg', 'gmbh-co-kg', 'gmbh', 'sarl', 'sagl', 'ag', 'sa', 'kg', 'ltd', 'inc'):
-        ending = tuple(suffix.split('-'))
-        if len(tokens) > len(ending) and tokens[-len(ending):] == ending:
-            return tokens[:-len(ending)], suffix
-    return tokens, None
-
-
-def provider_match(part, candidates):
-    base, form = legal_name(part)
-    same = [(p, legal_name(p.name)[1]) for p in candidates
-            if legal_name(p.name)[0] == base]
-    if not same:
-        return []
-    if len(same) != 1:
-        raise ArchiveError('Ambiguous provider legal form; verify and configure alias')
-    candidate, other = same[0]
-    if form and other and form != other:
-        raise ArchiveError('Conflicting provider legal form; verify and configure alias')
-    plain_dir(candidate)
-    return [candidate]
-
-
-def destination(root,obj,text,cfg):
-    r,entity=selection(obj,text,cfg)
-    parts=[entity if x=='{entity}' else x for x in r['path']]
-    plain_dir(root)
-    anchor=root.resolve(strict=True); current=root
-    for index, part in enumerate(parts):
-        matches=[p for p in current.iterdir() if p.name.casefold()==part.casefold()]
-        if len(matches)>1: raise ArchiveError('Ambiguous existing archive folder')
-        if not matches and r['path'][index] == '{entity}':
-            candidates = [p for p in current.iterdir() if SEG.fullmatch(p.name)]
-            if r['entity'] == 'provider':
-                matches = provider_match(part, candidates)
-            if not matches:
-                for candidate in candidates:
-                    if similar_entity(part, candidate.name):
-                        raise ArchiveError('Similar archive entity; verify and configure alias')
-        child=matches[0] if matches else current/part
-        if not matches:
-            try: child.mkdir()
-            except FileExistsError: pass
-        plain_dir(child)
-        if not child.resolve(strict=True).is_relative_to(anchor): raise ArchiveError('Archive path outside root')
-        current=child
-        if r['path'][index] == '{entity}': entity=child.name
-    actual=current.relative_to(root).parts
-    fields={'category':actual[0],'subcategory':actual[1] if len(actual)>1 else '',
-            'entity':entity or '', 'archivePath':'/'.join(actual),'archiveRoute':obj['route']}
-    return current,fields

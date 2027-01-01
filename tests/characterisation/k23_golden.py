@@ -392,7 +392,7 @@ def run_case(mods: dict[str, Any], case: Case) -> dict[str, Any]:
     scan = mods['scan']
     with tempfile.TemporaryDirectory(prefix='K23-golden-', ignore_cleanup_errors=True) as tmp:
         confirmed = [case.answer.sender] if case.answer.sender and 'new_sender' not in case.setup else []
-        root = mods['k22'].v5_wurzel(tmp, *confirmed)
+        root = mods['k22'].neue_wurzel(tmp, *confirmed)
         archive = mods['k22'].ablage(root)
         (root / '00_Eingang').mkdir()
         _prepare_root(mods, root, case)

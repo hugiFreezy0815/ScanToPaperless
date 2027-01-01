@@ -911,8 +911,6 @@ def main():
     k16_tests(base, scan, core, rules)
     print('K17-Pruefungen')
     k17_tests(base, scan, core, rules)
-    print('K18-Pruefungen')
-    k18_tests(base, scan, core, rules)
     print('K19-Pruefungen')
     k19_tests(base, scan, core, rules, bool(args.portable))
     print('K20-Pruefungen')
@@ -935,18 +933,7 @@ def main():
 
 
 def k22_tests(base):
-    """K22: die fuenf Regressionstests aus dem K17-Review (K18-T) und die Pruefungen zum K22-Auftrag."""
-    import subprocess
-    try:
-        import tkinter  # noqa: F401
-    except ImportError:
-        ok('K18-T', 'NICHT GEPRUEFT - ohne tkinter')
-    else:
-        p = subprocess.run([sys.executable, '-B', str(HERE / 'Test_K18_T_Ordnervorschau.py')], cwd=HERE, capture_output=True,
-                           text=True, encoding='utf-8', errors='replace', timeout=600)
-        assert p.returncode == 0 and 'Ran 5 tests' in p.stderr, (p.returncode, p.stderr[-1500:])
-        ok('K18-T', 'Fuenf Tests aus dem K17-Review (Zieldatei geloescht, verschoben, geaendert, neue Quelle, XMP im Ziel) '
-                    'bestanden')
+    """Die Pruefungen zu K22 und K23."""
     import Selbsttest_K22 as k22
     k22.run(base, sys.modules[__name__])
     import Selbsttest_K23 as k23
@@ -2239,10 +2226,12 @@ def k12_tests(base, scan, args):
     except base.SettingsError:
         pass
     # Pruefoberflaeche: Vorschau mit Basismodell, Pruefwerte (fahrzeug_dokument) unveraendert vollstaendig
-    root = Path(tempfile.mkdtemp(prefix='KI-Scan-K12b-'))
+    tmp = tempfile.mkdtemp(prefix='KI-Scan-K12b-')
+    root = Path(tmp) / 'KI-Scan'
     try:
         (root / 'Programm').mkdir(parents=True)
         shutil.copy(TESTKONFIG, root / 'Programm' / 'kategorien.json')
+        eigener_archivordner(root)
         cfg = scan.runtime_config(root, base.load_settings(root))
         values = {'absender': 'Garage von Moos AG', 'dokumentart': 'Rechnung', 'betreff': 'Rechnung ' + full, 'datum': '2026-11-30',
                   'route': 'auto_kauf', 'entity': 'Korvi-4KT', 'fahrzeug_dokument': full}
@@ -2251,7 +2240,7 @@ def k12_tests(base, scan, args):
         pv = actions.preview_review(root, {}, dict(values), cfg, {**base.load_settings(root), 'fahrzeug_im_dateinamen': 'vollstaendig'})
         assert pv['stem'].endswith('Rechnung-Korvi-4KT-Privilege-Launch-Edition-AWD'), pv['stem']
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        shutil.rmtree(tmp, ignore_errors=True)
     ok('K12', 'Fahrzeug im Dateinamen: Standard basismodell -> 2026-11-30_von-Moos_Rechnung-Korvi-4KT.pdf (Kurzname auch ohne '
               'Rechtsform gefunden); vollstaendig -> ganze Bezeichnung; XMP-Betreff, Fahrzeugordner, Fahrzeugregister und '
               'Pruefwerte vollstaendig; gleiche KI-Aufrufe; ungueltiger Wert abgelehnt')
@@ -2505,14 +2494,11 @@ def k15_pdf(root, rel, sender, kind, subject, date, route, entity, pid, text='In
     with pymupdf.open() as d:
         d.new_page().insert_text((60, 80), sender + '\n' + kind + '\n' + subject + '\n' + text, fontsize=11)
         parts = Path(rel).parent.parts
-        category, state = parts, {}
-        if arc.archive_location.is_separate(root):      # the folder names the sender, not the category
-            category = json.loads(TESTKONFIG.read_text(encoding='utf-8-sig'))['routes'].get(route, {'path': ['']})['path']
-            state = {'categoryStatus': 'confirmed'}
+        category = json.loads(TESTKONFIG.read_text(encoding='utf-8-sig'))['routes'].get(route, {'path': ['']})['path']
         xml = arc.xmp_with_updates(None, {
             'provider': sender, 'providerAsFound': sender + ' (OCR)', 'documentType': kind, 'documentTypeAsFound': kind,
             'subject': subject, 'subjectFull': subject, 'documentdate': date, 'documentDatePrecision': 'day', 'archiveRoute': route,
-            'entity': entity, 'archivePath': '/'.join(parts), **state, 'category': category[0],
+            'entity': entity, 'archivePath': '/'.join(parts), 'categoryStatus': 'confirmed', 'category': category[0],
             'subcategory': category[1] if len(category) > 1 and category[1] != '{entity}' else '',
             'sourcePartId': pid, 'originalSHA256': 'a' * 64, 'ocrSources': '1:tesseract',
             'fileNameProvider': Path(rel).stem.split('_')[1], 'fileNameSubject': Path(rel).stem.split('_', 2)[2]})
@@ -2585,8 +2571,7 @@ def k15_tests(base, scan, core, rules):
             assert 'Aehnliche' in str(exc)
         cats.rename(root, rid, 'Säule 3a (gebunden)', 'Vorsorge-3a')
         cfg = cats.load_config(root, settings)
-        assert cats.route_for_folder(cfg, 'Finanzen/Saeule-3a/Muster-AG') == (rid, 'Muster-AG')     # frueherer Ordner
-        assert cats.route_for_folder(cfg, 'Finanzen/Vorsorge-3a/Muster-AG') == (rid, 'Muster-AG')
+        assert cfg['routes'][rid]['path'][:2] == ['Finanzen', 'Vorsorge-3a'], cfg['routes'][rid]
         # >= 61 Routen: laden, speichern, nach Neustart waehlbar; KI-Kandidaten getrennt vom Katalog
         extra = [cats.create(root, 'Sonstiges', f'Projekt {chr(65 + i)}{chr(65 + i)}{i:02d} Akte', f'Projekt-{i:02d}',
                              aehnliche_bestaetigt=True)[0] for i in range(max(0, 62 - n_base))]
@@ -2874,7 +2859,7 @@ def k15_tests(base, scan, core, rules):
         for p_ in docs:
             old(p_)
         h_before = tree_hashes(root3)
-        r = arc.reconcile(root3, cfg3, settings)
+        r = arc.reconcile(root3, cfg3)
         assert r['erstlauf'] and tree_hashes(root3) == h_before                          # Erstlauf nur Bericht
         dst = arc.fertig(root3) / 'Muster' / '2026'
         dst.mkdir(parents=True)
@@ -2886,18 +2871,18 @@ def k15_tests(base, scan, core, rules):
         unk.mkdir(parents=True)
         shutil.move(str(docs[3]), unk / docs[3].name)
         old(unk / docs[3].name)
-        r = arc.reconcile(root3, cfg3, settings)
+        r = arc.reconcile(root3, cfg3)
         x = scan.read_xmp(dst / docs[0].name)
         assert x['archivePath'] == 'Muster/2026' and x['archiveRoute'] == 'bank' and x['provider'] == 'Muster AG', x
         arts = sorted(v['art'] for v in arc.load_queue(root3).values() if v['status'] == 'offen')
         assert {'kopie', 'geloescht', 'anderer_aussteller'} <= set(arts), arts
         assert scan.read_xmp(unk / docs[3].name)['archivePath'] == 'Muster'     # unbekannter Ordner: kein XMP-Schreiben
         n_journal = len(base.CorrectionJournal(root3).entries())
-        r2 = arc.reconcile(root3, cfg3, settings)
+        r2 = arc.reconcile(root3, cfg3)
         assert not r2['nachgefuehrt'] and len(base.CorrectionJournal(root3).entries()) == n_journal   # keine Ereignisschleife
         items = arc.plan(root3, ['Muster/2026/' + docs[0].name], {'betreff': 'Kontoauszug Januar Depot'}, cfg3, settings)
         arc.apply(root3, items, 'archivkorrektur', 'eigene Aenderung')
-        r3 = arc.reconcile(root3, cfg3, settings)
+        r3 = arc.reconcile(root3, cfg3)
         assert not r3['nachgefuehrt'] and not any(v['status'] == 'offen' and v['art'] == 'extern_geaendert'
                                                  for v in arc.load_queue(root3).values())
         ok('K15-A08/T05', 'Explorer-Abgleich: Erstlauf nur Bericht; externe Verschiebung in den Jahresordner des Ausstellers -> XMP '
@@ -3203,8 +3188,7 @@ def k16_tests(base, scan, core, rules):
 
 
 def k17_tests(base, scan, core, rules):
-    """K17: P0 Duplikatsicherheit beim Zusammenfuehren (konkrete Zieldatei unmittelbar vor dem Entfernen der Quelle
-    erneut pruefen, sonst gesamte Transaktion zurueck), P1 moeglicherweise manuell korrigierter Altbestand (Hinweis,
+    """K17: P1 moeglicherweise manuell korrigierter Altbestand (Hinweis,
     keine ungepruefte Sammelueberschreibung) und P1 durchsuchbare Kategorieauswahl. Nur temporaere Testordner."""
     import contextlib
     import os as _os
@@ -3224,119 +3208,7 @@ def k17_tests(base, scan, core, rules):
     def tree(root):
         return {arc.rel_of(root, p): base.sha256(p) for p in sorted(arc.fertig(root).rglob('*.pdf'))}
 
-    SRC, DST = 'Finanzen/Sonstiges/Muster-AG', 'Finanzen/Bank/Muster-AG'
-
-    def scenario(t):
-        """Quellordner mit x (identisch bereits im Ziel vorhanden) und y (normal); Zielordner mit Zwilling von x."""
-        root = new_root(t)
-        x = k15_pdf(root, SRC + '/2026-01-05_Muster_Kontoauszug-Januar.pdf', 'Muster AG', 'Kontoauszug', 'Kontoauszug Januar',
-                    '2026-01-05', 'finanz_sonst', 'Muster-AG', 'px', 'Kontoauszug Januar')
-        y = k15_pdf(root, SRC + '/2026-02-05_Muster_Kontoauszug-Februar.pdf', 'Muster AG', 'Kontoauszug', 'Kontoauszug Februar',
-                    '2026-02-05', 'finanz_sonst', 'Muster-AG', 'py', 'Kontoauszug Februar')
-        twin = root / '01_Fertig' / DST / '2026-01-05_Muster_Kontoauszug-Januar-Kopie.pdf'
-        twin.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(x, twin)
-        settings = base.load_settings(root)
-        cfg = cats.load_config(root, settings)
-        items = arc.merge_plan(root, SRC, DST, cfg, settings)
-        dup = next(i for i in items if i.get('duplikat_entfernen'))
-        assert dup['rel'] == arc.rel_of(root, x) and dup['duplikat_ziel'] == arc.rel_of(root, twin), dup
-        assert dup['duplikat_ziel_sha'] == base.sha256(x)
-        return root, x, y, twin, items
-
-    def refused(root, x, y, items, before, what):
-        h_x, h_y = base.sha256(x), base.sha256(y)
-        n_journal = len(base.CorrectionJournal(root).entries())
-        try:
-            arc.merge_apply(root, SRC, DST, items)
-            raise AssertionError('Duplikat trotz veraenderter Zieldatei entfernt: ' + what)
-        except arc.ArchiveOpError as exc:
-            assert 'Duplikat' in str(exc) or 'Zieldatei' in str(exc), exc
-        # Quelldatei unveraendert erhalten (Pfad und Inhalt), y nicht verschoben, Quellordner vorhanden
-        assert x.is_file() and base.sha256(x) == h_x and y.is_file() and base.sha256(y) == h_y, what
-        assert (root / '01_Fertig' / SRC).is_dir()
-        assert tree(root) == before, (what, tree(root), before)
-        assert all(e.get('status') in base.DONE_STATES for e in base.CorrectionJournal(root).entries()), what
-        return n_journal
-
     with pub:
-        # (1) Zieldatei nach Planung geloescht
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
-            root, x, y, twin, items = scenario(t)
-            twin.unlink()
-            refused(root, x, y, items, tree(root), 'geloescht')
-            ok('K17-P0-1', 'Zusammenfuehren: Zieldatei eines Duplikats nach der Planung geloescht - Vorgang abgebrochen, '
-                           'Quelldatei unveraendert erhalten, nichts verschoben')
-        # (2) Zieldatei nach Planung verschoben (anderer Ordner) bzw. im Zielordner umbenannt
-        for how in ('anderer_ordner', 'umbenannt'):
-            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
-                root, x, y, twin, items = scenario(t)
-                if how == 'anderer_ordner':
-                    other = root / '01_Fertig' / 'Finanzen' / 'Bank' / 'Andere-AG'
-                    other.mkdir(parents=True)
-                    _os.replace(twin, other / twin.name)
-                else:
-                    _os.replace(twin, twin.with_name('2026-01-05_Muster_Kontoauszug-Januar-Zweitname.pdf'))
-                refused(root, x, y, items, tree(root), 'verschoben/' + how)
-        ok('K17-P0-2', 'Zusammenfuehren: Zieldatei nach der Planung verschoben (anderer Ordner) oder umbenannt - Vorgang '
-                       'abgebrochen, Quelldatei unveraendert erhalten')
-        # (3) Zieldatei nach Planung inhaltlich veraendert
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
-            root, x, y, twin, items = scenario(t)
-            with open(twin, 'ab') as f:
-                f.write(b'\n% veraendert\n')
-            refused(root, x, y, items, tree(root), 'veraendert')
-            # ... und durch eine andere Datei ersetzt (gleicher Name, anderer Inhalt)
-            shutil.copy2(y, twin)
-            refused(root, x, y, items, tree(root), 'ersetzt')
-            ok('K17-P0-3', 'Zusammenfuehren: Zieldatei nach der Planung inhaltlich veraendert oder ersetzt - Vorgang '
-                           'abgebrochen, Quelldatei unveraendert erhalten')
-        # (4) Aenderung erst waehrend der Transaktion (nach Ablage von y, unmittelbar vor dem Entfernen von x):
-        #     gesamte Transaktion zurueckgesetzt, y wieder im Quellordner, x unveraendert
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
-            root, x, y, twin, items = scenario(t)
-            before, h_x = tree(root), base.sha256(x)
-            real = arc.check_duplicate
-            calls = []
-
-            def late(root_, it):
-                calls.append(1)
-                if len(calls) == 2:            # 1 = Vorpruefung, 2 = unmittelbar vor dem Entfernen
-                    assert (root / '01_Fertig' / DST / y.name).exists() or any(
-                        (root / '01_Fertig' / DST).glob('2026-02-05_*.pdf')), 'y noch nicht abgelegt'
-                    twin.unlink()
-                return real(root_, it)
-            with patch.object(arc, 'check_duplicate', late):
-                try:
-                    arc.merge_apply(root, SRC, DST, items)
-                    raise AssertionError('Entfernen trotz fehlender Zieldatei')
-                except arc.ArchiveOpError:
-                    pass
-            assert len(calls) == 2
-            shutil.copy2(x, twin)              # Zwilling fuer den Baumvergleich wiederherstellen
-            assert tree(root) == before and x.is_file() and base.sha256(x) == h_x and y.is_file()
-            last = base.CorrectionJournal(root).entries()[-1]
-            assert last['status'] == 'fehlgeschlagen_zurueckgesetzt', last['status']
-            ok('K17-P0-4', 'Zieldatei waehrend des Vorgangs entfernt (nach Ablage des anderen Dokuments, unmittelbar vor dem '
-                           'Entfernen der Quelle): gesamte Transaktion zurueckgesetzt, alle Dateien am Ausgangsort')
-        # (5) Plan ohne konkrete Zieldatei (alte Vorschau) wird abgelehnt; Gegenprobe: korrektes Zusammenfuehren + Ruecknahme
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
-            root, x, y, twin, items = scenario(t)
-            before = tree(root)
-            legacy = [dict(i) for i in items]
-            for i in legacy:
-                i.pop('duplikat_ziel', None)
-                i.pop('duplikat_ziel_sha', None)
-            refused(root, x, y, legacy, before, 'ohne_ziel')
-            res, corr = arc.merge_apply(root, SRC, DST, items)
-            assert corr and not x.exists() and not y.exists() and twin.is_file()
-            assert any(r_.get('duplikat') and r_['duplikat_ziel'] == arc.rel_of(root, twin) for r_ in res)
-            assert len(list((root / '01_Fertig' / DST).glob('*.pdf'))) == 2       # Zwilling + y, kein doppeltes x
-            base.CorrectionJournal(root).undo(corr)
-            assert tree(root) == before
-            ok('K17-P0-5', 'Vorschau ohne konkrete Zieldatei verweigert das Entfernen; Gegenprobe: Duplikat wird nicht doppelt '
-                           'abgelegt, Quelle entfernt, Ruecknahme stellt den Ausgangszustand her')
-
         # ---------------- P1: moeglicherweise manuell korrigierter Altbestand
         assert arc.merge_manual('', True, ()) == 'unklar' and arc.merge_manual('', False, ()) == 'keine'
         assert arc.merge_manual('', True, {'datum'}) == 'datum,unklar' and arc.merge_manual('betreff', True, {'datum'}) == 'betreff,datum'
@@ -3491,455 +3363,6 @@ def k17_tests(base, scan, core, rules):
                                                                      ' - OHNE ANZEIGE: nur Kategoriedaten geprueft'))
 
 
-def k18_tests(base, scan, core, rules, nur_gui=False):
-    """K18 (Review K17): P0-01 verbindliche Vorschau - genau der bestaetigte Plan wird ausgefuehrt, Abweichungen brechen
-    ab; P0-02 XMP der verbleibenden identischen Zieldatei, Sicherung, SQLite-Index, Ruecknahme, Konsistenzpruefung.
-    Nur temporaere Testordner."""
-    import contextlib
-    import os as _os
-    import subprocess
-    import pymupdf
-    import ki_scan_actions as actions
-    import ki_scan_archive as arc
-    import ki_scan_categories as cats
-    import ki_scan_db as kdb
-    pub = patch.object(scan, 'publish', portable_publish) if _os.name != 'nt' else contextlib.nullcontext()
-    SRC, DST = 'Finanzen/Sonstiges/Muster-AG', 'Finanzen/Bank/Muster-AG'
-    WANT = {'category': 'Finanzen', 'subcategory': 'Bank', 'entity': 'Muster-AG', 'archivePath': DST, 'archiveRoute': 'bank',
-            'archiveStatus': 'assigned'}
-
-    def new_root(t):
-        root = Path(t)
-        for n in ('Programm', '01_Fertig', '02_Pruefen', '03_Originale', '04_Protokolle', '05_Temp'):
-            (root / n).mkdir(parents=True, exist_ok=True)
-        shutil.copy(TESTKONFIG, root / 'Programm' / 'kategorien.json')
-        (root / '01_Fertig' / DST).mkdir(parents=True)
-        return root
-
-    def doc(root, month, folder=SRC, route='finanz_sonst', name=None, entity='Muster-AG'):
-        return k15_pdf(root, f'{folder}/{name or f"2026-{month:02d}-05_Muster_Auszug-{month}.pdf"}', 'Muster AG', 'Kontoauszug',
-                       f'Auszug {month}', f'2026-{month:02d}-05', route, entity, f'p{month}-{name}', f'Auszug {month}')
-
-    def scenario(t):
-        """Quelle: x (identisch im Ziel vorhanden, Zieldatei mit altem XMP-Pfad) und y; Index aufgebaut."""
-        root = new_root(t)
-        x, y = doc(root, 1), doc(root, 2)
-        twin = root / '01_Fertig' / DST / x.name
-        shutil.copy2(x, twin)
-        arc.ArchiveIndex(root).refresh(full=True)
-        return root, x, y, twin
-
-    def tree(root):
-        base_dir = root / '01_Fertig'
-        return {p.relative_to(base_dir).as_posix(): base.sha256(p) if p.is_file() else 'ordner' for p in sorted(base_dir.rglob('*'))}
-
-    def index(root):
-        return {r: (e['sha'], e['xmp']['archivePath'], e['xmp']['archiveRoute'])
-                for r, e in kdb.documents(root, with_text=False).items()}
-
-    def preview(root, **kw):
-        return actions.merge_preview(root, root / '01_Fertig' / SRC, root / '01_Fertig' / DST, **kw)
-
-    def pages(p):
-        with pymupdf.open(p) as d:
-            return arc.fingerprint(d)
-
-    def xml(p):
-        with pymupdf.open(p) as d:
-            return d.get_xml_metadata()
-
-    def journal(root):
-        return base.CorrectionJournal(root).entries()
-
-    def outdated(root, view, what):
-        before, idx, n = tree(root), index(root), len(journal(root))
-        try:
-            actions.merge_execute(root, view)
-            raise AssertionError('veraltete Vorschau ausgefuehrt: ' + what)
-        except actions.VorschauVeraltet:
-            pass
-        assert tree(root) == before and index(root) == idx, what
-        assert all(e['status'] in base.DONE_STATES for e in journal(root)) and \
-            all(e['status'] == 'fehlgeschlagen_zurueckgesetzt' for e in journal(root)[n:]), what
-
-    def add(rel):
-        return lambda root, x, y, twin: shutil.copy2(doc(root, 7, folder='Zwischenablage'), root / '01_Fertig' / rel)
-
-    def touch(which):
-        def fn(root, x, y, twin):
-            with open({'x': x, 'y': y, 'twin': twin}[which], 'ab') as f:
-                f.write(b'\n% veraendert\n')
-        return fn
-
-    changes = {
-        'Dokument in Quelle hinzugekommen': add(SRC + '/neu.pdf'),
-        'Dokument in Ziel hinzugekommen': add(DST + '/neu.pdf'),
-        'Unterordner in Quelle': lambda root, x, y, twin: (x.parent / 'Unterordner').mkdir(),
-        'weitere Datei in Quelle': lambda root, x, y, twin: (x.parent / 'notiz.txt').write_text('x'),
-        'Quelldatei veraendert': touch('y'),
-        'Duplikat-Quelle veraendert': touch('x'),
-        'Zieldatei veraendert': touch('twin'),
-        'Quelldatei umbenannt': lambda root, x, y, twin: y.rename(y.with_name('2026-02-06_Muster_Umbenannt.pdf')),
-        'Quelldatei geloescht': lambda root, x, y, twin: y.unlink(),
-        'Zieldatei geloescht': lambda root, x, y, twin: twin.unlink(),
-        'Zielordner: Datei unter dem Zielnamen': lambda root, x, y, twin: shutil.copy2(x, twin.parent / y.name),
-    }
-
-    def oberflaeche():
-        # ---------------- vollstaendiger Weg der Oberflaeche: Schaltflaeche, Rueckfrage, Meldung, Ruecknahme im Reiter Korrekturen
-        try:
-            import tkinter as tk
-            from tkinter import messagebox
-            probe = tk.Tk()
-            probe.destroy()
-        except Exception as exc:
-            print(type(exc).__name__)
-            sys.exit(3)
-        import ki_scan_gui as gui
-
-        def widgets(w):
-            yield w
-            for c in w.winfo_children():
-                yield from widgets(c)
-
-        def button(app, text):
-            return next(w for w in widgets(app) if w.winfo_class() == 'TButton' and str(w.cget('text')) == text)
-
-        def session(between, answer=True):
-            t = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-            root, x, y, twin = scenario(t.name)
-            msgs, errors = [], []
-
-            def ask(title, text, **kw):
-                msgs.append(('frage', title, text))
-                between(root, x, y, twin)                                 # Aenderung, waehrend die Rueckfrage offen ist
-                return answer
-
-            def box(kind):
-                return lambda title, text, **kw: msgs.append((kind, title, text))
-
-            def ask_undo(title, text, **kw):                              # K23-F10: Vorschau vor dem Ruecknehmen
-                msgs.append(('ruecknahme', title, text))
-                return True
-            patches = [patch.object(messagebox, 'askokcancel', ask_undo),
-                       patch.object(gui, 'ROOT', root), patch.object(gui, 'PROGRAM', root / 'Programm'),
-                       patch.object(gui.App, 'ROOT', root), patch.object(gui.App, 'PROGRAM', root / 'Programm'),
-                       # Start check runs 200 ms after opening and could add a second warning to the expected one.
-                       patch.object(gui.App, 'startup_recover', lambda self: None),
-                       patch.object(messagebox, 'askyesno', ask), patch.object(messagebox, 'showinfo', box('info')),
-                       patch.object(messagebox, 'showwarning', box('warnung')), patch.object(messagebox, 'showerror', box('fehler'))]
-            for p_ in patches:
-                p_.start()
-            app = None
-            try:
-                app = gui.App()
-                app.withdraw()
-                app.update()
-                app.error = lambda exc: errors.append(repr(exc))
-                app.merge_src.set(str(root / '01_Fertig' / SRC))
-                app.merge_dst.set(str(root / '01_Fertig' / DST))
-                msgs.clear()
-                state = (app, root, x, y, twin, msgs, errors, tree(root))
-                button(app, 'Vorschau und Zusammenfuehren').invoke()
-                app.update()
-                return t, app, patches, state
-            except BaseException:
-                for p_ in patches:
-                    p_.stop()
-                if app is not None:
-                    app.destroy()
-                t.cleanup()
-                raise
-
-        def close(t, app, patches):
-            for job in app.tk.splitlist(app.tk.call('after', 'info')):
-                app.after_cancel(job)
-            app.destroy()
-            for p_ in patches:
-                p_.stop()
-            t.cleanup()
-
-        with pub:
-            t, app, patches, (app_, root, x, y, twin, msgs, errors, before) = session(lambda *a_: None)
-            try:
-                assert not errors, errors
-                assert [m[0] for m in msgs] == ['frage', 'info'], msgs
-                assert 'Angaben der Zieldatei werden an die Ablage angepasst' in msgs[0][2] and y.name in msgs[0][2]
-                assert '1 verschoben, 1 identisch' in msgs[1][2] and 'Konsistenzpruefung ohne Befund' in msgs[1][2], msgs[1]
-                assert not x.exists() and scan.read_xmp(twin)['archivePath'] == DST
-                app.load_journal()
-                app.journal_tree.selection_set(base.CorrectionJournal(root).entries()[-1]['id'])
-                button(app, 'Ausgewaehlte Korrektur rueckgaengig machen').invoke()
-                app.update()
-                assert not errors and tree(root) == before, (errors, msgs)
-                vorab = [m for m in msgs if m[0] == 'ruecknahme']
-                assert len(vorab) == 1 and y.name in vorab[0][2], (vorab, y.name)
-            finally:
-                close(t, app, patches)
-            for what, change in (('neu in Quelle', changes['Dokument in Quelle hinzugekommen']),
-                                 ('neu in Ziel', changes['Dokument in Ziel hinzugekommen']),
-                                 ('Quelle veraendert', changes['Quelldatei veraendert']),
-                                 ('Zieldatei geloescht', changes['Zieldatei geloescht'])):
-                after = []
-
-                def between(root_, x_, y_, twin_, change=change, after=after):
-                    change(root_, x_, y_, twin_)
-                    after.append(tree(root_))
-                t, app, patches, (app_, root, x, y, twin, msgs, errors, before) = session(between)
-                try:
-                    assert not errors, (what, errors)
-                    assert [m[0] for m in msgs] == ['frage', 'warnung'] and msgs[1][1] == 'Vorschau veraltet', (what, msgs)
-                    assert tree(root) == after[0], what
-                    assert all(e['status'] == 'fehlgeschlagen_zurueckgesetzt' for e in journal(root)), what
-                finally:
-                    close(t, app, patches)
-            t, app, patches, (app_, root, x, y, twin, msgs, errors, before) = session(lambda *a_: None, answer=False)
-            try:
-                assert not errors and [m[0] for m in msgs] == ['frage'] and tree(root) == before and not journal(root)
-            finally:
-                close(t, app, patches)
-
-    if nur_gui:
-        oberflaeche()
-        return
-    with pub:
-        # ------------------------------------------------ P0-01: verbindliche Vorschau
-        for what, change in changes.items():
-            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
-                root, x, y, twin = scenario(t)
-                view = preview(root)
-                change(root, x, y, twin)
-                outdated(root, view, what)
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:                      # Zielkategorie nach der Vorschau geaendert
-            root, x, y, twin = scenario(t)
-            view = preview(root)
-            cats.set_active(root, 'bank', False)
-            outdated(root, view, 'Kategorie deaktiviert')
-        ok('K18-P1-1', f'Vorschau verbindlich: {len(changes) + 1} Abweichungen an Quell-, Zielbestand oder Zielkategorie brechen '
-                       'ohne jede Aenderung ab (VorschauVeraltet); Index unveraendert')
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:                      # exakt der Plan: Namen, keine Neuplanung
-            root = new_root(t)
-            a = doc(root, 1, name='2026-01-05_Muster_A.pdf')
-            a2 = doc(root, 2, name='2026-01-05_Muster_A_002.pdf')
-            doc(root, 3, folder=DST, route='bank', name='2026-01-05_Muster_A.pdf')
-            view = preview(root)
-            expected = {p['datei'].name: p['ziel'] for p in view}
-            assert expected == {a.name: '2026-01-05_Muster_A_002.pdf', a2.name: '2026-01-05_Muster_A_002_002.pdf'}, expected
-            with patch.object(arc, 'plan', lambda *a_, **k_: (_ for _ in ()).throw(AssertionError('nach Bestaetigung neu geplant'))):
-                r = actions.merge_execute(root, view)
-            assert r['verschoben'] == 2
-            got = {scan.read_xmp(p)['sourcePartId']: p.name for p in (root / '01_Fertig' / DST).glob('*.pdf')}
-            assert got['p1-2026-01-05_Muster_A.pdf'] == expected[a.name] and got['p2-2026-01-05_Muster_A_002.pdf'] == expected[a2.name], got
-            try:
-                actions.merge_execute(root, view)                      # dieselbe Vorschau kein zweites Mal
-                raise AssertionError('Vorschau zweimal ausgefuehrt')
-            except actions.VorschauVeraltet:
-                pass
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:                      # ohne festgehaltenen Stand keine Ausfuehrung
-            root, x, y, twin = scenario(t)
-            view, before = preview(root), tree(root)
-            for bad in (list(view.auftrag), arc.MergePlan(view.auftrag, SRC, 'Finanzen/Bank/Andere', 'bank', '', view.auftrag.stand)):
-                try:
-                    arc.merge_apply(root, SRC, DST, bad)
-                    raise AssertionError('ohne Vorschau ausgefuehrt')
-                except arc.PlanOutdated:
-                    pass
-            assert tree(root) == before
-        ok('K18-P1-2', 'Ausgefuehrt wird genau die bestaetigte Vorschau (kein erneutes plan(), Zielnamen auch bei Nummern '
-                       'innerhalb des Vorgangs wie angezeigt); nur einmal ausfuehrbar; ohne festgehaltenen Stand abgelehnt')
-        for where in ('quelle', 'ziel'):                              # kommt WAEHREND des Vorgangs hinzu
-            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
-                root, x, y, twin = scenario(t)
-                extra = doc(root, 9, folder='Zwischenablage')
-                view = preview(root)
-                before, idx = tree(root), index(root)
-                late = root / '01_Fertig' / (SRC if where == 'quelle' else DST) / 'spaet.pdf'
-                real = scan.publish
-
-                def publish(src, folder, stem):
-                    dest = real(src, folder, stem)
-                    shutil.copy2(extra, late)
-                    return dest
-                with patch.object(scan, 'publish', publish):
-                    try:
-                        actions.merge_execute(root, view)
-                        raise AssertionError('Zugang waehrend des Vorgangs nicht erkannt')
-                    except actions.VorschauVeraltet:
-                        pass
-                assert base.sha256(late) == base.sha256(extra)        # nicht verarbeitet, nicht angeruehrt
-                late.unlink()
-                assert tree(root) == before and index(root) == idx and journal(root)[-1]['status'] == 'fehlgeschlagen_zurueckgesetzt'
-        ok('K18-P1-3', 'Waehrend der Ausfuehrung hinzugekommenes Dokument (Quelle oder Ziel) bleibt unberuehrt; gesamte '
-                       'Transaktion zurueckgesetzt')
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:                      # XMP der Quelle nennt bereits das Ziel
-            root = new_root(t)
-            x = doc(root, 1, route='bank')
-            tmp = x.with_suffix('.tmp')
-            arc.write_pdf(x, tmp, WANT, {})
-            _os.replace(tmp, x)
-            r = actions.merge_execute(root, preview(root))
-            assert r['verschoben'] == 1 and not x.exists() and (root / '01_Fertig' / DST / x.name).is_file()
-        ok('K18-P1-4', 'Quelldatei, deren XMP bereits das Ziel nennt, wird verschoben statt stillschweigend liegenzubleiben')
-
-        # ------------------------------------------------ P0-02: XMP der verbleibenden Zieldatei
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
-            root, x, y, twin = scenario(t)
-            before, idx, old_bytes, old_pages = tree(root), index(root), twin.read_bytes(), pages(twin)
-            view = preview(root)
-            assert view[0]['xmp_ziel'] == ['archivePath', 'archiveRoute', 'archiveStatus', 'subcategory'], view[0]['xmp_ziel']
-            assert tree(root) == before                               # Vorschau aendert nichts
-            r = actions.merge_execute(root, view)
-            assert r['duplikate'] == 1 and r['xmp_korrigiert'] == 1 and r['weitere_abweichend'] == 0 and not x.exists()
-            new = scan.read_xmp(twin)
-            assert all(new[k] == v for k, v in WANT.items()), {k: new.get(k) for k in WANT}
-            assert pages(twin) == old_pages and K15_FOREIGN in xml(twin) and new['originalSHA256'] == 'a' * 64
-            assert new['sourcePartId'].startswith('p1-') and new['manualFields'] == 'kategorie,unklar' and new['manualCorrection'] == r['korrektur']
-            entry = journal(root)[-1]
-            saved = [o for o in entry['schritte'] if o['art'] == 'sicherung' and o['pfad'] == str(twin)]
-            assert len(saved) == 1 and Path(saved[0]['sicherung']).read_bytes() == old_bytes
-            idx_new = index(root)
-            assert idx_new[DST + '/' + twin.name] == (base.sha256(twin), DST, 'bank') and SRC + '/' + x.name not in idx_new
-            assert set(idx_new) == {k for k, v in tree(root).items() if v != 'ordner' and k.endswith('.pdf')}
-            cfg = cats.load_config(root, base.load_settings(root))
-            assert not [b for b in arc.integrity(root, cfg) if b['art'] in ('pfad_abweichend', 'route_fehlt')]
-            base.CorrectionJournal(root).undo(r['korrektur'])
-            assert tree(root) == before and twin.read_bytes() == old_bytes and index(root) == idx
-        ok('K18-P2-1', 'Verbleibende Zieldatei: Kategorie, Unterkategorie, Entity, Archivpfad und Route an die Ablage '
-                       'angepasst; vorher bytegleich gesichert; Seiten, Herkunft und fremde XMP-Namensraeume erhalten; SQLite-'
-                       'Index synchron; Konsistenzpruefung ohne Befund; Ruecknahme stellt Dateien und Index exakt her')
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:                      # Zieldatei bereits richtig: unveraendert
-            root = new_root(t)
-            good = doc(root, 1, folder=DST, route='bank')
-            x = root / '01_Fertig' / SRC / good.name
-            x.parent.mkdir(parents=True)
-            shutil.copy2(good, x)
-            h = base.sha256(good)
-            view = preview(root)
-            assert view[0]['identisch_vorhanden'] and view[0]['xmp_ziel'] == []
-            r = actions.merge_execute(root, view)
-            assert r['xmp_korrigiert'] == 0 and base.sha256(good) == h and not x.exists()
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:                      # zwei identische Quellen, ein Zwilling
-            root, x, y, twin = scenario(t)
-            shutil.copy2(x, x.with_name('2026-01-05_Muster_Auszug-Zweitkopie.pdf'))
-            before = tree(root)
-            r = actions.merge_execute(root, preview(root))
-            assert r['duplikate'] == 2 and r['xmp_korrigiert'] == 1 and scan.read_xmp(twin)['archivePath'] == DST
-            base.CorrectionJournal(root).undo(r['korrektur'])
-            assert tree(root) == before
-        for route, src, dst, want in (
-                ('auto_versicherung', 'Autos/Testwagen/Sonstiges', 'Autos/Testwagen/Versicherung',
-                 # K22-05: Unterkategorie aus der Vorlage (Autos/{entity}/Versicherung), nicht fest aus dem zweiten Ordner
-                 {'entity': 'Testwagen', 'category': 'Autos', 'subcategory': 'Versicherung', 'archiveRoute': 'auto_versicherung'}),
-                ('sonst', SRC, 'Sonstiges', {'entity': '', 'category': 'Sonstiges', 'subcategory': '', 'archiveRoute': 'sonst'})):
-            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:                  # Fahrzeug-Entity bzw. Kategorie ohne Entity
-                root = new_root(t)
-                (root / '01_Fertig' / dst).mkdir(parents=True, exist_ok=True)
-                x = doc(root, 1, folder=src, route='auto_sonst' if route != 'sonst' else 'finanz_sonst',
-                        entity='Testwagen' if route != 'sonst' else 'Muster-AG')
-                twin = root / '01_Fertig' / dst / x.name
-                shutil.copy2(x, twin)
-                actions.merge_folders(root, root / '01_Fertig' / src, root / '01_Fertig' / dst, apply=True,
-                                      verschiedene_aussteller=True)
-                new = scan.read_xmp(twin)
-                assert new['archivePath'] == dst and all(new.get(k, '') == v for k, v in want.items()), (route, new)
-        ok('K18-P2-2', 'Richtige Zieldatei bleibt bytegleich; mehrere identische Quellen korrigieren sie einmal; Fahrzeug-'
-                       'Unterordner und Kategorien ohne Unterordner richtig gefuehrt')
-        # ------------------------------------------------ Transaktionssicherheit nach der XMP-Korrektur
-        def boom(*a_, **k_):
-            raise OSError('Fehlertest')
-
-        failures = {
-            'Abbruch direkt nach der XMP-Korrektur': (arc, '_fault', lambda step: boom() if step == 'zwilling' else None),
-            'Entfernen der Quelle scheitert': (base.Transaction, 'remove', boom),
-            'Index nicht schreibbar': (arc.ArchiveIndex, 'update', boom),
-            'Konsistenzpruefung findet Abweichung': (arc, 'location_fields', None),
-        }
-        for what, (obj, name, fake) in failures.items():
-            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
-                root, x, y, twin = scenario(t)
-                view = preview(root)
-                before, idx = tree(root), index(root)
-                if fake is None:
-                    real_fields = arc.location_fields
-                    fake = lambda *a_: dict(real_fields(*a_), archiveRoute='falsch')
-                with patch.object(obj, name, fake):
-                    try:
-                        actions.merge_execute(root, view)
-                        raise AssertionError('Fehler nicht gemeldet: ' + what)
-                    except (OSError, actions.ActionError, arc.ArchiveOpError):
-                        pass
-                assert tree(root) == before, what
-                assert journal(root)[-1]['status'] == 'fehlgeschlagen_zurueckgesetzt', (what, journal(root)[-1]['status'])
-                arc.ArchiveIndex(root).refresh()
-                assert index(root) == idx, what
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:                      # harter Abbruch (Prozess beendet) und Wiederanlauf
-            root, x, y, twin = scenario(t)
-            before, idx = tree(root), index(root)
-            code = ('import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import ki_scan_actions as a, '
-                    'ki_scan as scan, Selbsttest_KI_Scan as T; import os; '
-                    'scan.publish = scan.publish if os.name == "nt" else T.portable_publish; r = Path(sys.argv[2]); '
-                    'a.merge_folders(r, r / "01_Fertig" / sys.argv[3], r / "01_Fertig" / sys.argv[4], apply=True)')
-            p = subprocess.run([sys.executable, '-B', '-c', code, str(HERE), str(root), SRC, DST], capture_output=True, text=True, encoding='utf-8', errors='replace',
-                               env=dict(_os.environ, PYTHONIOENCODING='utf-8', KI_SCAN_ARCHIV_FEHLERTEST='zwilling:exit', KI_SCAN_ROOT=str(root)),
-                               timeout=300)
-            assert p.returncode == 9, (p.returncode, p.stderr[-1500:])
-            assert scan.read_xmp(twin)['archivePath'] == DST and x.exists()      # mitten im Vorgang abgebrochen
-            done = base.CorrectionJournal(root).recover()
-            assert [s_ for _i, s_ in done] == ['abgebrochen_zurueckgesetzt'] and tree(root) == before and index(root) == idx, done
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:                      # fremde Aenderung nie ueberschreiben
-            root, x, y, twin = scenario(t)
-            view = preview(root)
-
-            real_remove = base.Transaction.remove
-
-            def foreign(tx, path):
-                if Path(path) != x:                                   # erst beim Entfernen des Duplikats, nach der Korrektur
-                    return real_remove(tx, path)
-                twin.write_bytes(b'%PDF fremde Aenderung')
-                raise OSError('Fehlertest')
-            with patch.object(base.Transaction, 'remove', foreign):
-                try:
-                    actions.merge_execute(root, view)
-                    raise AssertionError('Fehler nicht gemeldet')
-                except base.RollbackIncomplete:
-                    pass
-            assert twin.read_bytes() == b'%PDF fremde Aenderung' and x.is_file()
-            assert journal(root)[-1]['status'] == 'fehlgeschlagen_rueckstellung_unvollstaendig'
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:                      # nicht beschreibbare Zieldatei: gesperrt
-            root, x, y, twin = scenario(t)
-            before, real = tree(root), arc.write_check
-            with patch.object(arc, 'write_check', lambda p_: 'gesperrt' if Path(p_) == twin else real(p_)):
-                view = preview(root)
-                assert actions.merge_blocked(view) and view[0]['ausgeschlossen'] == 'duplikat_ziel_nicht_beschreibbar'
-                try:
-                    actions.merge_execute(root, view)
-                    raise AssertionError('trotz gesperrter Zieldatei ausgefuehrt')
-                except actions.ActionError:
-                    pass
-            assert tree(root) == before
-        ok('K18-P2-3', 'Fehler nach der XMP-Korrektur (Entfernen, Index, Konsistenzpruefung, harter Prozessabbruch mit '
-                       'Wiederanlauf): alles bytegleich zurueck, Index passend; fremde Aenderung wird nie ueberschrieben '
-                       '(Rueckstellung als unvollstaendig gemeldet); nicht beschreibbare Zieldatei sperrt den Vorgang')
-
-    # ---------------- vollstaendiger Weg der Oberflaeche - in eigenem Prozess, dessen Programmwurzel von Anfang an ein leerer
-    # Testordner ist (kein Zugriff der Oberflaeche auf eine vorhandene Installation moeglich)
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
-        (Path(t) / 'Programm').mkdir()
-        p = subprocess.run([sys.executable, '-B', str(HERE / 'Selbsttest_KI_Scan.py'), '--k18-oberflaeche'],
-                           capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=900,
-                           env=dict(_os.environ, KI_SCAN_ROOT=t, PYTHONIOENCODING='utf-8'))
-    if p.returncode == 3:
-        ok('K18-GUI', f'NICHT GEPRUEFT - ohne Anzeige bzw. tkinter ({p.stdout.strip()[-60:]}); mit Anzeige erneut ausfuehren')
-        return
-    if p.returncode:   # K23: vollstaendige Ausgabe ins Protokoll (nur synthetische Daten); die Pruefmeldung ist gekuerzt
-        print('--- K18-Oberflaeche, Ausgabe des Unterprozesses ---', p.stdout[-3000:], p.stderr[-8000:], sep='\n', file=sys.stderr)
-    assert p.returncode == 0, (p.returncode, p.stderr[-2500:])
-    ok('K18-GUI', 'Vollstaendige Oberflaeche, Schaltflaeche "Vorschau und Zusammenfuehren": bestaetigter Plan ausgefuehrt, '
-                  'Zieldatei angepasst, Meldung mit Konsistenzpruefung, Ruecknahme im Reiter Korrekturen; Aenderung bei offener '
-                  'Rueckfrage (neu in Quelle/Ziel, veraendert, geloescht) -> "Vorschau veraltet", nichts veraendert; "Nein" '
-                  'aendert nichts')
-
-
 def k19_tests(base, scan, core, rules, portable):
     """K19: Installationsfehler K18 auf dem Zielsystem - der Regressionstest haengte vom Inhalt der Benutzerkonfiguration
     ab. Die Konstellation des Zielsystems ist hier dauerhaft festgehalten; dazu beliebige gueltige Konfigurationen."""
@@ -4035,6 +3458,7 @@ def k19_tests(base, scan, core, rules, portable):
                 (root / n).mkdir(parents=True)
             cfg_path = root / 'Programm' / 'kategorien.json'
             cfg_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+            archiv = eigener_archivordner(root, 'Swiss Import AG')
             if what.startswith('Auslieferung'):
                 base.atomic_json(cats.user_path(root), user)
                 with base.CorrectionJournal(root).transaction('test', 'K19-Regel') as tx:
@@ -4044,7 +3468,6 @@ def k19_tests(base, scan, core, rules, portable):
             cfg = cats.load_config(root, base.load_settings(root))
             assert routes == len(cfg['routes']) >= len(data['routes']), what
             assert cats.active_routes(cfg) and rules.known_vehicles(cfg, root) is not None
-            archiv = eigener_archivordner(root, 'Swiss Import AG')
             src = root / '00_Eingang' / 'z.pdf'
             invoice(src, False)
             assert scan.process(src, root, FakeModel()), what     # abgelegt oder zur Pruefung, nie ein Abbruch
@@ -4373,10 +3796,6 @@ def k20_tests(base, scan, core, rules, portable):
 
 
 def _start():
-    if sys.argv[1:2] == ['--k18-oberflaeche']:
-        import ki_scan_base, ki_scan, ki_scan_core, ki_scan_rules
-        k18_tests(ki_scan_base, ki_scan, ki_scan_core, ki_scan_rules, nur_gui=True)
-        return 0
     if sys.argv[1:2] == ['--treiber']:
         return driver(sys.argv[2])
     return main()

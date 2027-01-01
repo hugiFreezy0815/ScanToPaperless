@@ -209,11 +209,6 @@ class WindowTest(Case):
             window.load_unconfirmed()
         self.assertEqual(self.errors, ['a', 'b'])
 
-    def test_no_button_without_a_separate_archive(self) -> None:
-        self.assertEqual(len(self.window().winfo_children()), 1)
-        (self.root / 'Programm' / 'archive_location.json').unlink()
-        self.assertEqual(self.window().winfo_children(), [])
-
 
 if __name__ == '__main__':
     unittest.main()

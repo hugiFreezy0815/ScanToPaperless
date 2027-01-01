@@ -4,14 +4,10 @@ Every case in tests/reference/cases/ describes a synthetic document, the state b
 and document types), what the simulated model answers, and the expected V5 result written by hand: outcome (filed or
 review), sender, date, document type, subject, category, folder below the archive root and file name.
 
-By default the documents are filed by category as in K23, so the report shows how far that is from the V5 target. With
---sender-folders they are filed into a separate archive with one folder per sender, the V5 layout.
-
 Usage (from the repository root):
 
     python -B tests/reference/reference_run.py                    # run all cases, write the report
     python -B tests/reference/reference_run.py --only R14_*       # cases whose id matches a pattern
-    python -B tests/reference/reference_run.py --sender-folders   # file into a separate archive (V5 layout)
     python -B tests/reference/reference_run.py --out DIR          # report folder (default: build/reference-report/)
     python -B tests/reference/reference_run.py --fail-on escapes,damaged   # exit 1 if one of these is not empty
 
@@ -50,8 +46,7 @@ import k23_golden as engine  # noqa: E402 - shared K23 test harness (isolated ro
 import risky_pdf  # noqa: E402
 import scoring  # noqa: E402
 
-SENDER_FOLDERS = 'sender_folders'   # key of a case that is to run with the V5 layout
-SUPPORTED_OPTIONS = {SENDER_FOLDERS: {'year_folder'}}   # no case uses a name template yet
+SUPPORTED_OPTIONS = {'year_folder'}   # no case uses a name template yet
 FAIL_ON = ('misfiled', 'severe_misfilings', 'silent_deviations', 'duplicate_entries', 'escapes', 'damaged', 'errors',
            'metadata_path_characters', 'not_processed', 'signature_broken', 'extracted_attachments')
 DEFAULT_TIME_LIMIT_S = 120
@@ -108,6 +103,9 @@ def _prepare(mods: dict[str, Any], root: Path, case: dict[str, Any]) -> None:
             for t in types:
                 registry.senders[sender]['dokumentarten'][t]['status'] = names.CONFIRMED
         registry.save()
+    if case.get('options', {}).get('year_folder'):
+        (root / 'Programm' / 'sender_folders.json').write_text(
+            json.dumps({'version': 1, 'folders': {}, 'year_folder': True}), encoding='utf-8')
     short_names = case.get('setup', {}).get('short_names', {})
     if short_names:  # K23 short-name register: used for file names and the folder level of the sender
         path = root / 'Programm' / mods['naming'].SHORT_FILE
@@ -116,21 +114,10 @@ def _prepare(mods: dict[str, Any], root: Path, case: dict[str, Any]) -> None:
         path.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
 
 
-def _separate_archive(root: Path, case: dict[str, Any]) -> Path:
-    archive = root.parent / 'DigitalDocuments'
-    archive.mkdir()
-    for name, data in (('archive_location', {'version': 1, 'installation': str(root), 'archive': str(archive)}),
-                       ('sender_folders', {'version': 1, 'folders': {},
-                                           'year_folder': case.get('options', {}).get('year_folder', False)})):
-        (root / 'Programm' / f'{name}.json').write_text(json.dumps(data), encoding='utf-8')
-    return archive
-
-
 def run_k23(mods: dict[str, Any], case: dict[str, Any]) -> scoring.Actual:
     """Run one case through the K23 pipeline in a fresh isolated root and describe the result in V5 terms."""
     scan, base = mods['scan'], mods['base']
-    layout = SENDER_FOLDERS if case.get(SENDER_FOLDERS) else ''
-    unsupported = sorted(set(case.get('options', {})) - SUPPORTED_OPTIONS.get(layout, set()))
+    unsupported = sorted(set(case.get('options', {})) - SUPPORTED_OPTIONS)
     started = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix='V5-reference-', ignore_cleanup_errors=True) as tmp:
         outer = Path(tmp)
@@ -139,7 +126,7 @@ def run_k23(mods: dict[str, Any], case: dict[str, Any]) -> scoring.Actual:
         root = mods['k22'].neue_wurzel(parent)
         (root / '00_Eingang').mkdir()
         _prepare(mods, root, case)
-        archive = _separate_archive(root, case) if layout else root / '01_Fertig'
+        archive = mods['k22'].ablage(root)
         before = file_checks.snapshot(outer)
         imported: list[str] = []
         retained = False
@@ -189,8 +176,7 @@ def run_k23(mods: dict[str, Any], case: dict[str, Any]) -> scoring.Actual:
 
 def _worker_command(case: dict[str, Any], result: Path) -> list[str]:
     return [sys.executable, '-B', '-W', 'ignore', str(Path(__file__).resolve()),
-            '--worker', case['id'], '--result', str(result),
-            *(['--sender-folders'] if case.get(SENDER_FOLDERS) else [])]
+            '--worker', case['id'], '--result', str(result)]
 
 
 def _stop(process: subprocess.Popen[bytes]) -> None:
@@ -235,13 +221,13 @@ def run_case(mods: dict[str, Any], case: dict[str, Any]) -> scoring.Actual:
     return run_isolated(case) if 'pdf' in case else run_k23(mods, case)
 
 
-def _worker(case_id: str, result: Path, sender_folders: bool) -> int:
+def _worker(case_id: str, result: Path) -> int:
     """Worker process: run one case and write its result as JSON."""
     cases = [c for c in case_files.load() if c['id'] == case_id]
     if len(cases) != 1:
         print(f'Unknown case {case_id!r}', file=sys.stderr)
         return 2
-    actual = run_k23(engine._import_product(), {**cases[0], SENDER_FOLDERS: sender_folders})
+    actual = run_k23(engine._import_product(), cases[0])
     result.write_text(json.dumps(asdict(actual), ensure_ascii=False), encoding='utf-8')
     return 0
 
@@ -250,18 +236,17 @@ def main(argv: list[str] | None = None) -> int:
     """Command line entry point; see the module docstring."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--only', metavar='PATTERN', help='run only cases whose id matches (fnmatch pattern)')
-    parser.add_argument('--sender-folders', action='store_true', help='file into a separate archive (V5 layout)')
     parser.add_argument('--out', type=Path, help='report folder (default build/reference-report/<time>)')
     parser.add_argument('--fail-on', default='', help=f'comma-separated, from {", ".join(FAIL_ON)}')
     parser.add_argument('--worker', metavar='CASE_ID', help=argparse.SUPPRESS)
     parser.add_argument('--result', type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.worker:
-        return _worker(args.worker, args.result, args.sender_folders)
+        return _worker(args.worker, args.result)
     fail_on = [x for x in args.fail_on.split(',') if x]
     if any(x not in FAIL_ON for x in fail_on):
         parser.error(f'--fail-on accepts {", ".join(FAIL_ON)}')
-    cases = [{**c, SENDER_FOLDERS: args.sender_folders} for c in case_files.load(args.only)]
+    cases = case_files.load(args.only)
     if not cases:
         print('No case matches.')
         return 2
@@ -270,8 +255,7 @@ def main(argv: list[str] | None = None) -> int:
     summary = scoring.summarise(scored)
     out = args.out or REPO / 'build' / 'reference-report' / datetime.now().strftime('%Y%m%d-%H%M%S')
     out.mkdir(parents=True, exist_ok=True)
-    folders = 'sender folders' if args.sender_folders else 'category folders'
-    pipeline = f'Current pipeline with the list of document types and {folders}, against V5 expected values'
+    pipeline = 'Current pipeline with the list of document types, against V5 expected values'
     (out / 'report.json').write_text(json.dumps({'pipeline': pipeline, 'summary': summary, 'cases': scored},
                                                 ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
     (out / 'report.md').write_text(scoring.render_markdown(pipeline, summary, scored), encoding='utf-8')

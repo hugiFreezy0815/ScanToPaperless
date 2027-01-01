@@ -112,7 +112,7 @@ class LimitTest(unittest.TestCase):
         values = {'absender': 'Mustertel AG', 'dokumentart': 'Monatsrechnung', 'betreff': 'Januar',
                   'datum': '2026-02-01', 'route': 'wohnen_telekom'}
         filed, _ = actions.finalize_review(root, item, values, self.scan.runtime_config(root, settings), settings)
-        self.assertTrue(Path(filed).is_relative_to(root / '01_Fertig'))
+        self.assertTrue(Path(filed).is_relative_to(self.mods['k22'].ablage(root)))
         self.assertTrue(Path(filed).read_bytes().startswith(content))
 
     def test_preview_does_not_render_a_huge_image(self) -> None:

@@ -420,6 +420,14 @@ def documents(target, with_text=True):
     return out
 
 
+def confirmed_vehicles(target):
+    """The vehicles of the filed documents whose category the user or a rule has confirmed."""
+    with connect(target) as con:
+        return [r['entity'] for r in con.execute(
+            "SELECT DISTINCT json_extract(xmp, '$.entity') AS entity FROM dokumente WHERE entity <> '' "
+            "AND json_extract(xmp, '$.categoryStatus') = 'confirmed' ORDER BY entity")]
+
+
 def document_stamps(target):
     with connect(target) as con:
         return {r['rel']: (r['groesse'], r['mtime']) for r in con.execute('SELECT rel, groesse, mtime FROM dokumente')}

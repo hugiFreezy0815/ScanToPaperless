@@ -335,5 +335,14 @@ class PipelineTest(folders.Pipeline):
         self.assertEqual(registry.read_bytes(), before)
 
 
+class SettingsTest(unittest.TestCase):
+
+    def test_removed_setting_does_not_stop_an_updated_installation(self) -> None:
+        base = importlib.import_module('ki_scan_base')
+        self.assertEqual(base.validate_settings({'kategorie_unsicher': 'absender_ordner'}), base.DEFAULTS)
+        with self.assertRaises(base.SettingsError):
+            base.validate_settings({'unbekannt': 1})
+
+
 if __name__ == '__main__':
     unittest.main()

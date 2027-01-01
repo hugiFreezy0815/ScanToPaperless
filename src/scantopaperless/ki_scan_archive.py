@@ -1,7 +1,7 @@
 """KI-Scan V4.8.0 K15 - Archiv: gemeinsame Aenderungslogik, Index, Sammelkorrektur, Explorer-Abgleich (A04, A05, A07,
 A08, A09; Nachtrag 4).
 
-Ein einziger Aenderungsweg fuer Einzelkorrektur, Sammelkorrektur, Ordnerzusammenfuehrung, Dateinamen und Abgleich:
+Ein einziger Aenderungsweg fuer Einzelkorrektur, Sammelkorrektur, Dateinamen und Abgleich:
   plan()   - liest den aktuellen Zustand, berechnet Ziel, Name und NUR die betroffenen XMP-/PDF-Felder, weist
              Konflikte, Duplikate und ausgeschlossene PDFs (signiert, geschuetzt, beschaedigt, nicht zuordenbar) aus;
              unveraenderte Dokumente werden ausgeschlossen (Idempotenz).
@@ -12,7 +12,6 @@ Fremde XMP-Namensraeume, Herkunft, urspruengliche Hashwerte, Dokument-ID und OCR
 03_Originale wird nie beruehrt."""
 import datetime as dt
 import hashlib
-import json
 import os
 import re
 import time
@@ -469,35 +468,11 @@ def current_values(root, pdf, x):
             'manuell_unklar_basis': manual_uncertain_base(x)}
 
 
-def _folder_for(root, cfg, route, entity, create=False):
-    r = cfg['routes'][route]
-    current = fertig(root)
-    rel = []
-    for seg in r['path']:
-        part = archive.segment(entity) if seg == '{entity}' else seg
-        existing = [p for p in current.iterdir() if p.is_dir() and p.name.casefold() == part.casefold()] if current.is_dir() else []
-        if not existing and seg == '{entity}' and r['entity'] == 'provider' and current.is_dir():
-            existing = archive.provider_match(part, [p for p in current.iterdir() if p.is_dir() and archive.SEG.fullmatch(p.name)])
-        if len(existing) > 1:
-            raise ArchiveOpError('Mehrdeutiger Archivordner')
-        child = existing[0] if existing else current / part
-        if create and not existing:
-            child.mkdir(parents=True, exist_ok=True)
-            archive.plain_dir(child)
-        if create and not child.resolve().is_relative_to(fertig(root).resolve()):
-            raise ArchiveOpError('Archivpfad ausserhalb des Archivs')
-        rel.append(child.name)
-        current = child
-    return '/'.join(rel)
-
-
-def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_to=None, refile=None):
+def plan(root, rels, changes, cfg, settings, per_type=None, refile=None):
     """Vorschau je PDF: alter/neuer Pfad und Name, geaenderte Felder, XMP-Aenderungen, Konflikte, Ausschluesse.
     changes: Felder fuer alle Dokumente; per_type: {Dokumentart: Felder} (getrennte Zielzuordnung je Art; Arten ohne
     Eintrag bleiben unveraendert, wenn per_type angegeben ist).
-    K18 move_to: gewaehlter Zielordner (Zusammenfuehren). Er gilt auch dann, wenn das XMP eines Dokuments das Ziel
-    bereits nennt, aber die Datei noch woanders liegt.
-    refile (only sender folders): file each document again, into this new folder of its sender or, if '', the present one.
+    refile: file each document again, into this new folder of its sender or, if '', the present one.
     changes may hold `name_date`: the period that a new name starts with, or '' for the document date."""
     items, path_limit = [], name_template.path_limit(root)
     for rel in rels:
@@ -558,40 +533,29 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
         # Ziel: Route und Unterordner
         route = new['route']
         target_rel = cur['ordner']
-        by_sender = sender_folders.active(root)
-        route_changed = move_to is not None or new['route'] != cur['route'] or new['entity'] != cur['entity'] or \
-            (not by_sender and new['absender'] != cur['absender'] and route in cfg['routes'] and cfg['routes'][route]['entity'] == 'provider')
-        if route_changed:
+        if new['route'] != cur['route'] or new['entity'] != cur['entity']:
             rid = cats.resolve(cfg, route)
             if not rid:
                 it['ausgeschlossen'] = 'kategorie_ungueltig'
                 continue
-            mode = cfg['routes'][rid]['entity']
-            if mode == 'provider':
-                entity = new['entity'] if ch.get('entity') else canonical_sender(registry, new['absender'])
-            elif mode == 'text':
+            entity = ''
+            if cfg['routes'][rid]['entity'] == 'text':
                 entity = new['entity'] if (ch.get('entity') or cfg['routes'].get(cur['route'], {}).get('entity') == 'text') else ''
                 if not entity:
                     it['ausgeschlossen'] = 'fahrzeug_fehlt'
                     continue
-            else:
-                entity = ''
-            try:
-                if by_sender:
-                    entity = archive.segment(entity) if mode == 'text' else ''
-                else:
-                    target_rel = move_to if move_to is not None else _folder_for(root, cfg, rid, entity)
-            except (archive.ArchiveError, ArchiveOpError, OSError) as exc:
-                it['ausgeschlossen'] = 'ziel_ungueltig'
-                it['grund'] = str(exc)
-                continue
+                try:
+                    entity = archive.segment(entity)
+                except archive.ArchiveError as exc:
+                    it['ausgeschlossen'] = 'ziel_ungueltig'
+                    it['grund'] = str(exc)
+                    continue
             route = rid
-            new['route'], new['entity'] = rid, entity if by_sender else (Path(target_rel).parts[cfg['routes'][rid]['path'].index('{entity}')]
-                                                if mode else '')
+            new['route'], new['entity'] = rid, entity
         old_date = x.get('fileNameDate') or ''
         name_date = ch['name_date'] if 'name_date' in ch else old_date if new['dokumentart'] == cur['dokumentart'] else ''
         front = name_date or new['datum']
-        if by_sender and (refile is not None or new['absender'] != cur['absender'] or front[:4] != (old_date or cur['datum'])[:4]):
+        if refile is not None or new['absender'] != cur['absender'] or front[:4] != (old_date or cur['datum'])[:4]:
             try:
                 target_rel = sender_folders.target(root, new['absender'], front, refile or '')
             except sender_folders.SenderFolderError as exc:
@@ -618,16 +582,10 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
         new['dateiname'], new['ordner'] = stem, target_rel
         # XMP und PDF-Standardfelder - nur Betroffenes
         xu, mu = {}, {}
-        if by_sender:
-            if route != cur['route'] or new['entity'] != cur['entity'] or ch.get('route') and x.get('categoryStatus') != 'confirmed':
-                xu.update(sender_folders.metadata(cfg, route, new['entity'], True))
-            if target_rel != cur['ordner']:
-                xu['archivePath'] = target_rel
-        elif target_rel != cur['ordner'] or route != cur['route'] or new['entity'] != cur['entity']:
-            parts = Path(target_rel).parts
-            template = (cfg['routes'].get(route) or {}).get('path') or ()
-            xu.update(category=parts[0], subcategory=base.template_subcategory(template, parts), entity=new['entity'],
-                      archivePath=target_rel, archiveRoute=route, archiveStatus='assigned')
+        if route != cur['route'] or new['entity'] != cur['entity'] or ch.get('route') and x.get('categoryStatus') != 'confirmed':
+            xu.update(sender_folders.metadata(cfg, route, new['entity'], True))
+        if target_rel != cur['ordner']:
+            xu['archivePath'] = target_rel
         if new['absender'] != cur['absender']:
             xu['provider'] = new['absender']
         if new['dokumentart'] != cur['dokumentart']:
@@ -670,9 +628,6 @@ def plan(root, rels, changes, cfg, settings, per_type=None, registry=None, move_
             if twin is not None:
                 it['konflikte'].append('duplikat')
                 it['ausgeschlossen'] = 'duplikat_im_ziel'
-                # K17 (P0): konkrete Zieldatei festhalten - nur sie berechtigt spaeter zum Entfernen der Quelle
-                it['duplikat_ziel'] = rel_of(root, twin)
-                it['duplikat_ziel_sha'] = base.sha256(twin)
         it.setdefault('ziel_name_vorschau', stem + '.pdf')
         if not same and not it['ausgeschlossen'] and len(str(target_dir / it['ziel_name_vorschau'])) > path_limit:
             it['ausgeschlossen'], it['grund'] = 'pfad_zu_lang', f'Pfad laenger als {path_limit} Zeichen'
@@ -703,27 +658,22 @@ def apply(root, items, kind, description, learn=None, check_content=True, timeou
     K18: precheck() laeuft unter der Schreibsperre vor dem ersten Schreibschritt, verify(results) nach dem letzten und
     vor dem Abschluss - eine Ausnahme dort setzt die ganze Transaktion zurueck."""
     todo = [i for i in items if not i['ausgeschlossen'] and not i['unveraendert']]
-    dups = [i for i in items if i.get('ausgeschlossen') == 'duplikat_im_ziel' and i.get('duplikat_entfernen')]
-    if not todo and not dups:
+    if not todo:
         return [], None
     base.assert_writable(root)
     root = Path(root)
-    results, tmp_files, twins = [], [], {}
+    results, tmp_files = [], []
     try:
-        with base.CorrectionJournal(root).transaction(kind, description, timeout=timeout, gruppe=len(todo) + len(dups)) as tx:
+        with base.CorrectionJournal(root).transaction(kind, description, timeout=timeout, gruppe=len(todo)) as tx:
             for it in todo:   # Zustand erneut pruefen, bevor irgendetwas geschrieben wird
                 p = Path(it['pdf'])
                 if not p.is_file() or base.sha256(p) != it['sha']:
                     raise PlanOutdated(f"Dokument seit der Vorschau veraendert oder verschoben: {it['rel']}")
                 if write_check(p):
                     raise ArchiveOpError(f"Dokument nicht beschreibbar ({write_check(p)}): {it['rel']}")
-            for it in dups:   # K17 (P0): Quelle UND konkrete Zieldatei jedes Duplikats vor jedem Schreibschritt pruefen
-                check_duplicate(root, it)
             if precheck:
                 precheck()
-            # K22 (W21): erst alle Quellen (und betroffene Zieldateien) sichern, dann aendern
-            tx.absichern([it['pdf'] for it in todo + dups] + [str(fertig(root) / it['duplikat_ziel']) for it in dups
-                                                              if it.get('duplikat_xmp')])
+            tx.absichern([it['pdf'] for it in todo])   # K22 (W21): erst alle Quellen sichern, dann aendern
             stamp = now()
             for n, it in enumerate(todo, 1):
                 src = Path(it['pdf'])
@@ -733,9 +683,7 @@ def apply(root, items, kind, description, learn=None, check_content=True, timeou
                 tmp_files.append(tmp)
                 write_pdf(src, tmp, {**it['xmp'], 'manualCorrection': tx.id, 'correctionDate': stamp,
                                      **manual_fields_update(it)}, it['meta'], check_content)
-                if not sender_folders.active(root):
-                    folder = _ensure_folder(root, it['ziel_rel'])
-                elif it['ziel_rel'] == it['alt']['ordner']:
+                if it['ziel_rel'] == it['alt']['ordner']:
                     folder = src.parent
                 else:
                     folder = sender_folders.prepare(root, it['neu']['absender'], it['ziel_rel'], tx)
@@ -753,23 +701,6 @@ def apply(root, items, kind, description, learn=None, check_content=True, timeou
                 results.append({'rel_alt': it['rel'], 'pfad': str(dest), 'rel': rel_of(root, dest), 'id': it.get('id', ''),
                                 'alt': it['alt'], 'neu': it['neu']})
                 _fault(f'dokument{n}')
-            for it in dups:   # Zusammenfuehrung: im Ziel identisch vorhandene Datei nicht doppelt ablegen
-                src = Path(it['pdf'])
-                tx.keep_file(src)
-                entry, rel = dict(it), it['duplikat_ziel']
-                if it.get('duplikat_xmp'):   # K18 (P0-02): verbleibende Zieldatei an ihre Ablage anpassen (einmal je Datei)
-                    if rel not in twins:
-                        twins[rel] = _update_twin(root, tx, it, stamp, tmp_files, check_content)
-                    entry['duplikat_ziel_sha_neu'] = twins[rel]
-                check_duplicate(root, entry)   # K17 (P0): unmittelbar vor dem Entfernen erneut - sonst Transaktion zurueck
-                tx.remove(src)
-                key = _supplement_key_for(root, src)
-                if key:
-                    tx.json_set(root / 'Programm' / base.SUPPLEMENT_FILE, ['eintraege', key, 'pfad'], str(fertig(root) / rel))
-                results.append({'rel_alt': it['rel'], 'pfad': '', 'rel': '', 'id': it.get('id', ''), 'alt': it['alt'],
-                                'neu': it['alt'], 'duplikat': True, 'duplikat_ziel': rel,
-                                'duplikat_ziel_sha': entry.get('duplikat_ziel_sha_neu') or it['duplikat_ziel_sha'],
-                                'duplikat_xmp': sorted(it.get('duplikat_xmp') or {})})
             if verify:
                 verify(results)
             if kind != 'neuanalyse_uebernommen':
@@ -780,7 +711,7 @@ def apply(root, items, kind, description, learn=None, check_content=True, timeou
     finally:
         for t in tmp_files:
             t.unlink(missing_ok=True)
-    added = [Path(r['pfad']) for r in results if r['pfad']] + [fertig(root) / rel for rel in twins]
+    added = [Path(r['pfad']) for r in results if r['pfad']]
     if not nachfuehren(root, [r['rel_alt'] for r in results], added):
         for r in results:
             r['index_ausstehend'] = True
@@ -939,254 +870,7 @@ def manual_fields_update(it):
     return {'manualFields': merge_manual(alt.get('manuell_felder', ''), alt.get('manuell_unklar_basis', True), fields)}
 
 
-def check_duplicate(root, it):
-    """K17 (P0): Eine als Duplikat eingestufte Quelldatei darf nur entfernt werden, wenn
-    - die Quelle unveraendert am geplanten Ort liegt (Pfad, SHA-256),
-    - die bei der Planung festgehaltene Zieldatei weiterhin existiert, eine Datei ist, im geplanten Zielordner innerhalb
-      von 01_Fertig liegt und denselben SHA-256 hat wie die Quelle.
-    K18: nach der XMP-Korrektur der Zieldatei gilt deren neuer SHA-256 ('duplikat_ziel_sha_neu').
-    Sonst PlanOutdated: die gesamte Transaktion wird abgebrochen bzw. zurueckgestellt, die Quelle bleibt."""
-    src = Path(it['pdf'])
-    if not src.is_file() or base.sha256(src) != it.get('sha'):
-        raise PlanOutdated(f"Duplikat-Quelle seit der Vorschau veraendert oder verschoben: {it['rel']}")
-    rel = it.get('duplikat_ziel')
-    if not rel or not it.get('duplikat_ziel_sha'):
-        raise PlanOutdated(f"Duplikat ohne festgehaltene Zieldatei - Quelle wird nicht entfernt: {it['rel']}")
-    anchor = fertig(root).resolve()
-    target = fertig(root) / rel
-    if not target.is_file() or target.is_symlink():
-        raise PlanOutdated(f"Zieldatei des Duplikats fehlt oder wurde verschoben: {rel}")
-    resolved = target.resolve()
-    if not resolved.is_relative_to(anchor) or resolved == src.resolve():
-        raise PlanOutdated(f"Zieldatei des Duplikats ausserhalb des Archivs oder identisch mit der Quelle: {rel}")
-    if it.get('ziel_rel') and Path(rel).parent.as_posix() != it['ziel_rel']:
-        raise PlanOutdated(f"Zieldatei des Duplikats liegt nicht im geplanten Zielordner: {rel}")
-    expected = it.get('duplikat_ziel_sha_neu')
-    digest = base.sha256(target)
-    if it['duplikat_ziel_sha'] != it['sha'] or digest != (expected or it['sha']):
-        raise PlanOutdated(f"Zieldatei des Duplikats inhaltlich veraendert: {rel}")
-
-
-def _update_twin(root, tx, it, stamp, tmp_files, check_content):
-    """K18 (P0-02): Kategorie, Unterkategorie, Entity, Archivpfad und Route der verbleibenden Zieldatei an die
-    tatsaechliche Ablage anpassen. Vorher-Sicherung ueber das Journal (Ruecknahme stellt sie bytegleich her);
-    Seiteninhalt, Dateiname und alle uebrigen Angaben bleiben. Rueckgabe: neuer SHA-256."""
-    path = fertig(root) / it['duplikat_ziel']
-    if not path.is_file() or base.sha256(path) != it['duplikat_ziel_sha']:
-        raise PlanOutdated(f"Zieldatei des Duplikats seit der Vorschau veraendert oder verschoben: {it['duplikat_ziel']}")
-    tx.keep_file(path)
-    tmp = root / '05_Temp' / ('archiv-' + uuid.uuid4().hex + '.pdf')
-    tmp.parent.mkdir(exist_ok=True)
-    tmp_files.append(tmp)
-    old = it['duplikat_alt']
-    write_pdf(path, tmp, {**it['duplikat_xmp'], 'manualCorrection': tx.id, 'correctionDate': stamp,
-                          'manualFields': merge_manual(old['manuell_felder'], old['manuell_unklar_basis'], ('kategorie',))},
-              {}, check_content)
-    digest = base.sha256(tmp)
-    tx.replace(tmp, path)
-    _fault('zwilling')
-    return digest
-
-
-def _ensure_folder(root, rel):
-    """Zielordner aus dem geprueften Plan anlegen (jede Stufe gueltig, innerhalb von 01_Fertig)."""
-    current = fertig(root)
-    anchor = current.resolve()
-    for part in Path(rel).parts:
-        if not archive.SEG.fullmatch(part) or part.upper() in archive.RESERVED:
-            raise ArchiveOpError('Ungueltiger Ordnername im Ziel')
-        current = current / part
-        if not current.exists():
-            current.mkdir()
-        archive.plain_dir(current)
-        if not current.resolve().is_relative_to(anchor):
-            raise ArchiveOpError('Archivpfad ausserhalb des Archivs')
-    return current
-
-
 # ---------------------------------------------------------------- Ordner zusammenfuehren (gemeinsamer Weg)
-IGNORED_FILES = ('thumbs.db', 'desktop.ini')   # vom Betriebssystem gepflegt, kein Bestand
-LOCATION_KEYS = ('category', 'subcategory', 'entity', 'archivePath', 'archiveRoute')   # muessen zur Ablage passen
-
-
-def folder_state(root, rel):
-    """K18 (P0-01): Bestand eines Archivordners {Name: SHA-256 bzw. 'ordner'} - Grundlage der verbindlichen Vorschau."""
-    folder = fertig(root) / rel
-    if not folder.is_dir():
-        return None
-    state = {}
-    for p in folder.iterdir():
-        name = p.name
-        if p.suffix.lower() != '.pdf' and (name.startswith(('.', '~$')) or name.casefold() in IGNORED_FILES):
-            continue
-        state[name] = base.sha256(p) if p.is_file() else 'ordner'
-    return state
-
-
-class MergePlan(list):
-    """Die Vorschau eines Zusammenfuehrens: die geplanten Elemente und der dabei festgestellte Stand (Quelle, Ziel,
-    Kategorie). Ausgefuehrt wird genau dieses Objekt; es wird nie neu geplant."""
-
-    def __init__(self, items, source_rel, target_rel, route, rule, stand):
-        super().__init__(items)
-        self.source_rel, self.target_rel, self.route, self.rule, self.stand = source_rel, target_rel, route, rule, stand
-
-
-def location_fields(cfg, folder, route):
-    """XMP-Kategorieangaben, die zur tatsaechlichen Ablage in diesem Ordner gehoeren."""
-    path = cfg['routes'][route]['path']
-    entity = Path(folder).parts[path.index('{entity}')] if '{entity}' in path else ''
-    return category_fields(folder, route, entity, path)
-
-
-def _category_rule(cfg, route):
-    """Stand der Zielkategorie: Pfadregel und ob sie aktiv ist."""
-    return json.dumps([cfg['routes'].get(route), route in cats.active_routes(cfg)], sort_keys=True)
-
-
-def _reserve_names(root, target_rel, items):
-    """Exakte Zielnamen in der Reihenfolge der Ausfuehrung bestimmen (Nummer bei belegtem Namen, auch untereinander)."""
-    taken = {p.name.casefold() for p in (fertig(root) / target_rel).iterdir()}
-    for it in items:
-        if it['ausgeschlossen'] or it['unveraendert']:
-            continue
-        name, n = it['ziel_stem'] + '.pdf', 1
-        while name.casefold() in taken:
-            n += 1
-            name = f"{it['ziel_stem']}_{n:03d}.pdf"
-        taken.add(name.casefold())
-        it['ziel_name_vorschau'] = name
-        if n > 1 and 'kollision' not in it['konflikte']:
-            it['konflikte'].append('kollision')
-
-
-def merge_plan(root, source_rel, target_rel, cfg, settings, registry=None, allow_other_sender=False):
-    """Alle PDFs eines Ordners in einen anderen Ordner - ueber plan(): XMP (Kategorie, Unterordner, Pfad) wird
-    nachgefuehrt. Zielordner muss eindeutig einer Route entsprechen; verschiedene Aussteller werden ausgewiesen."""
-    if sender_folders.active(root):
-        raise ArchiveOpError('Bei Ordnern je Aussteller nicht moeglich: die Dokumente markieren und den Aussteller korrigieren')
-    route, entity = cats.route_for_folder(cfg, target_rel)
-    if not route:
-        raise ArchiveOpError('Zielordner entspricht keiner eindeutigen Kategorie (' + entity + '); zur Pruefung')
-    src = fertig(root) / source_rel
-    if not src.is_dir() or src.resolve() == (fertig(root) / target_rel).resolve():
-        raise ArchiveOpError('Ungueltiger Quellordner')
-    # Stand VOR der Planung festhalten: jede spaetere Abweichung faellt beim Ausfuehren auf
-    stand = {'quelle': folder_state(root, source_rel), 'ziel': folder_state(root, target_rel)}
-    if [p for p in src.iterdir() if p.suffix.lower() != '.pdf' and not p.name.startswith('.')]:
-        raise ArchiveOpError('Quellordner enthaelt weitere Dateien oder Unterordner; bitte zuerst pruefen')
-    rels = [rel_of(root, p) for p in sorted(src.iterdir()) if p.suffix.lower() == '.pdf' and p.is_file()]
-    items = plan(root, rels, {'route': route, 'entity': entity}, cfg, settings, registry=registry, move_to=target_rel)
-    if cfg['routes'][route]['entity'] == 'provider':
-        target_sender = naming.fold(entity)
-        for it in items:
-            if it['ausgeschlossen']:
-                continue
-            sender = naming.fold(archive.segment(canonical_sender(registry, it['alt'].get('absender', '')) or 'x'))
-            if sender != target_sender and not archive.provider_match(it['alt'].get('absender', ''), [fertig(root) / target_rel]):
-                it['konflikte'].append('anderer_aussteller')
-                if not allow_other_sender:
-                    it['ausgeschlossen'] = 'anderer_aussteller'
-    _reserve_names(root, target_rel, items)
-    want = location_fields(cfg, target_rel, route)
-    for it in items:
-        if it.get('ausgeschlossen') != 'duplikat_im_ziel':
-            continue
-        it['duplikat_entfernen'] = True
-        twin = fertig(root) / it['duplikat_ziel']
-        with pymupdf.open(twin) as doc:
-            x = xmp_fields(doc.get_xml_metadata())
-        if all(x.get(k, '') == want[k] for k in LOCATION_KEYS):
-            continue   # Zieldatei passt bereits zur Ablage: bytegleich lassen
-        diff = {k: v for k, v in want.items() if x.get(k, '') != v}
-        reason = write_check(twin)
-        if reason:   # Zieldatei nicht korrigierbar: Quelle bleibt, der Vorgang ist gesperrt
-            it['ausgeschlossen'], it['grund'] = 'duplikat_ziel_nicht_beschreibbar', reason
-            del it['duplikat_entfernen']
-            continue
-        it['duplikat_xmp'] = diff
-        it['duplikat_alt'] = {'manuell_felder': x.get('manualFields', ''), 'manuell_unklar_basis': manual_uncertain_base(x)}
-    return MergePlan(items, source_rel, target_rel, route, _category_rule(cfg, route), stand)
-
-
-def _state_changes(before, now_):
-    if before is None or now_ is None:
-        return ['Ordner fehlt']
-    return ([f'neu: {n}' for n in sorted(set(now_) - set(before))]
-            + [f'fehlt: {n}' for n in sorted(set(before) - set(now_))]
-            + [f'geaendert: {n}' for n in sorted(set(before) & set(now_)) if before[n] != now_[n]])
-
-
-def _check_unchanged(root, source_rel, target_rel, items):
-    """K18 (P0-01): Quell- und Zielbestand sowie Zielkategorie muessen der bestaetigten Vorschau entsprechen."""
-    if not isinstance(items, MergePlan) or (items.source_rel, items.target_rel) != (source_rel, target_rel):
-        raise PlanOutdated('Keine zu diesen Ordnern gehoerende Vorschau (Bestand nicht festgehalten)')
-    diffs = []
-    for key, rel, label in (('quelle', source_rel, 'Quelle'), ('ziel', target_rel, 'Ziel')):
-        diffs += [f'{label} {d}' for d in _state_changes(items.stand[key], folder_state(root, rel))]
-    cfg = cats.load_config(root, base.load_settings(root))
-    if cats.route_for_folder(cfg, target_rel)[0] != items.route or _category_rule(cfg, items.route) != items.rule:
-        diffs.append('Zielkategorie geaendert')
-    if diffs:
-        raise PlanOutdated('Bestand seit der Vorschau geaendert: ' + '; '.join(diffs[:8])
-                           + (f' (und {len(diffs) - 8} weitere)' if len(diffs) > 8 else ''))
-
-
-def _verify_merge(root, items, results):
-    """K18: Abschliessende Konsistenzpruefung VOR dem Abschluss der Transaktion (Abweichung -> alles zurueck):
-    Ordnerbestand genau wie bestaetigt, XMP jeder betroffenen Datei passend zur Ablage, Datenbankindex synchron."""
-    cfg = cats.load_config(root, base.load_settings(root))
-    moved = [r for r in results if not r.get('duplikat')]
-    planned = {it['rel']: it for it in items}
-    source, target = dict(items.stand['quelle']), dict(items.stand['ziel'])
-    for r in results:
-        source.pop(Path(r['rel_alt']).name, None)
-    affected = {}
-    for r in moved:
-        if Path(r['rel']).name != planned[r['rel_alt']]['ziel_name_vorschau']:
-            raise PlanOutdated('Zielname weicht von der Vorschau ab: ' + r['rel'])
-        affected[r['rel']] = target[Path(r['rel']).name] = base.sha256(fertig(root) / r['rel'])
-    for r in results:
-        if r.get('duplikat'):
-            affected[r['duplikat_ziel']] = target[Path(r['duplikat_ziel']).name] = r['duplikat_ziel_sha']
-    diffs = ([f'Quelle {d}' for d in _state_changes(source, folder_state(root, items.source_rel))]
-             + [f'Ziel {d}' for d in _state_changes(target, folder_state(root, items.target_rel))])
-    if diffs:
-        raise PlanOutdated('Bestand waehrend des Vorgangs geaendert: ' + '; '.join(diffs[:8]))
-    want = location_fields(cfg, items.target_rel, items.route)
-    for rel in affected:
-        with pymupdf.open(fertig(root) / rel) as doc:
-            x = xmp_fields(doc.get_xml_metadata())
-        wrong = sorted(k for k in LOCATION_KEYS if x.get(k, '') != want[k])
-        if wrong:
-            raise ArchiveOpError(f"Konsistenzpruefung: XMP passt nicht zur Ablage ({rel}: {', '.join(wrong)})")
-    removed = [r['rel_alt'] for r in results]
-    ArchiveIndex(root).update(removed, [fertig(root) / rel for rel in affected])
-    index = kdb.documents(root, with_text=False)
-    for rel, sha in affected.items():
-        e = index.get(rel)
-        if not e or e['sha'] != sha or any(e['xmp'].get(k, '') != want[k] for k in ('archivePath', 'archiveRoute')):
-            raise ArchiveOpError('Konsistenzpruefung: Datenbankindex nicht synchron (' + rel + ')')
-    if any(rel in index for rel in removed):
-        raise ArchiveOpError('Konsistenzpruefung: entfernte Quelldatei noch im Datenbankindex')
-
-
-def merge_apply(root, source_rel, target_rel, items):
-    """Genau die bestaetigte Vorschau (MergePlan aus merge_plan) ausfuehren - ohne neu zu planen."""
-    def precheck():
-        _check_unchanged(root, source_rel, target_rel, items)
-
-    results, corr = apply(root, items, 'ordner_zusammenfuehren', f'{source_rel} -> {target_rel}', precheck=precheck,
-                          verify=lambda res: _verify_merge(root, items, res))
-    src = fertig(root) / source_rel
-    if corr is None:   # nichts zu tun: auch dann nur, wenn der Bestand noch der Vorschau entspricht
-        precheck()
-    try:
-        if src.is_dir() and not any(src.iterdir()):
-            src.rmdir()
-    except OSError:
-        pass
-    return results, corr
 
 
 def sync_index(root, paths):
@@ -1223,7 +907,7 @@ def _nicht_leer(root, folder, files, leer_erlaubt=False):
     if files or leer_erlaubt or not kdb.path(root).is_file():
         return
     if kdb.document_stamps(root) or kdb.load_bestand(root):
-        raise base.StorageUnavailable('Archivordner 01_Fertig ' + ('ist leer' if folder.is_dir() else 'ist nicht erreichbar')
+        raise base.StorageUnavailable('Archivordner ' + ('ist leer' if folder.is_dir() else 'ist nicht erreichbar')
                                       + '; der bekannte Bestand bleibt unveraendert.')
 
 
@@ -1357,15 +1041,15 @@ def save_queue(root, queue):
     kdb.save_abgleich(root, queue)
 
 
-def reconcile(root, cfg, settings, registry=None, stable_seconds=5, apply_changes=True):
+def reconcile(root, cfg, stable_seconds=5, apply_changes=True):
     """Abgleich mit dem gespeicherten Bestand (Programmstart und periodisch bei offener Oberflaeche).
     Erstlauf: Bestand aufnehmen, nur Abweichungen melden. Danach: eindeutige externe Verschiebungen (gleiche
-    Dokument-ID, ein alter und ein neuer Pfad, gueltige Zielroute, Kopiervorgang abgeschlossen) -> XMP nachfuehren
-    (Transaktion 'explorer_abgleich'). Kopien, Loeschungen, unbekannte Ordner/Dateien, anderer Aussteller,
+    Dokument-ID, ein alter und ein neuer Pfad, Ordner des Ausstellers, Kopiervorgang abgeschlossen) -> XMP nachfuehren
+    (Transaktion 'explorer_abgleich'). Kopien, Loeschungen, unbekannte Dateien, anderer Aussteller,
     widerspruechliche Umbenennungen -> Pruefliste. Nie automatisch loeschen oder verschieben."""
     old = load_snapshot(root)
     if old is None and not fertig(root).is_dir():
-        raise base.StorageUnavailable('Archivordner 01_Fertig ist nicht erreichbar')
+        raise base.StorageUnavailable('Archivordner ist nicht erreichbar')
     queue = load_queue(root)
     report = {'erstlauf': old is None, 'nachgefuehrt': [], 'zur_pruefung': [], 'wartend': [], 'befunde': []}
     current = _scan_files(root, (old or {}).get('dateien'))
@@ -1428,34 +1112,12 @@ def reconcile(root, cfg, settings, registry=None, stable_seconds=5, apply_change
                 _queue_add(queue, 'umbenennung_unklar', r, alt=old_rel)
                 report['zur_pruefung'].append(('umbenennung_unklar', r))
             continue
-        if sender_folders.active(root):
-            if not sender_folders.fits(root, xmp_fields(_doc_xml(fertig(root) / r)).get('provider', ''), folder):
-                _queue_add(queue, 'anderer_aussteller', r, alt=old_rel)
-                report['zur_pruefung'].append(('anderer_aussteller', r))
-            elif apply_changes:
-                _apply_reconcile(root, [inplace_item(root, r, {'archivePath': folder})],
-                                 f'Verschiebung im Explorer: {old_rel} -> {r}', report, queue, r)
-            continue
-        route, entity = cats.route_for_folder(cfg, folder)
-        if not route:
-            _queue_add(queue, 'unbekannter_ordner', r, alt=old_rel)
-            report['zur_pruefung'].append(('unbekannter_ordner', r))
-            continue
-        if cfg['routes'][route]['entity'] == 'provider':
-            prov = ''
-            try:
-                with pymupdf.open(fertig(root) / r) as doc:
-                    prov = xmp_fields(doc.get_xml_metadata()).get('provider', '')
-            except Exception:
-                pass
-            if naming.fold(archive.segment(canonical_sender(registry, prov) or 'x')) != naming.fold(entity) and \
-                    not archive.provider_match(prov, [fertig(root) / folder]):
-                _queue_add(queue, 'anderer_aussteller', r, alt=old_rel)
-                report['zur_pruefung'].append(('anderer_aussteller', r))
-                continue
-        if apply_changes:
-            items = [inplace_item(root, r, category_fields(folder, route, entity, cfg['routes'][route]['path']))]
-            _apply_reconcile(root, items, f'Verschiebung im Explorer: {old_rel} -> {r}', report, queue, r)
+        if not sender_folders.fits(root, xmp_fields(_doc_xml(fertig(root) / r)).get('provider', ''), folder):
+            _queue_add(queue, 'anderer_aussteller', r, alt=old_rel)
+            report['zur_pruefung'].append(('anderer_aussteller', r))
+        elif apply_changes:
+            _apply_reconcile(root, [inplace_item(root, r, {'archivePath': folder})],
+                             f'Verschiebung im Explorer: {old_rel} -> {r}', report, queue, r)
     pending_ids = {f['id'] for f in keep_pending.values() if f.get('id')}
     for r, f in removed.items():
         if r not in handled_removed and f.get('id') not in pending_ids and not (f.get('id') and by_id_current.get(f['id'])):
@@ -1485,12 +1147,6 @@ def inplace_item(root, rel, xmp_updates):
     return it
 
 
-def category_fields(folder, route, entity, template):
-    parts = Path(folder).parts
-    return {'category': parts[0], 'subcategory': base.template_subcategory(template, parts), 'entity': entity or '',
-            'archivePath': folder, 'archiveRoute': route, 'archiveStatus': 'assigned'}
-
-
 def _apply_reconcile(root, items, description, report, queue, rel):
     try:
         res, corr = apply(root, items, 'explorer_abgleich', description + ' (externe Aenderung; Rueckgabe nur des XMP)',
@@ -1502,17 +1158,16 @@ def _apply_reconcile(root, items, description, report, queue, rel):
 
 
 # ---------------------------------------------------------------- Ablage an den Ordner anpassen (K22-05)
-ALIGN_GRUND = {'fehlt': 'Datei nicht vorhanden', 'ordner_unbekannt': 'Ordner entspricht keiner Kategorie',
-               'ordner_mehrdeutig': 'Ordner passt zu mehreren Kategorien', 'route_inaktiv': 'Kategorie ist deaktiviert oder ersetzt',
+ALIGN_GRUND = {'fehlt': 'Datei nicht vorhanden',
                'anderer_aussteller': 'Ordner eines anderen Ausstellers: Aussteller im Archiv korrigieren oder Datei verschieben',
-               'route_widerspricht': 'Gewaehlte Kategorie passt nicht zum Ordner', 'gesperrt': 'Datei gesperrt',
+               'gesperrt': 'Datei gesperrt',
                'signiert': 'signiert', 'geschuetzt': 'kennwortgeschuetzt', 'beschaedigt': 'beschaedigt',
                'nicht_zuordenbar': 'XMP ohne Aussteller oder Dokumentart', 'nicht_lesbar': 'nicht lesbar'}
 
 
-def align_plan(root, rels, cfg, registry=None, route=None):
-    """Vorschau: XMP-Ablageangaben aus dem tatsaechlichen Ordner (Route und Unterordner gemeinsam, gegen die aktive
-    Routenvorlage geprueft). Die Datei bleibt, wo sie ist, und behaelt ihren Namen; der Aussteller bleibt erhalten."""
+def align_plan(root, rels):
+    """Vorschau: Archivpfad im XMP aus dem tatsaechlichen Ordner, wenn er zum Aussteller gehoert. Die Datei bleibt, wo
+    sie ist, und behaelt ihren Namen."""
     items = []
     for rel in rels:
         pdf = fertig(root) / rel
@@ -1523,60 +1178,21 @@ def align_plan(root, rels, cfg, registry=None, route=None):
             it['ausgeschlossen'] = 'fehlt'
             continue
         folder = Path(rel).parent.as_posix()
-        if sender_folders.active(root):
-            if reason := write_check(pdf):
-                it['ausgeschlossen'] = reason
-                continue
-            items[-1] = item = inplace_item(root, rel, {'archivePath': folder})
-            if not sender_folders.fits(root, item['alt']['absender'], folder):
-                item['ausgeschlossen'] = 'anderer_aussteller'
-            continue
-        rid, entity = cats.route_for_folder(cfg, folder)
-        if not rid:
-            it['ausgeschlossen'] = 'ordner_mehrdeutig' if entity == 'mehrdeutig' else 'ordner_unbekannt'
-            continue
-        if route and route != rid:
-            it['ausgeschlossen'] = 'route_widerspricht'
-            continue
-        if cats.resolve(cfg, rid) != rid or rid not in cats.active_routes(cfg):
-            it['ausgeschlossen'] = 'route_inaktiv'
-            continue
-        reason = write_check(pdf)
-        if reason:
+        if reason := write_check(pdf):
             it['ausgeschlossen'] = reason
             continue
-        item = inplace_item(root, rel, location_fields(cfg, folder, rid))
-        if cfg['routes'][rid]['entity'] == 'provider' and not _issuer_fits(registry, root, item['alt'].get('absender', ''), folder, entity):
+        items[-1] = item = inplace_item(root, rel, {'archivePath': folder})
+        if not sender_folders.fits(root, item['alt']['absender'], folder):
             item['ausgeschlossen'] = 'anderer_aussteller'
-        items[-1] = item
     return items
 
 
-def _issuer_fits(registry, root, provider, folder, entity):
-    try:
-        if naming.fold(archive.segment(canonical_sender(registry, provider) or 'x')) == naming.fold(entity):
-            return True
-        name = registry.entry_of(canonical_sender(registry, provider)) if registry is not None else None
-        if name:   # K23 (F04): vom Benutzer bestaetigte Kurzform desselben Ausstellers
-            variants = [v for v, st in registry.senders[name]['varianten'].items() if st == 'bestaetigt']
-            if any(naming.fold(archive.segment(v)) == naming.fold(entity) for v in variants):
-                return True
-        return archive.provider_match(provider, [fertig(root) / folder])
-    except archive.ArchiveError:
-        return False
-
-
-def align_apply(root, items, cfg, description='Ablageangaben an den Ordner angepasst'):
+def align_apply(root, items, description='Ablageangaben an den Ordner angepasst'):
     """Alle zulaessigen Eintraege in EINER Transaktion (Gruppenruecknahme), danach je Datei geprueft."""
     def verify(results):
         for r in results:
-            folder = Path(r['rel']).parent.as_posix()
-            want = {'archivePath': folder} if sender_folders.active(root) else \
-                location_fields(cfg, folder, cats.route_for_folder(cfg, folder)[0])
-            x = xmp_fields(_doc_xml(r['pfad']))
-            wrong = sorted(k for k in LOCATION_KEYS if k in want and x.get(k, '') != want[k])
-            if wrong:
-                raise ArchiveOpError('Konsistenzpruefung fehlgeschlagen: ' + ', '.join(wrong))
+            if xmp_fields(_doc_xml(r['pfad'])).get('archivePath', '') != Path(r['rel']).parent.as_posix():
+                raise ArchiveOpError('Konsistenzpruefung fehlgeschlagen: archivePath')
 
     return apply(root, items, 'explorer_abgleich', description, verify=verify)
 
@@ -1586,7 +1202,7 @@ def _doc_xml(pdf):
         return doc.get_xml_metadata()
 
 
-def resolve_many(root, keys, action, cfg=None, settings=None, registry=None, route=None, items=None):
+def resolve_many(root, keys, action, items=None):
     """Pruefliste, auch mehrere Eintraege: 'ignorieren' oder 'nachfuehren'. Nur nachweislich angepasste (oder bereits
     passende) Eintraege werden erledigt; blockierte bleiben offen. Rueckgabe (items, Korrektur-ID)."""
     queue = load_queue(root)
@@ -1600,22 +1216,14 @@ def resolve_many(root, keys, action, cfg=None, settings=None, registry=None, rou
         save_queue(root, queue)
         return [], None
     rels = list(dict.fromkeys(queue[k]['pfad'] for k in keys))
-    items = items if items is not None else align_plan(root, rels, cfg, registry, route)
-    results, corr = align_apply(root, items, cfg, f'Abgleich bestaetigt: {len(rels)} Datei(en)')
+    items = items if items is not None else align_plan(root, rels)
+    results, corr = align_apply(root, items, f'Abgleich bestaetigt: {len(rels)} Datei(en)')
     done = {r['rel_alt'] for r in results} | {i['rel'] for i in items if i['unveraendert'] and not i['ausgeschlossen']}
     for k in keys:
         if queue[k]['pfad'] in done:
             queue[k].update(status='erledigt', erledigt=now())
     save_queue(root, queue)
     return items, corr
-
-
-def resolve_queue(root, key, action, cfg=None, settings=None, route=None, entity=None):
-    """Einzelner Pruefeintrag. entity wird aus dem Ordner abgeleitet (ein uebergebener Wert wird nicht verwendet)."""
-    items, corr = resolve_many(root, [key], action, cfg, settings, route=route)
-    if action == 'nachfuehren' and items and items[0]['ausgeschlossen']:
-        raise ArchiveOpError('Nicht moeglich: ' + ALIGN_GRUND.get(items[0]['ausgeschlossen'], items[0]['ausgeschlossen']))
-    return corr
 
 
 # ---------------------------------------------------------------- Nachtraegliche OCR (B03, K22-01/02)

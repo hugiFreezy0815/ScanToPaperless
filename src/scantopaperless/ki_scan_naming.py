@@ -120,18 +120,6 @@ def title(a):
     return subject if norm(kind) in norm(subject) else kind + ' - ' + subject
 
 
-def check_name(a, folder, root):
-    """Raise ValueError if date, issuer or subject cannot form a file name or the path would get too long.
-
-    Uses the full issuer name, so it is stricter than `stem_for`, which may shorten it.
-    """
-    date_value(a)
-    prefix = a['datum'] + '_' + clean(a['absender'], 65) + '_'
-    if name_template.path_limit(root) - len(str(folder)) - 1 - len(prefix) - 9 < 15:
-        raise ValueError('Path budget exceeded')
-    clean(title(a), 90)
-
-
 def fold(s):
     s = (s or '').translate(str.maketrans({'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'Ä': 'Ae', 'Ö': 'Oe', 'Ü': 'Ue', 'ß': 'ss'}))
     s = unicodedata.normalize('NFKD', s)

@@ -55,7 +55,7 @@ def program_root():
 ROOT = program_root()
 
 DEFAULTS = {
-    'modell_strategie': '9b_dann_27b', 'leere_seiten_entfernen': False, 'kategorie_unsicher': 'pruefen', 'cpu_threads': 'auto',
+    'modell_strategie': '9b_dann_27b', 'leere_seiten_entfernen': False, 'cpu_threads': 'auto',
     # V4.8.0 - schaltbare Neuerungen (Umsetzungsplan, Abschnitt "Schaltbare Neuerungen")
     'ocr_strategie': 'immer_neu', 'ocr_sprachen': 'deu_gezielt', 'ocr_modelle': 'fast', 'ocr_parallel': 4,
     'prompt_aufbau': 'cache', 'feld_eskalation': True, 'erste_seite_zuerst': False, 'kategorie_wiederverwenden': True,
@@ -73,7 +73,7 @@ DEFAULTS = {
 }
 CHOICES = {
     'modell_strategie': ('9b_dann_27b', 'nur_27b'), 'leere_seiten_entfernen': (True, False),
-    'kategorie_unsicher': ('pruefen', 'absender_ordner'), 'ocr_strategie': ('immer_neu', 'nur_bei_schlechter_qualitaet'),
+    'ocr_strategie': ('immer_neu', 'nur_bei_schlechter_qualitaet'),
     'ocr_sprachen': ('deu_gezielt', 'alle'), 'ocr_modelle': ('fast', 'best'), 'prompt_aufbau': ('cache', 'v473'),
     'feld_eskalation': (True, False), 'erste_seite_zuerst': (True, False), 'kategorie_wiederverwenden': (True, False),
     'datum_27b_versuche': (1, 'unbegrenzt'), 'abkuerzungen': (True, False), 'fahrzeugvarianten': ('pruefen', 'automatisch'),
@@ -89,10 +89,13 @@ class SettingsError(ValueError):
     pass
 
 
+REMOVED_SETTINGS = ('kategorie_unsicher',)     # may still be in the file of an installation that was updated
+
+
 def validate_settings(loaded):
     data = dict(DEFAULTS)
     for k, v in loaded.items():
-        if k.startswith('_'):
+        if k.startswith('_') or k in REMOVED_SETTINGS:
             continue
         if k == 'freigegebene_hauptkategorien':
             if not isinstance(v, list) or len(v) > 20 or any(not isinstance(x, str) or not 1 <= len(x) <= 40 for x in v):
@@ -1061,7 +1064,7 @@ class CorrectionJournal:
                 return f'{p.name} inzwischen belegt, nicht wiederhergestellt'
             if not Path(b['sicherung']).is_file():
                 return f'Sicherung fuer {p.name} fehlt'
-            p.parent.mkdir(parents=True, exist_ok=True)  # z.B. nach Ordnerzusammenfuehrung entfernter Quellordner
+            p.parent.mkdir(parents=True, exist_ok=True)  # der Ordner kann inzwischen fehlen
             tmp = p.with_name('.undo-' + uuid.uuid4().hex[:8] + '.tmp')
             shutil.copy2(b['sicherung'], tmp)
             if sha256(tmp) != b['sha']:
@@ -1289,29 +1292,9 @@ class CorrectionJournal:
         return [e for e in self.entries() if e.get('status') in INCOMPLETE_STATES]
 
 
-def ensure_dirs(root, config=None):
-    """Hauptordner und (F61-F64) Hauptkategorieordner aus kategorien.json; nie loeschen oder umbenennen."""
-    root = Path(root)
-    created = []
-    archive = archive_location.folder(root)       # a separate archive folder is never created: its drive may be missing
-    for name in MAIN_DIRS:
-        p = root / name
-        if not p.exists() and (name != archive_location.DEFAULT or p == archive):
-            p.mkdir()
-            created.append(name)
-    if config and archive == root / archive_location.DEFAULT:      # a separate archive has sender folders
-        for first in main_categories(config):
-            p = archive / first
-            if not any(x.name.casefold() == first.casefold() for x in archive.iterdir() if x.is_dir()):
-                p.mkdir()
-                created.append('01_Fertig/' + first)
+def ensure_dirs(root):
+    """Create the folders of the installation. The archive folder is never created: its drive may be missing."""
+    created = [name for name in MAIN_DIRS if name != archive_location.DEFAULT and not (Path(root) / name).exists()]
+    for name in created:
+        (Path(root) / name).mkdir()
     return created
-
-
-def main_categories(config):
-    seen = []
-    for r in config.get('routes', {}).values():
-        path = r.get('path') or []
-        if path and path[0] != '{entity}' and path[0] not in seen:
-            seen.append(path[0])
-    return seen

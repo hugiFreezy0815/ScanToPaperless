@@ -31,7 +31,6 @@ import time
 import urllib.request
 from ctypes import wintypes
 from pathlib import Path
-import archive_routing as archive
 import ki_scan as scan
 import ki_scan_model as model
 import ki_scan_base as base
@@ -396,7 +395,7 @@ def main():
                     print(b['text'])
                     scan.event('steuerung', 'Startpruefung', grund=b['code'], anzahl=b['anzahl'])
             return 1
-        base.ensure_dirs(ROOT, archive.load(PROGRAM / 'kategorien.json'))
+        base.ensure_dirs(ROOT)
         settings = scan.load_settings(ROOT)
         names.Registry.load(PROGRAM / scan.NAMES_FILE)
         STOP.unlink(missing_ok=True)

@@ -58,7 +58,8 @@ class PartialDatesTest(unittest.TestCase):
         reference_run.write_pdf(path, pages or case['pages'])
         simulated = reference_run.simulated_model(self.mods, {**case['model'], **model})
         self.assertTrue(self.scan.process(path, self.root, simulated))
-        [document] = [p for f in ('01_Fertig', '02_Pruefen') for p in (self.root / f).rglob('*.pdf')]
+        folders = self.mods['k22'].ablage(self.root), self.root / '02_Pruefen'
+        [document] = [p for folder in folders for p in folder.rglob('*.pdf')]
         return document
 
     def recorded_date(self, pdf: Path) -> tuple[Any, ...]:
@@ -74,7 +75,7 @@ class PartialDatesTest(unittest.TestCase):
                   'datum': date}
         config = self.scan.runtime_config(self.root, settings)
         self.actions.finalize_review(self.root, item, values, config, settings)
-        [document] = (self.root / '01_Fertig').rglob('*.pdf')
+        [document] = self.mods['k22'].ablage(self.root).rglob('*.pdf')
         return document
 
     def test_month_is_enough(self) -> None:
@@ -130,7 +131,7 @@ class PartialDatesTest(unittest.TestCase):
         [request] = self.reanalysis.records(self.root)
         self.assertEqual(request['neu']['grund_code'], 'DATUM_OFFEN')
         self.reanalysis.accept(self.root, config, settings, {request['id']: {'felder': None}})
-        [document] = (self.root / '01_Fertig').rglob('*.pdf')
+        [document] = self.mods['k22'].ablage(self.root).rglob('*.pdf')
         self.assertTrue(document.name.startswith('2026-03_Mustertel_'), document.name)
         self.assertEqual(self.scan.read_xmp(document)['documentdate'], '2026-03')
 
@@ -150,7 +151,7 @@ class PartialDatesTest(unittest.TestCase):
             result = reanalysis.accept(self.root, config, settings, {request['id']: {'felder': fields}})
             self.assertEqual((result['geaendert'], result['zurueckgehalten']), (changed, held))
             self.assertEqual(pdf.exists(), not changed)
-        [document] = (self.root / '01_Fertig').rglob('*.pdf')
+        [document] = self.mods['k22'].ablage(self.root).rglob('*.pdf')
         self.assertTrue(document.name.startswith('2026-01-31_'), document.name)
 
     def test_date_in_the_future_is_not_used(self) -> None:
@@ -256,7 +257,7 @@ class PartialDatesTest(unittest.TestCase):
             [request] = [r for r in self.reanalysis.records(self.root) if r['status'] == 'ergebnis_bereit']
             self.assertEqual(request['neu']['dateiname'], name)
             self.reanalysis.accept(self.root, config, settings, {request['id']: {'felder': None}})
-            [pdf] = (self.root / '01_Fertig').rglob('*.pdf')
+            [pdf] = self.mods['k22'].ablage(self.root).rglob('*.pdf')
             self.assertEqual(pdf.stem, name)
             self.assertEqual(self.scan.read_xmp(pdf).get('fileNameDate'), '2026-03' if in_front else None)
             self.assert_consistent(pdf)

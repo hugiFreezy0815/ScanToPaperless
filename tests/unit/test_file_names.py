@@ -74,7 +74,7 @@ class OtherVersionTest(unittest.TestCase):
 
     def test_installation_needs_its_own_archive_folder(self) -> None:
         self.write('ki_scan.py')
-        self.assertTrue([e for e in self.errors() if 'keinen eigenen Archivordner' in e])
+        self.assertTrue([e for e in self.errors() if 'keinen Archivordner' in e])
         archive = self.root.parent / 'DigitalDocuments'
         archive.mkdir()
         installer.location().write(self.root, archive)

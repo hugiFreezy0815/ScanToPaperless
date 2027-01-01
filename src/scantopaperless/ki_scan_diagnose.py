@@ -47,7 +47,7 @@ STATUS = {'IDENTITY_VALID', 'IDENTITY_VALID_DATE_PENDING', 'REVIEW', 'REVIEW_SEN
           'REVIEW_PDF_TIME', 'REVIEW_PDF_CRASH', 'REVIEW_TIME_LIMIT', 'REVIEW_DUPLICATE'}
 CODES = {'ABSENDER_BESTAETIGEN', 'ABSENDER_NEU', 'TEXT_VERBORGEN', 'ANTWORT_UNGUELTIG', 'BESTANDEN', 'FAHRZEUG_NICHT_ZUGEORDNET', 'IDENTITAET_UNGEKLAERT', 'KANDIDATEN_UNEINIG',
          'KATEGORIE_GEGENPRUEFUNG_ABGELEHNT', 'KATEGORIE_NICHT_BESTAETIGT', 'KATEGORIE_OFFEN', 'KEINE_BESTAETIGUNG', 'KEINE_PASSENDE_KATEGORIE',
-         'KEIN_TEXT', 'KEIN_VORSCHLAG', 'MEHRDEUTIGER_ARCHIVORDNER', 'NAMENSKONFLIKT_ORDNER', 'OCR_ALTERNATIVE_SICHTPRUEFUNG',
+         'KEIN_TEXT', 'KEIN_VORSCHLAG', 'NAMENSKONFLIKT_ORDNER', 'OCR_ALTERNATIVE_SICHTPRUEFUNG',
          'OCR_FEHLGESCHLAGEN', 'OCR_VERDACHT', 'PFAD_ZU_LANG', 'DATEINAME_FEHLER', 'TECHNISCHER_FEHLER', 'UNSICHER', 'UNSICHERE_KATEGORIE',
          'WIDERSPRUCH_BELEGT', 'UNBEKANNT', 'OK', 'OCR_WIDERSPRUCH', 'FAHRZEUG_NICHT_ERKANNT', 'FAHRZEUG_NICHT_IM_TEXT',
          'FAHRZEUG_UNBEKANNT', 'FAHRZEUG_OCR_WIDERSPRUCH', 'FAHRZEUG_MEHRDEUTIG', 'DOKUMENTART_NICHT_BELEGT', 'AUSSTELLER_NICHT_BESTAETIGT', 'DOKUMENTART_NICHT_BESTAETIGT', 'BETREFF_WIDERSPRUCH', 'DATUM_OFFEN',
@@ -69,7 +69,6 @@ MATCH = {'neu', 'orthografisch', 'modell_inhalt_geprueft', 'aenderung_nicht_best
          'abschnitt_register', 'abschnitt_ueberschrift', 'abschnitt_mehrdeutig', 'abschnitt_offen',
          'abschnitt_widerspruch', 'abschnitt_fliesstext'}  # K13-02, K14 (R23)
 STRATEGIES = {'9b_dann_27b', 'nur_27b'}
-CAT_FALLBACK = {'pruefen', 'absender_ordner'}
 PHASES = {'category_memory_rejected', 'date_options_prioritized', 'category_valid', 'date_pending', 'date_rule_ambiguous', 'date_rule_candidate', 'date_rule_confirmed', 'identity_attempt',
           'identity_check', 'identity_extract', 'identity_self_correction', 'names_sender_confirmation_required', 'names_type_blocked_by_rule',
           'names_type_change_rejected', 'names_type_change_verified', 'names_type_checked', 'names_type_unavailable',
@@ -84,7 +83,7 @@ SCHATTEN = {'bestaetigt', 'abgelehnt'}
 ENTSCHEID_QUELLE = {'regel', 'regel_geprueft', 'hinweis_geprueft', 'ki', 'gedaechtnis_manuell', 'gedaechtnis_automatisch'}
 ENTSCHEID_ERGEBNIS = {'route', 'KEINE_PASSENDE_KATEGORIE', 'UNSICHERE_KATEGORIE', 'KATEGORIE_GEGENBELEG', 'KATEGORIE_REGEL_GEGENBELEG',
                       'FAHRZEUG_NICHT_ZUGEORDNET', 'TECHNISCHER_FEHLER', 'ANTWORT_UNGUELTIG'}
-ABGLEICH_ARTEN = {'kopie', 'geloescht', 'unbekannter_ordner', 'unbekannte_datei', 'mehrdeutig', 'anderer_aussteller', 'umbenennung_unklar',
+ABGLEICH_ARTEN = {'kopie', 'geloescht', 'unbekannte_datei', 'mehrdeutig', 'anderer_aussteller', 'umbenennung_unklar',
                   'extern_geaendert', 'nachfuehren_fehlgeschlagen', 'bericht_ohne_id', 'bericht_pfad_abweichend', 'bericht_route_fehlt',
                   'bericht_doppelte_id'}
 ABGLEICH_STATUS = {'offen', 'erledigt', 'ignoriert'}
@@ -113,7 +112,7 @@ VEHICLE_ART = {'wortfolge', 'bestandteile', 'feld', 'tabelle'}
 KAT_QUELLE = {'ki', 'gedaechtnis_manuell', 'gedaechtnis_automatisch', 'manuell', ''}
 STEP_NAMES = set(kbase.STEPS) | {'textebene', 'duplikatpruefung'}
 JOURNAL_STATES = {'laufend', 'abgeschlossen', 'abgebrochen', 'manuell_geklaert'}
-CORR_TYPES = {'pruefung_abgeschlossen', 'dokument_zurueckgelegt', 'datum', 'datum_bewusst_unbekannt', 'dateiname', 'register', 'ordner_zusammenfuehren', 'manueller_split',
+CORR_TYPES = {'pruefung_abgeschlossen', 'dokument_zurueckgelegt', 'datum', 'datum_bewusst_unbekannt', 'dateiname', 'register', 'manueller_split',
               'einstellungen', 'erneute_analyse_angefordert', 'erneute_analyse_uebernommen',
               # K15
               'archivkorrektur', 'sammelkorrektur', 'ordner_je_aussteller', 'jahresordner', 'explorer_abgleich', 'nachtraegliche_ocr', 'kategorie_neu', 'kategorie_umbenannt',
@@ -190,7 +189,7 @@ class Routes:
 def allowed_strings(routes):
     base = (set(MODELS.values()) | {'anderes', 'UNBEKANNTE_ROUTE', REPLACED, 'UNBEKANNT', 'Teil', 'auto'} | STATUS | CODES | FIELD_STATUS
             | VERDICTS | FIELDS_DE | OCR | STEPS | ROUNDS | PRECISION | ROLES | DATE_SOURCE | DATE_STATUS | MATCH | STRATEGIES
-            | CAT_FALLBACK | PHASES | ACTIONS | RESULTS | BATCH_STATE | routes.keys | {SCHEMA, VERSION, 'ANDERES', 'provider', 'text', 'absender', 'dokumentart', 'betreff'}
+            | PHASES | ACTIONS | RESULTS | BATCH_STATE | routes.keys | {SCHEMA, VERSION, 'ANDERES', 'provider', 'text', 'absender', 'dokumentart', 'betreff'}
             | ZWECKE | ESC_ART | OCR_SRC | DATE_CODES | LAYER_CODES | PATHS | DOC_VERDICTS | COUNTER_EVIDENCE | DATE_REJECT
             | VEHICLE_CODES | VEHICLE_ART | KAT_QUELLE | STEP_NAMES | JOURNAL_STATES | CORR_TYPES | LANGS | FIELDS_PROV | PROGRAM_FILES
             | {'status_' + x for x in CORR_STATES} | {'status_UNBEKANNT'} | REQ_STATES
@@ -245,7 +244,7 @@ ALLOWED_KEYS = {
     'wiederaufnahmen', 'kennzahlen',
     'dokumente_mit_ki', 'steuerungsereignisse', 'ki_aufrufe_pro_dokument', 'sekunden_pro_dokument', 'quellen_ocr',
     'schema', 'version', 'build', 'erstellt', 'zeitraum_tage', 'hinweis_schutz', 'umgebung', 'python', 'system', 'cpu_logisch', 'programmdateien',
-    'einstellungen', 'modell_strategie', 'kategorie_unsicher', 'cpu_threads', 'leere_seiten_entfernen', 'kategorien', 'ebenen', 'entity_art',
+    'einstellungen', 'modell_strategie', 'cpu_threads', 'leere_seiten_entfernen', 'kategorien', 'ebenen', 'entity_art',
     'alias_anzahl', 'quellen', 'tagesprotokolle_gelesen', 'tagesprotokolle_unlesbar', 'zeilen_unlesbar', 'pruefdateien_gelesen',
     'pruefdateien_unlesbar', 'pruefdateien_unvollstaendig', 'einstellungen_gefunden', 'kategorien_gefunden', 'ollama_protokolle_gelesen',
     'fehlende_quellen', 'ollama', 'volle_neuverarbeitung_meldungen', 'checkpoint_erstellt', 'checkpoint_wiederverwendet', 'speicherfehler',
@@ -655,7 +654,7 @@ def processing_state(root, src):
 
 NEU_STATES = {'angefordert', 'pausiert', 'ergebnis_bereit', 'uebernommen', 'verworfen', 'geprueft', 'quelle_geaendert'}
 BEFUND_CODES = {'OHNE_ID', 'DOPPELTE_ID', 'NICHT_LESBAR', 'NICHT_ZUORDENBAR', 'PFAD_ABWEICHEND', 'ROUTE_FEHLT', 'ROUTE_INAKTIV',
-                'ORDNER_KATEGORIE_ABWEICHEND', 'ORDNER_UNBEKANNT', 'KATEGORIE_UNBESTAETIGT', 'ORDNER_AUSSTELLER_ABWEICHEND',
+                'KATEGORIE_UNBESTAETIGT', 'ORDNER_AUSSTELLER_ABWEICHEND',
                 'ORDNER_SIGNIERT', 'AUSSTELLER_FEHLT', 'DOKUMENTART_FEHLT', 'BETREFF_FEHLT',
                 'DATUM_FEHLT', 'DATUM_NAME_ABWEICHEND', 'NAME_XMP_ABWEICHEND', 'NAME_REGELN_ABWEICHEND', 'ALTE_VERSION',
                 'OCR_TEXT_FEHLT', 'MANUELL_UNKLAR'}
@@ -856,7 +855,6 @@ def short_count(prog):
 def environment(root, settings, routes, aliases, route_ids):
     prog = root / 'Programm'
     st = {'modell_strategie': enum(settings.get('modell_strategie'), STRATEGIES, ''),
-          'kategorie_unsicher': enum(settings.get('kategorie_unsicher'), CAT_FALLBACK, ''),
           'cpu_threads': settings.get('cpu_threads') if settings.get('cpu_threads') == 'auto' else num(settings.get('cpu_threads'), 1, 256),
           'leere_seiten_entfernen': flag(settings.get('leere_seiten_entfernen'))}
     for k in ('ocr_strategie', 'ocr_sprachen', 'ocr_modelle', 'prompt_aufbau', 'fahrzeugvarianten'):

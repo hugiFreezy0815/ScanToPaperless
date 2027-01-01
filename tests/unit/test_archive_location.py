@@ -50,11 +50,8 @@ class Base(unittest.TestCase):
         self.root = self.mods['k22'].neue_wurzel(self.folder)
         (self.root / '00_Eingang').mkdir(exist_ok=True)
         self.file = self.root / 'Programm' / self.location.FILE
-        self.documents = self.folder / 'DigitalDocuments'
-        self.documents.mkdir()
+        self.documents = self.location.folder(self.root)
         (self.root / 'Programm' / 'ki_scan.py').touch()       # not a new installation for the installer
-        shutil.rmtree(self.root / '01_Fertig', ignore_errors=True)
-        self.configure()
 
     def configure(self, **changes: Any) -> None:
         data = {'version': 1, 'installation': str(self.root), 'archive': str(self.documents), **changes}
@@ -67,10 +64,12 @@ class LocationTest(Base):
         self.assertEqual(self.location.folder(self.root), self.documents)
         self.assertEqual(self.location.problem(self.root), '')
         self.file.unlink()
-        self.assertEqual(self.location.folder(self.root), self.root / '01_Fertig')
-        self.assertFalse(self.location.is_separate(self.root))
+        with self.assertRaisesRegex(self.location.ArchiveLocationError, 'keinen Archivordner'):
+            self.location.folder(self.root)
+        [finding] = self.operation.startpruefung(self.root)['befunde']
+        self.assertEqual((finding['code'], finding['stufe']), ('ARCHIV_ORT', 'blockiert'))
 
-    def test_invalid_location_is_never_replaced_by_the_default(self) -> None:
+    def test_invalid_location_is_refused(self) -> None:
         for changes in ({'archive': 'DigitalDocuments'}, {'archive': 5}, {'version': 2}, {'extra': 1},
                         {'archive': str(self.root)}, {'archive': str(self.root / 'Programm')},
                         {'archive': str(self.folder)}, {'archive': str(self.folder.anchor)}):
@@ -99,7 +98,7 @@ class LocationTest(Base):
             self.assertIn('demselben Laufwerk', self.location.problem(self.root))
         self.documents.rmdir()
         self.assertTrue(self.operation.startpruefung(self.root)['blockiert'])
-        self.base.ensure_dirs(self.root, {'routes': {'a': {'path': ['Finanzen']}}})
+        self.base.ensure_dirs(self.root)
         self.assertFalse(self.documents.exists())
 
     def test_documents_in_the_old_folder_block_everything(self) -> None:
@@ -129,7 +128,7 @@ class LocationTest(Base):
         with self.assertRaises(ValueError):
             self.location.short_path(self.root, self.folder / 'x.pdf')
 
-    def test_installer_checks_the_separate_archive(self) -> None:
+    def test_installer_checks_the_archive(self) -> None:
         (self.documents / 'a.pdf').write_bytes(b'x')
         self.assertEqual(list(self.installer.archive_list(self.root)), ['01_Fertig/a.pdf'])
         self.documents.rename(self.folder / 'moved')
@@ -224,17 +223,17 @@ class PipelineTest(Base):
 
     def test_reanalysis_and_reconciliation(self) -> None:
         pdf = self.process(STATEMENT)
-        config, settings = self.options
+        config = self.options[0]
         self.reanalysis.index_archive(self.root, full=True)
         self.actions.request_reanalysis(self.root, pdf)
         self.scan.reanalyse_pending(self.root, reference_run.simulated_model(self.mods, STATEMENT['model']))
         [request] = self.actions.requests(self.root)
         self.assertEqual((request['bereich'], request['status']), ('archiv', 'ergebnis_bereit'))
-        self.archive.reconcile(self.root, config, settings)
+        self.archive.reconcile(self.root, config)
         pdf.unlink()
         self.documents.rename(self.folder / 'moved')
         with self.assertRaises(self.base.StorageUnavailable):
-            self.archive.reconcile(self.root, config, settings)
+            self.archive.reconcile(self.root, config)
         self.assertTrue(self.operation.startpruefung(self.root)['blockiert'])
 
     def test_full_backup_contains_the_separate_archive(self) -> None:
@@ -244,8 +243,10 @@ class PipelineTest(Base):
         backup = self.operation.vollsicherung(self.root, self.folder / 'backup')
         copy = backup / '01_Fertig' / pdf.relative_to(self.documents)
         self.assertEqual(copy.read_bytes(), pdf.read_bytes())
+        pdf.write_bytes(b'changed after the backup')        # the trial must not read the real archive
         report = self.operation.rueckstellprobe(backup, self.folder / 'trial')
         self.assertTrue(report['ok'], report)
+        self.assertEqual(self.location.folder(self.folder / 'trial' / 'KI-Scan'), self.folder / 'trial' / 'Archiv')
         self.assertEqual(report['dokumente_archiv'], 1)
         self.assertEqual([p.name for p in self.documents.rglob('*.pdf')], [pdf.name])
 
@@ -261,13 +262,13 @@ class PipelineTest(Base):
         shutil.rmtree(self.root)
         shutil.rmtree(self.documents)
         shutil.copytree(backup, self.root)
-        journal = self.base.CorrectionJournal(self.root)
-        with self.assertRaises(self.base.FremderPfad):
-            journal.undo(correction)
-        (self.root / '01_Fertig').rename(manifest['archivordner'])
-        self.configure()
+        self.assertTrue(self.operation.startpruefung(self.root)['blockiert'])
+        self.documents.mkdir()
+        self.assertIn('noch Dokumente', self.location.problem(self.root))
+        self.documents.rmdir()
+        (self.root / '01_Fertig').rename(self.documents)
         self.assertFalse(self.operation.startpruefung(self.root)['blockiert'])
-        journal.undo(correction)
+        self.base.CorrectionJournal(self.root).undo(correction)
         self.assertEqual(pdf.read_bytes(), content)
 
     @unittest.skipIf(os.name == 'nt', 'symbolic links need special rights on Windows')

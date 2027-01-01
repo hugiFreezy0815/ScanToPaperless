@@ -20,18 +20,13 @@ def sha(p):
     return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 
 
-def neue_wurzel(tmp):
-    root = Path(tmp) / 'KI-Scan'
-    for folder in ('Programm', '01_Fertig', '02_Pruefen', '03_Originale', '04_Protokolle', '05_Temp'):
-        (root / folder).mkdir(parents=True)
-    shutil.copy(HIER / 'Selbsttest_Kategorien.json', root / 'Programm' / 'kategorien.json')
-    return root
-
-
-def v5_wurzel(tmp, *aussteller):
+def neue_wurzel(tmp, *aussteller):
     """Installation mit eigenem Archivordner, wie bei jeder neuen Installation (D-14); `aussteller` sind bestaetigt."""
     import Selbsttest_KI_Scan as fx
-    root = neue_wurzel(tmp)
+    root = Path(tmp) / 'KI-Scan'
+    for folder in ('Programm', '02_Pruefen', '03_Originale', '04_Protokolle', '05_Temp'):
+        (root / folder).mkdir(parents=True)
+    shutil.copy(HIER / 'Selbsttest_Kategorien.json', root / 'Programm' / 'kategorien.json')
     fx.eigener_archivordner(root, *aussteller)
     return root
 
@@ -182,7 +177,7 @@ def w01_bis_w04(base, fx):
 
     # ---------------- W01: null Aenderungen, alle Abbruchwege
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K22-') as tmp:
-        root = v5_wurzel(tmp)
+        root = neue_wurzel(tmp)
         for fall, engine, extra in (('einbettung_scheitert', falsche_engine([318, None]), {'verify_page_text': lambda *a, **k: (False, 'abweichung_0.50')}),
                                     ('keine_ocr_seiten', falsche_engine([0, 0]), {})):
             pdf = pdf_mit_xmp(root, f'Finanzen/{fall}.pdf', ['', ''])
@@ -217,7 +212,7 @@ def w01_bis_w04(base, fx):
 
     # ---------------- W02: gueltige Vorschau
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K22-') as tmp:
-        root = v5_wurzel(tmp)
+        root = neue_wurzel(tmp)
         pdf = pdf_mit_xmp(root, 'Finanzen/gueltig.pdf', ['', ''])
         rel, vorher = 'Finanzen/gueltig.pdf', sha(pdf)
         engine = falsche_engine([30, None])
@@ -259,7 +254,7 @@ def w01_bis_w04(base, fx):
 
     # ---------------- W03: fremde Objekte, Verknuepfungen, Schreibfehler, Abbruch
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K22-') as tmp:
-        root = v5_wurzel(tmp)
+        root = neue_wurzel(tmp)
         pdf = pdf_mit_xmp(root, 'Finanzen/w03.pdf', [''])
         rel, vorher = 'Finanzen/w03.pdf', sha(pdf)
         fremd_aussen = Path(tmp) / 'fremd.pdf'
@@ -376,7 +371,7 @@ def w04_ocr(base, fx):
              'Veuillez agréer nos salutations distinguées')
     settings = {}
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K22-') as tmp:
-        root = v5_wurzel(tmp)
+        root = neue_wurzel(tmp)
         for drehung in (0, 90, 270):
             rel = f'Finanzen/scan{drehung}.pdf'
             pdf = pdf_mit_xmp(root, rel, [('bild', text, drehung), ''])
@@ -468,7 +463,7 @@ def w06_aufbau(tmp):
     import ki_scan_archive as arc
     import ki_scan_base as base
     import ki_scan_db as kdb
-    root = v5_wurzel(tmp)
+    root = neue_wurzel(tmp)
     rel = 'Finanzen/2026-01-05_Muster-AG_Brief.pdf'
     pdf = pdf_mit_xmp(root, rel, ['Ein Dokument fuer den Abbruchtest'],
                       {'documentdate': '2026-01-05', 'documentDatePrecision': 'day', 'category': 'Finanzen',
@@ -539,7 +534,7 @@ def w06_pfade(base, fx):
     import ki_scan_archive as arc
     for laenge in (235, 240, 273):
         with tempfile.TemporaryDirectory(prefix='KI-Scan-K22-') as tmp:
-            root = v5_wurzel(tmp)
+            root = neue_wurzel(tmp)
             ordner = ablage(root) / 'Finanzen'
             rest = laenge - len(str(ordner.resolve())) - 1 - len('2026-01-05_Muster-AG_.pdf')
             if rest < 1 or rest > 225:
@@ -610,10 +605,10 @@ def w05_aufbau(tmp, n=3):
     import ki_scan_bestand as best
     import ki_scan_categories as cats
     import ki_scan_db as kdb
-    root = v5_wurzel(tmp)
+    root = neue_wurzel(tmp)
     rels = []
     cfg = cats.load_config(root, base.load_settings(root))
-    route = cats.route_for_folder(cfg, 'Finanzen')[0]
+    route = 'bank'
     for i in range(n):
         rel = f'Finanzen/2026-01-0{i + 1}_Muster-AG_Brief-{i}.pdf'
         pdf_mit_xmp(root, rel, [f'Dokument {i}'], {'documentdate': f'2026-01-0{i + 1}', 'documentDatePrecision': 'day',
@@ -790,7 +785,7 @@ def vorsorge_aufbau(tmp, anzahl=7):
     import ki_scan_archive as arc
     import ki_scan_base as base
     import ki_scan_db as kdb
-    root = v5_wurzel(tmp)
+    root = neue_wurzel(tmp)
     cfg_pfad = root / 'Programm' / 'kategorien.json'
     cfg = json.loads(cfg_pfad.read_text(encoding='utf-8-sig'))
     cfg['routes']['pensionskasse'] = PK
@@ -833,11 +828,11 @@ def w07(base, fx):
         liste = sorted(kurz(root, p) for p in fertig.rglob('*'))
         soll = befunde(root)
         assert soll == {'PFAD_ABWEICHEND': 7}, soll
-        assert arc.reconcile(root, cfg, {}, stable_seconds=0)['erstlauf']                          # Erstlauf: nur berichten
+        assert arc.reconcile(root, cfg, stable_seconds=0)['erstlauf']                          # Erstlauf: nur berichten
         assert {r: sha(fertig / r) for r in rels} == {r: v[0] for r, v in vorher.items()}
         keys = [k for k, e in arc.load_queue(root).items() if e['art'] == 'bericht_pfad_abweichend']
         assert len(keys) == 7, arc.load_queue(root)
-        plan = arc.align_plan(root, rels, cfg)
+        plan = arc.align_plan(root, rels)
         assert all(not i['ausgeschlossen'] and not i['unveraendert'] for i in plan), plan
         x = plan[0]['xmp']                                              # der Ordner sagt nichts ueber die Kategorie
         assert x == {'archivePath': 'ASSEPRO'}, x
@@ -845,7 +840,7 @@ def w07(base, fx):
         arc.FAULT = 'dokument3'                                      # Fehler nach der dritten PDF
         try:
             try:
-                arc.resolve_many(root, keys, 'nachfuehren', cfg, {}, items=plan)
+                arc.resolve_many(root, keys, 'nachfuehren', items=plan)
                 raise AssertionError('Fehlertest wirkte nicht')
             except RuntimeError:
                 pass
@@ -854,7 +849,7 @@ def w07(base, fx):
         assert {r: sha(fertig / r) for r in rels} == {r: v[0] for r, v in vorher.items()}, 'Gruppenrueckstellung'
         assert all(e['status'] == 'offen' for k, e in arc.load_queue(root).items() if k in keys)
 
-        items, korr = arc.resolve_many(root, keys, 'nachfuehren', cfg, {})
+        items, korr = arc.resolve_many(root, keys, 'nachfuehren')
         assert korr and sorted(kurz(root, p) for p in fertig.rglob('*')) == liste     # nichts verschoben
         for r in rels:
             with __import__('pymupdf').open(fertig / r) as d:
@@ -874,9 +869,9 @@ def w07(base, fx):
         nach = befunde(root)
         assert nach == {}, nach
         n_journal = len(base.CorrectionJournal(root).entries())
-        plan2 = arc.align_plan(root, rels, cfg)
-        assert all(i['unveraendert'] for i in plan2) and arc.align_apply(root, plan2, cfg) == ([], None)
-        r = arc.reconcile(root, cfg, {}, stable_seconds=0)
+        plan2 = arc.align_plan(root, rels)
+        assert all(i['unveraendert'] for i in plan2) and arc.align_apply(root, plan2) == ([], None)
+        r = arc.reconcile(root, cfg, stable_seconds=0)
         assert not r['nachgefuehrt'] and not r['zur_pruefung'] and len(base.CorrectionJournal(root).entries()) == n_journal, r
         base.CorrectionJournal(root).undo(korr)                      # nach Neustart: Journal aus Dateien
         assert {r: sha(fertig / r) for r in rels} == {r: v[0] for r, v in vorher.items()}
@@ -892,18 +887,18 @@ def w08(base, fx):
     import ki_scan_archive as arc
     import ki_scan_categories as cats
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K22-') as tmp:
-        root = v5_wurzel(tmp)
+        root = neue_wurzel(tmp)
         cfg = cats.load_config(root, base.load_settings(root))
         fertig = ablage(root)
         a = fx.k15_pdf(root, 'Muster/2026-03-01_Muster-AG_Vertrag.pdf', 'Muster AG', 'Vertrag', 'Vertrag',
                        '2026-03-01', 'arbeit_vertrag', '', 'w8-a')
         b = fx.k15_pdf(root, 'Muster/2026-03-02_Muster-AG_Auszug.pdf', 'Muster AG', 'Kontoauszug', 'Auszug',
                        '2026-03-02', 'bank', '', 'w8-b')
-        assert arc.reconcile(root, cfg, {}, stable_seconds=0)['erstlauf']
+        assert arc.reconcile(root, cfg, stable_seconds=0)['erstlauf']
         ziel = fertig / 'Muster' / '2026' / a.name
         ziel.parent.mkdir(parents=True)
         a.rename(ziel)                                                     # Jahresordner desselben Ausstellers
-        r = arc.reconcile(root, cfg, {}, stable_seconds=0)
+        r = arc.reconcile(root, cfg, stable_seconds=0)
         assert len(r['nachgefuehrt']) == 1 and not r['zur_pruefung'], r
         with pymupdf.open(ziel) as d:
             x = arc.xmp_fields(d.get_xml_metadata())
@@ -911,21 +906,21 @@ def w08(base, fx):
         kopie = fertig / 'Muster' / '2026' / b.name                        # Kopie -> Pruefung, nichts schreiben
         shutil.copy2(b, kopie)
         h = sha(kopie)
-        r = arc.reconcile(root, cfg, {}, stable_seconds=0)
+        r = arc.reconcile(root, cfg, stable_seconds=0)
         assert [art for art, _p in r['zur_pruefung']] == ['kopie'] and sha(kopie) == h, r
         kopie.unlink()
-        arc.reconcile(root, cfg, {}, stable_seconds=0)
+        arc.reconcile(root, cfg, stable_seconds=0)
         quelle = b
         for ordner in ('Irgendwo/Neu', 'Andere Firma'):                    # gehoert keinem oder einem anderen Aussteller
             fremd = fertig / ordner / b.name
             fremd.parent.mkdir(parents=True)
             quelle.rename(fremd)
             h = sha(fremd)
-            r = arc.reconcile(root, cfg, {}, stable_seconds=0)
+            r = arc.reconcile(root, cfg, stable_seconds=0)
             assert [art for art, _p in r['zur_pruefung']] == ['anderer_aussteller'] and sha(fremd) == h, r
-            plan = arc.align_plan(root, [f'{ordner}/{b.name}'], cfg)
+            plan = arc.align_plan(root, [f'{ordner}/{b.name}'])
             assert plan[0]['ausgeschlossen'] == 'anderer_aussteller', plan
-            assert arc.align_apply(root, plan, cfg) == ([], None) and sha(fremd) == h
+            assert arc.align_apply(root, plan) == ([], None) and sha(fremd) == h
             quelle = fremd
     fx.ok('K22-W08', 'Explorer: Erstlauf berichtet nur; Verschiebung in den Jahresordner desselben Ausstellers wird '
                      'nachgefuehrt, die Kategorie bleibt; Kopie, unbekannter Ordner und Ordner eines anderen Ausstellers '
@@ -947,7 +942,7 @@ def w09(base, fx):
         return p
 
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K22-') as tmp:
-        root = v5_wurzel(tmp)
+        root = neue_wurzel(tmp)
         datum = {'documentdate': '2026-01-01', 'documentDatePrecision': 'day', 'subject': 'Brief'}
         fehlend = [ohne_id(root, f'Finanzen/alt-{i}.pdf', f'Altdokument {i}', datum) for i in range(3)]
         ohne_id(root, 'Finanzen/leer-id.pdf', 'leerer Schluessel', {'documentId': ''})        # F28: leer = fehlt
@@ -1022,7 +1017,7 @@ def w12(base, fx):
         return befunde(root).get('DATUM_FEHLT', 0)
 
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K22-') as tmp:
-        root = v5_wurzel(tmp)
+        root = neue_wurzel(tmp)
         settings = base.load_settings(root)
         pdf = pdf_mit_xmp(root, 'Arbeit/Muster-AG/Sonstiges/0000-00-00_Muster-AG_Zugangsdaten.pdf', ['Zugang ohne Datum'],
                           {'documentdate': '0000-00-00', 'documentDatePrecision': 'unknown', 'documentDateStatus': 'DATE_PENDING',
@@ -1049,7 +1044,7 @@ def w12(base, fx):
 
     # Aeltere Entscheidung nur im Register (Stand bis K21), Dokument ohne IDs, danach umbenannt
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K22-') as tmp:
-        root = v5_wurzel(tmp)
+        root = neue_wurzel(tmp)
         pdf = pdf_mit_xmp(root, 'Finanzen/0000-00-00_Muster-AG_Schreiben.pdf', ['ohne Datum'],
                           {'documentId': '', 'documentdate': '0000-00-00', 'documentDatePrecision': 'unknown', 'subject': 'x',
                            'documentDateStatus': 'DATE_PENDING', 'fileNameProvider': 'Muster-AG', 'fileNameSubject': 'Schreiben'})
@@ -1076,7 +1071,7 @@ def w21(base, fx):
         return {kurz(root, p): sha(p) for p in ablage(root).rglob('*.pdf')}
 
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K22-') as tmp:
-        root = v5_wurzel(tmp)
+        root = neue_wurzel(tmp)
         pdfs = [pdf_mit_xmp(root, f'Finanzen/2026-01-0{n}_Muster-AG_Schreiben-{n}.pdf', [f'Schreiben {n}'],
                             {'documentdate': f'2026-01-0{n}T00:00:00', 'documentDatePrecision': 'day', 'subject': f'Schreiben {n}',
                              'fileNameProvider': 'Muster-AG', 'fileNameSubject': f'Schreiben-{n}'}) for n in (1, 2, 3)]
@@ -1224,7 +1219,7 @@ def w23(base, fx):
             raise model.ModelUnavailable('nicht_erreichbar')
 
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K22-') as tmp:
-        root = v5_wurzel(tmp)
+        root = neue_wurzel(tmp)
         (root / '00_Eingang').mkdir()
         src = root / '00_Eingang' / 'stapel.pdf'
         import pymupdf
@@ -1255,7 +1250,7 @@ def w23(base, fx):
         import ki_scan_bestand as best
         import ki_scan_db as kdb
         import ki_scan_archive as arc
-        root = v5_wurzel(tmp)
+        root = neue_wurzel(tmp)
         rel = 'Finanzen/2026-01-01_Muster-AG_Brief.pdf'
         pdf_mit_xmp(root, rel, ['Mustertel AG Monatsrechnung November 2026'],
                     {'documentdate': '2026-01-01T00:00:00', 'subject': 'Brief', 'fileNameProvider': 'Muster-AG',
@@ -1279,7 +1274,7 @@ def bestand_mit_index(tmp, n=3):
     import ki_scan_base as base
     import ki_scan_categories as cats
     import ki_scan_db as kdb
-    root = v5_wurzel(tmp)
+    root = neue_wurzel(tmp)
     rels = []
     for i in range(1, n + 1):
         rel = f'Finanzen/2026-01-0{i}_Muster-AG_Schreiben-{i}.pdf'
@@ -1289,7 +1284,7 @@ def bestand_mit_index(tmp, n=3):
         rels.append(rel)
     kdb.startup(root)
     arc.ArchiveIndex(root).refresh()
-    arc.reconcile(root, cats.load_config(root, base.load_settings(root)), base.load_settings(root), stable_seconds=0)
+    arc.reconcile(root, cats.load_config(root, base.load_settings(root)), stable_seconds=0)
     return root, rels
 
 
@@ -1320,7 +1315,7 @@ def w20(base, fx):
         def unveraendert():
             muss_ablehnen(lambda: arc.ArchiveIndex(root).refresh())
             muss_ablehnen(lambda: arc.ArchiveIndex(root).refresh(full=True))
-            muss_ablehnen(lambda: arc.reconcile(root, cfg, settings, stable_seconds=0))
+            muss_ablehnen(lambda: arc.reconcile(root, cfg, stable_seconds=0))
             assert kdb.document_stamps(root) == stamps and kdb.load_bestand(root) == snapshot
             assert not arc.load_queue(root)
         fertig.rename(root / '_weg')                       # Laufwerk/Ordner nicht erreichbar
@@ -1436,7 +1431,7 @@ def w11(base, fx):
         assert bericht['ok'] and bericht['suchprobe'] is True and bericht['dokumente_archiv'] == 3 == bericht['dokumente_index'], bericht
         probe = Path(tmp) / 'probe' / 'KI-Scan'
         assert kdb.kv_get(probe, 'regeln', 'r-spaet') == {'route': 'y'} and kdb.kv_get(probe, 'geprueft', 'g-test')
-        assert {p.relative_to(probe).as_posix(): sha(p) for p in (probe / '01_Fertig').rglob('*.pdf')} == abbild
+        assert {kurz(probe, p): sha(p) for p in ablage(probe).rglob('*.pdf')} == abbild
         assert neu.is_file() and len(list(ablage(root).rglob('*.pdf'))) == 4, 'Bestand unveraendert'
         # beschaedigte Sicherung wird erkannt
         f = next(ziel.rglob('*.pdf'))
@@ -1532,7 +1527,7 @@ def w13_rollen(base, fx):
     assert rollen.aussteller_konflikt([BANK], 'Beispielbank AG') is None
 
     def lauf(tmp, text, modell):
-        root = v5_wurzel(tmp, 'Kantonsspital Beispielstadt', 'Beispielbank AG')
+        root = neue_wurzel(tmp, 'Kantonsspital Beispielstadt', 'Beispielbank AG')
         config = scan.runtime_config(root, kbase.load_settings(root))
         settings = kbase.load_settings(root)
         registry = names.Registry.load(root / 'Programm' / scan.NAMES_FILE)
@@ -1584,7 +1579,7 @@ def w14_kategorien(base, fx):
     import ki_scan_base as kbase
     import ki_scan_archive as arc
     with tempfile.TemporaryDirectory() as tmp:
-        root = v5_wurzel(tmp)
+        root = neue_wurzel(tmp)
         cfg = cats.load_config(root)
         haupt = sorted(cats.main_categories(cfg))
         neu = []
@@ -1832,7 +1827,8 @@ def _oberflaeche_kind(root, gruppe, groesse):
             w = stapel.pop()
             stapel.extend(w.winfo_children())
             if w.winfo_class() in ('TButton', 'Button') and w.winfo_manager():
-                if not w.winfo_ismapped():
+                if not w.winfo_ismapped():      # ganz aus dem Fenster gedraengt
+                    draussen.append((nb.tab(i, 'text'), str(w.cget('text')), 'unsichtbar'))
                     continue
                 knoepfe += 1
                 x = w.winfo_rootx() - app.winfo_rootx() + w.winfo_width()
@@ -1859,7 +1855,7 @@ def w15_nur_datum(base, fx):
     import ki_scan_bestand as best
     import ki_scan_categories as cats
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K22-') as tmp:
-        root = v5_wurzel(tmp)
+        root = neue_wurzel(tmp)
         rel = 'Finanzen/0000-00-00_Muster-AG_Schreiben.pdf'
         lines = ['Muster AG', 'Bahnhofstrasse 1, 8000 Zuerich', '', 'Schreiben', 'Zuerich, 14. Maerz 2025', '',
                  'Sehr geehrte Damen und Herren', 'wir bestaetigen Ihnen den Eingang Ihrer Unterlagen und danken dafuer.',
@@ -2061,7 +2057,7 @@ def w16_diagnose(base, fx):
     import datetime as dt
     marker = ['GEHEIMNAME Muster-Patient', 'DIAGNOSEMARKER Schulterfraktur', 'PFADMARKER', 'BETRAGMARKER 61\u2019900']
     with tempfile.TemporaryDirectory(prefix='KI-Scan-K22-') as tmp:
-        root = v5_wurzel(tmp)
+        root = neue_wurzel(tmp)
         rel = f'Gesundheit/2026-01-01_{marker[2]}_{marker[0]}.pdf'
         pdf_mit_xmp(root, rel, [marker[1] + ' ' + marker[3]], {'subject': marker[1], 'provider': marker[0],
                                                            'fileNameProvider': 'X', 'fileNameSubject': 'Y'})

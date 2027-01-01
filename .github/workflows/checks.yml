@@ -32,18 +32,12 @@ jobs:
         run: python -B -m unittest discover -s tests/unit
       - name: Golden results of the K23 pipeline
         run: python -B tests/characterisation/k23_golden.py --check
-      # Report mode (#3): the V5 targets are not met yet, so only escapes, damaged files, duplicate entries,
+      # Report mode (#3): not every V5 target is met yet. Severe misfilings, escapes, damaged files, duplicate entries,
       # extracted attachments, path text in metadata, files that are not processed and pipeline errors (crash, hang,
       # time limit) fail the job.
-      # Tighten --fail-on as the V5 issues land (severe_misfilings).
       - name: Reference tests against the V5 expected values (report)
         run: >-
           python -B tests/reference/reference_run.py --out build/reference-report
-          --fail-on escapes,damaged,errors,duplicate_entries,extracted_attachments,not_processed,signature_broken,metadata_path_characters
-      - name: Reference tests with sender folders (V5 layout)
-        run: >-
-          python -B tests/reference/reference_run.py --sender-folders --only "R[012]*"
-          --out build/reference-report/sender-folders
           --fail-on escapes,damaged,errors,duplicate_entries,extracted_attachments,not_processed,signature_broken,metadata_path_characters,severe_misfilings
       - name: Reference report in the job summary
         if: always()
@@ -78,9 +72,4 @@ jobs:
       - name: Reference tests against the V5 expected values (Windows paths)
         run: >-
           python -B tests/reference/reference_run.py --out build/reference-report
-          --fail-on escapes,damaged,errors,duplicate_entries,extracted_attachments,not_processed,signature_broken,metadata_path_characters
-      - name: Reference tests with sender folders (V5 layout)
-        run: >-
-          python -B tests/reference/reference_run.py --sender-folders --only "R[012]*"
-          --out build/reference-report/sender-folders
           --fail-on escapes,damaged,errors,duplicate_entries,extracted_attachments,not_processed,signature_broken,metadata_path_characters,severe_misfilings

@@ -34,9 +34,6 @@ naming = scan.naming
 
 INDEX = {'datum': '2026-11-30', 'precision': 'day', 'absender': 'Muster AG',
          'dokumentart': 'Rechnung', 'betreff': 'Strom'}
-CONFIG = {'shared_auto_aliases': {}, 'aliases': {},
-          'routes': {'strom': {'path': ['Wohnen', 'Strom'], 'entity': None},
-                     'firma': {'path': ['Firmen', '{entity}'], 'entity': 'provider'}}}
 
 
 def _exclusive_rename(source: Path, target: Path) -> None:
@@ -124,63 +121,6 @@ class CreateJsonTest(FolderCase):
         self.assertEqual(self.contents(), {})
 
 
-class ArchiveFolderTest(FolderCase):
-    """Choice between archive and review folder."""
-
-    def setUp(self) -> None:
-        super().setUp()
-        for name in ('01_Fertig', '02_Pruefen'):
-            (self.root / name).mkdir()
-        self.row = {'status': 'IDENTITY_VALID', 'index': INDEX, '_source': 'Muster AG Rechnung Strom',
-                    'classified': {**INDEX, 'route': 'strom', 'entity': None}}
-
-    def test_planning_creates_nothing_and_filing_uses_the_planned_folder(self) -> None:
-        planned = scan.planned_folder(self.root, self.row, CONFIG)
-        self.assertEqual(planned, self.root / '01_Fertig' / 'Wohnen' / 'Strom')
-        self.assertFalse(planned.exists())
-        folder, fields = scan.archive_or_review_folder(self.root, self.row, CONFIG)
-        self.assertEqual((folder, fields['archiveStatus'], fields['archivePath']),
-                         (planned, 'assigned', 'Wohnen/Strom'))
-        self.assertTrue(planned.is_dir())
-
-    def plan_provider(self, *existing: str) -> Path:
-        for name in existing:
-            (self.root / '01_Fertig' / 'Firmen' / name).mkdir(parents=True)
-        self.row['classified'].update(route='firma')
-        return scan.planned_folder(self.root, self.row, CONFIG)
-
-    def test_existing_folder_is_reused_in_its_own_spelling(self) -> None:
-        self.assertEqual(self.plan_provider('MUSTER-AG').name, 'MUSTER-AG')
-
-    def test_similar_folder_needs_a_decision(self) -> None:
-        with self.assertRaisesRegex(scan.archive.ArchiveError, 'provider legal form|Similar archive entity'):
-            self.plan_provider('Muster-GmbH')
-
-    @unittest.skipIf(os.name == 'nt', 'creating links needs special rights on Windows')
-    def test_link_out_of_the_archive_is_refused(self) -> None:
-        (self.root / '01_Fertig' / 'Wohnen').symlink_to(self.root / '02_Pruefen', target_is_directory=True)
-        with self.assertRaises(scan.archive.ArchiveError):
-            scan.planned_folder(self.root, self.row, CONFIG)
-
-    def test_changed_archive_goes_to_review(self) -> None:
-        with patch.object(scan, 'planned_folder', return_value=self.root / 'other'):
-            result = scan.archive_or_review_folder(self.root, self.row, CONFIG)
-        self.assertEqual(result, (self.root / '02_Pruefen', scan.pending_fields()))
-
-    def test_unconfirmed_category_goes_to_review(self) -> None:
-        del self.row['classified']
-        with self.assertRaises(ValueError):
-            scan.planned_folder(self.root, self.row, CONFIG)
-        self.assertEqual(scan.archive_or_review_folder(self.root, self.row, CONFIG),
-                         (self.root / '02_Pruefen', scan.pending_fields()))
-
-    def test_unconfirmed_identity_is_refused(self) -> None:
-        self.row['status'] = 'REVIEW'
-        for function in (scan.planned_folder, scan.archive_or_review_folder):
-            with self.subTest(function.__name__), self.assertRaises(ValueError):
-                function(self.root, self.row, CONFIG)
-
-
 class NameTest(unittest.TestCase):
     """Parts of the file name and of the XMP metadata."""
 
@@ -204,14 +144,6 @@ class NameTest(unittest.TestCase):
         self.assertEqual(naming.clean('abc def', 4), 'abc')
         with self.assertRaisesRegex(ValueError, 'Empty filename field'):
             naming.clean('../', 90)
-
-    def test_name_check_refuses_long_paths_and_empty_parts(self) -> None:
-        self.assertIsNone(naming.check_name(INDEX, 'x' * 100, None))
-        with self.assertRaisesRegex(ValueError, 'Path budget exceeded'):
-            naming.check_name(INDEX, 'x' * 240, None)
-        with self.assertRaisesRegex(ValueError, 'Empty filename field'):
-            naming.check_name({**INDEX, 'absender': '---'}, 'x', None)
-
 
 class DailyLogTest(FolderCase):
 

@@ -21,7 +21,7 @@ def plan_sender(root, sender, config, settings):
     registry = names.Registry.load(Path(root) / 'Programm' / base.NAMES_FILE)
     found = arc.search(_index(root), registry=registry, aussteller=sender)
     rels = sorted(e['rel'] for e in found)
-    return folder, arc.plan(root, rels, {}, config, settings, registry=registry, refile=folder)
+    return folder, arc.plan(root, rels, {}, config, settings, refile=folder)
 
 
 def plan_years(root, config, settings):

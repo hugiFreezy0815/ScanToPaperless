@@ -51,7 +51,8 @@ class HistoryCase(unittest.TestCase):
         path = self.root / '00_Eingang' / 'a.pdf'
         reference_run.write_pdf(path, case['pages'])
         self.assertTrue(self.scan.process(path, self.root, self.model))
-        [document] = [p for f in ('01_Fertig', '02_Pruefen') for p in (self.root / f).rglob('*.pdf')]
+        folders = self.mods['k22'].ablage(self.root), self.root / '02_Pruefen'
+        [document] = [p for folder in folders for p in folder.rglob('*.pdf')]
         return document
 
     def trace(self, pdf: Path) -> list[dict[str, Any]]:
@@ -83,7 +84,7 @@ class AnalysisTest(HistoryCase):
         pdf = self.process(PAYSLIP)
         [run] = self.trace(pdf)
         self.assertEqual((run['kind'], run['action'], run['path']),
-                         ('analysis', 'intake', pdf.relative_to(self.root).as_posix()))
+                         ('analysis', 'intake', self.mods['k22'].kurz(self.root, pdf)))
         date = run['fields']['date']
         self.assertEqual((date['value'], date['precision'], date['status']), ('2026-03-25', 'day', 'confirmed'))
         self.assertEqual((date['recognised'], date['page'], date['position']), ('25. Maerz 2026', 1, 'line 3'))
@@ -142,7 +143,8 @@ class AnalysisTest(HistoryCase):
             with self.subTest(expected):
                 self.setUp()
                 page = [sender, 'Seestrasse 7, 6300 Zug', 'Zug, 25. Maerz 2026', *body]
-                [run] = self.trace(self.process({**PAYSLIP, 'pages': [page], 'setup': {}}))
+                [run] = self.trace(self.process({**PAYSLIP, 'pages': [page],
+                                                    'setup': {'confirmed': {sender: []}}}))
                 found = run['fields']['document_type']
                 self.assertEqual((found['status'], found['value'], found['recognised'], found['check_result']),
                                  (expected, None, 'Lohnabrechnung', 'failed'))
@@ -168,7 +170,7 @@ class AnalysisTest(HistoryCase):
         self.assertTrue((self.root / '00_Eingang' / 'a.pdf').exists())
         [journal] = self.base.open_batches(self.root)
         self.assertTrue(self.scan.process(None, self.root, self.model, resume_journal=journal))
-        [pdf] = (self.root / '01_Fertig').rglob('*.pdf')
+        [pdf] = self.mods['k22'].ablage(self.root).rglob('*.pdf')
         self.assertEqual(len(self.trace(pdf)), 1)
 
 
@@ -176,14 +178,14 @@ class CorrectionTest(HistoryCase):
 
     def test_two_runs_a_correction_and_its_undoing_can_be_reconstructed(self) -> None:
         pdf = self.process(PAYSLIP)
-        old_path = pdf.relative_to(self.root).as_posix()
+        old_path = self.mods['k22'].kurz(self.root, pdf)
         self.actions.request_reanalysis(self.root, pdf)
         self.assertEqual(self.scan.reanalyse_pending(self.root, self.model), 1)
         corrected, correction_id = self.correct(pdf, betreff='Bonus 2025', datum='2026-03-26')
         runs = self.trace(corrected)
         self.assertEqual([(r['kind'], r['action']) for r in runs],
                          [('analysis', 'intake'), ('analysis', 'reanalysis'), ('correction', 'pruefung_abgeschlossen')])
-        self.assertEqual((runs[0]['path'], runs[2]['path']), (old_path, corrected.relative_to(self.root).as_posix()))
+        self.assertEqual((runs[0]['path'], runs[2]['path']), (old_path, self.mods['k22'].kurz(self.root, corrected)))
         date, subject = runs[2]['fields']['date'], runs[2]['fields']['subject']
         self.assertEqual((date['previous'], date['value'], date['method'], date['scope']),
                          ('2026-03-25', '2026-03-26', 'user', 'document'))
