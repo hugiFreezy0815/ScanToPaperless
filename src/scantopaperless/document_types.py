@@ -5,7 +5,8 @@ a synonym, or sends the document to review. Nothing is guessed from similar word
 
 The list also says what happens with the period of a recurring document, such as a payslip or an account statement,
 and whether the file name starts with the period instead of the document date (D-08).
-It is off until the user turns it on, because the rules of an existing archive still use the free texts of the AI.
+A new installation has it turned on. Elsewhere it is off until the user turns it on, because the rules of an existing
+archive still use the free texts of the AI.
 """
 
 import copy

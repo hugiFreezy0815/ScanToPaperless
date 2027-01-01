@@ -1,6 +1,7 @@
 """Run one installer action of a given package against an installation directory.
 
 Usage: python install_step.py <package-directory> <install|install_full|plan|rollback_latest> <installation>
+                              [--archiv <folder> --ollama <folder>]   (new installation)
 """
 import importlib.util
 import json
@@ -23,10 +24,12 @@ def log(message) -> None:
     print(message, flush=True)
 
 
-def main(package: Path, action: str, installation: Path) -> None:
+def main(package: Path, action: str, installation: Path, archive: Path | None = None,
+         ollama: Path | None = None) -> None:
     installer = load_installer(package)
     if action in ('install', 'install_full'):
-        installer.install(installation, log, run_selftests=action == 'install_full')
+        folders = {'archive': archive, 'ollama': ollama} if archive else {}     # unknown to older packages
+        installer.install(installation, log, run_selftests=action == 'install_full', **folders)
     elif action == 'plan':
         plan = installer.plan(installation)
         log(json.dumps({'dateien': [name for name, _ in plan['dateien']], 'entfernt': plan.get('entfernt', []),
@@ -40,4 +43,6 @@ def main(package: Path, action: str, installation: Path) -> None:
 
 
 if __name__ == '__main__':
-    main(Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]))
+    options = dict(zip(sys.argv[4::2], sys.argv[5::2], strict=True))
+    main(Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]),
+         *(Path(options[name]) if name in options else None for name in ('--archiv', '--ollama')))

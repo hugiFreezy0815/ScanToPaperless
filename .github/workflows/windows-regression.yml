@@ -1,7 +1,8 @@
 name: windows-regression
 
 # Test level 2 (see README, "Test levels"): the regression suite once on Windows, for pull requests that change files of
-# the program package. Installation, upgrade, rollback and the long run are part of level 3 (windows-acceptance.yml).
+# the program package, and a new installation. Upgrades from old versions and the long run are part of level 3
+# (windows-acceptance.yml).
 on:
   workflow_dispatch:
   pull_request:
@@ -10,6 +11,7 @@ on:
       - 'tests/regression/**'
       - 'tools/**'
       - 'installer/**'
+      - 'ci/**'
       - '.github/workflows/windows-regression.yml'
 
 concurrency:
@@ -47,13 +49,18 @@ jobs:
           & 'C:\Program Files\Tesseract-OCR\tesseract.exe' --list-langs
       - name: Python environment
         working-directory: ${{ github.workspace }}
-        run: python -m pip install -q pymupdf==1.28.2 pillow zxing-cpp jsonschema qrcode
+        run: python -m pip install -q pymupdf==1.28.2 pillow zxing-cpp jsonschema qrcode pyhanko==0.38.2
       - name: Assemble the program folder
         working-directory: ${{ github.workspace }}
         run: python -B tools\assemble_package.py C:\kitest\k23
       # Exit code 4 (incomplete) also fails: on Windows every mandatory check of these scripts has to run.
       # The later tests run even if an earlier one fails, so one run shows all failures.
+      - name: New installation, documents, update, rollback, backup
+        id: installation
+        working-directory: ${{ github.workspace }}
+        run: python -B ci\new_installation.py C:\kitest\k23 C:\kitest\new quick
       - name: Regression tests
+        if: ${{ !cancelled() && steps.installation.conclusion != 'skipped' }}
         id: regression
         run: python -B Selbsttest_KI_Scan.py --windows
       - name: Diagnosis

@@ -1094,6 +1094,13 @@ def run_tests(stage, root, log):
             log(f'{script}: ' + (out.strip().splitlines() or ['ok'])[-1])
 
 
+def write_json(path, data):
+    """Ganz oder gar nicht: eine halbe Datei wuerde jede weitere Neuinstallation verhindern."""
+    tmp = path.with_name(path.name + '.new')
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
+    os.replace(tmp, path)
+
+
 def install(root, log=print, require_models=True, fail_after_switch=False, run_selftests=True, archive=None, ollama=None):
     with protokolliert(root, 'Installation', log) as p:
         return _install(Path(root), p, require_models, fail_after_switch, run_selftests, archive, ollama)
@@ -1112,8 +1119,11 @@ def _install(root, log, require_models, fail_after_switch, run_selftests, archiv
         if not (prog / 'kategorien.json').exists():
             shutil.copy2(HERE / 'kategorien.json', prog / 'kategorien.json')
         location().write(root, archive)
+        import document_types       # found through the path that location() added
+        types = document_types.read(root).data
+        write_json(prog / document_types.FILE, {**types, 'enabled': True})
         if ollama:
-            (prog / SETTINGS_FILE).write_text(json.dumps({'ollama_ordner': str(ollama)}, ensure_ascii=False), encoding='utf-8')
+            write_json(prog / SETTINGS_FILE, {'ollama_ordner': str(ollama)})
         log(f'Neuinstallation: Ordnerstruktur und Kategorien angelegt. Abgelegte Dokumente kommen nach {archive}.')
     bestand_pruefen(root, log)              # K20: vor jeder Aenderung
     sys.path.insert(0, str(HERE))
