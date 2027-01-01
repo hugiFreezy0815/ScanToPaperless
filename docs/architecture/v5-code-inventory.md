@@ -13,7 +13,7 @@ lists everything hard-coded or out of scope. Decisions that need the product own
 |---|---|
 | Version / build | KI-Scan V4.8.0, build K23 (`V480-K23-20261223`), test candidate; production runs K14 (`d00c600`) |
 | Baseline commit for #2 | `1c26583` (code upload); inventory checked against `7ee7976` (CI and documentation changes only, no product code changes) |
-| Product code | 49 modules reachable from the product entry points (see section 3) |
+| Product code | 47 modules reachable from the product entry points (see section 3) |
 | Regression tests (Linux, `--portable`) | 153 passed, 0 failed, 8 not run (need tkinter or real Windows publishing); exit code 4 = "incomplete" by design |
 | Windows acceptance (CI) | Run on `1c26583`: success |
 
