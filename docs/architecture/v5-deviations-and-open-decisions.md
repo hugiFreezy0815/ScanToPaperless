@@ -268,9 +268,12 @@ shows its scope and an example, and applies to future documents only. It is a ru
 changed, revoked and undone.
 
 - It applies if its words are in the recognised subject, or in the document while the recognised subject names nothing
-  else. A word also stands for a longer one that starts with it, such as `Hausrat` for `Hausratversicherung`.
+  else. A word also stands for a longer one with a general ending, such as `Hausrat` for `Hausratversicherung`, but
+  `Kredit` does not stand for `Kreditkarte`.
 - If the recognised subject names something else and the words of the pattern are in the document, too, the document
-  goes to review (`NAMENSMUSTER_PRUEFEN`). The same happens if two patterns fit and none is more specific.
+  goes to review (`NAMENSMUSTER_PRUEFEN`). The same happens if two patterns fit and none is more specific, if the subject
+  has further words of its own (`Hausrat Storno`), or if only the document has the words of the pattern and it also names
+  another product, such as `Autoversicherung`. Products are recognised by common endings only.
 - Month and year are only taken from the document. If it does not state exactly one, it goes to review.
 - The history keeps the recognised subject and the number of the rule.
 

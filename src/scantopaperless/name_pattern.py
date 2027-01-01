@@ -1,22 +1,33 @@
 """Patterns for the subject in file names: one sender and one document type always get the same wording (#9).
 
 A pattern such as "Hausrat {Jahr}" is a rule that the user confirmed. It is stored with the rules for categories and can
-be undone, revoked and restored like them. It never decides against the document: if another subject is possible, or if
-the document does not state the month or year, the document goes to review.
+be undone, revoked and restored like them. If the recognised subject says more than the pattern, if the document names
+another product, or if it does not state the month or year, the document goes to review.
 """
 
 import re
 
+import document_types
+import ki_scan_base as base
 import ki_scan_learning as learning
+import ki_scan_names as names
 import ki_scan_naming as naming
+import pdf_fields
 
 KIND = 'namensmuster'       # kind of the rule
 PERIOD, YEAR = '{Zeitraum}', '{Jahr}'
 MAX_LENGTH = 60
-SHORTEST_START = 5      # "Hausrat" also stands for "Hausratversicherung", but "Auto" not for "Automat"
+SHORTEST_START = 5      # shorter words stand only for themselves
 # Words that say nothing about the subject.
 NEUTRAL = {'fuer', 'vom', 'von', 'per', 'der', 'die', 'das', 'den', 'des', 'und', 'zum', 'zur', 'am', 'im', 'in', 'nr',
            'nummer', 'monat', 'jahr', 'zeitraum', 'periode', *map(naming.fold, naming.MONTH_NUMBERS)}
+# Endings that do not change the subject: "Hausrat" also stands for "Hausratversicherung", but "Kredit" not for
+# "Kreditkarte". These words also say nothing about the subject when they stand alone.
+GENERAL = ('versicherung', 'police', 'vertrag', 'rechnung', 'abrechnung', 'auszug', 'bescheid', 'erklaerung', 'praemie',
+           'beitrag', 'gebuehr', 'kosten', 'verbrauch')
+# A longer word with one of these endings names a product, unless it only says how to pay or who the customer is.
+PRODUCTS = ('versicherung', 'karte', 'konto', 'kredit', 'depot')
+NO_PRODUCTS = {'bankkonto', 'postkonto', 'kundenkonto', 'kundenkarte', 'versicherungskarte'}
 FREQUENCY = ('monats', 'quartals', 'halbjahres', 'jahres')
 _MONTH = r'\b(' + '|'.join(sorted(naming.MONTH_NUMBERS, key=len, reverse=True)) + r')\s+((?:19|20)\d\d)\b'
 _YEAR = r'(?<!\d)(?:19|20)\d\d(?!\d)'
@@ -25,11 +36,13 @@ _YEAR = r'(?<!\d)(?:19|20)\d\d(?!\d)'
 def problem(pattern):
     """Why this pattern cannot be used, or ''."""
     fixed = pattern.replace(PERIOD, ' ', 1).replace(YEAR, ' ', 1)
+    if pdf_fields.clean(pattern) != ' '.join(pattern.split()):
+        return 'Das Muster enthaelt unzulaessige Zeichen.'
     if '{' in fixed or '}' in fixed or (PERIOD in pattern and YEAR in pattern):
         return f'Erlaubt ist einmal {PERIOD} (Monat und Jahr) oder {YEAR}.'
     if re.search(r'\d{4}', fixed) or _plain(fixed) & set(map(naming.fold, naming.MONTH_NUMBERS)):
         return f'Statt eines festen Monats oder Jahres {PERIOD} oder {YEAR} schreiben.'
-    if not naming.words(fixed) and fixed == pattern:
+    if not naming.words(fixed) and (fixed.strip() or fixed == pattern):
         return 'Das Muster ist leer.'
     if len(pattern) > MAX_LENGTH:
         return f'Das Muster darf hoechstens {MAX_LENGTH} Zeichen haben.'
@@ -41,6 +54,7 @@ def suggest(subject):
     pattern, found = re.subn(_MONTH, PERIOD, subject, count=1, flags=re.IGNORECASE)
     if not found:
         pattern = re.sub(_YEAR, YEAR, subject, count=1)
+    pattern = re.sub(r'\([^()]*\d[^()]*\)', ' ', pattern)
     return ' '.join(w for w in pattern.split() if not re.search(r'\d', w))
 
 
@@ -54,13 +68,15 @@ def create(tx, sender, kind, pattern, replaces=''):
     pattern = ' '.join(pattern.split())
     if text := problem(pattern):
         raise ValueError(text)
-    new = learning.new_id()
-    for rid, old in rules(learning.load(tx.journal.root)).items():
-        same = learning.key(old['aussteller'], old['dokumentart']) == learning.key(sender, kind)
+    new, root = learning.new_id(), tx.journal.root
+    registry, types = names.Registry.load(root / 'Programm' / base.NAMES_FILE), document_types.load(root)
+    for rid, old in rules(learning.load(root)).items():
+        same = _same_sender(old['aussteller'], sender, registry) and _same_type(old['dokumentart'], kind, types)
         if rid == replaces or same and _fixed(old['muster']) == _fixed(pattern):
             tx.db_set('regeln', rid, {**old, 'aktiv': False, 'ersetzt_durch': new})
-    tx.db_set('regeln', new, {'art': KIND, 'aussteller': sender, 'dokumentart': kind, 'muster': pattern, 'aktiv': True,
-                              'erstellt': learning.now(), 'korrektur': tx.id, 'ersetzt_durch': None})
+    # The empty category is for the list of rules of an earlier build, which expects one in every rule.
+    tx.db_set('regeln', new, {'art': KIND, 'aussteller': sender, 'dokumentart': kind, 'muster': pattern, 'route': '',
+                              'aktiv': True, 'erstellt': learning.now(), 'korrektur': tx.id, 'ersetzt_durch': None})
     return new
 
 
@@ -75,7 +91,8 @@ def find(patterns, index, pages, registry, types=None):
         return None
     terms = _terms(kind, types)
     named, text = _plain(subject), _plain(' '.join(pages))
-    other = {w for w in named - NEUTRAL - _plain(sender) - terms if not w.isdigit()}
+    general = {start + word for start in ('', *FREQUENCY) for word in GENERAL}
+    other = {w for w in named - NEUTRAL - _plain(sender) - terms - general if not w.isdigit()}
     fits, possible = {}, {}
     for rid, rule in own.items():
         fixed = _fixed(rule['muster'])
@@ -91,14 +108,29 @@ def find(patterns, index, pages, registry, types=None):
         reason = f'Mehrere Namensmuster passen: {found}' if fits else \
             f'Betreff "{subject}" weicht vom Namensmuster {found} ab'
         return {'status': 'zweifel', 'text': f'{reason} - bitte Betreff bestaetigen'}
-    [rid] = fits
+    [(rid, fixed)] = fits.items()
     pattern = own[rid]['muster']
+    if more := _more(named, text, other, fixed, _plain(sender) | terms):
+        return {'status': 'zweifel', 'text': f'{more} als das Namensmuster "{pattern}" - bitte Betreff bestaetigen'}
     value = _value(pattern, subject, pages, sorted(terms))
     if value is None:
         what = 'keinen eindeutigen Monat' if PERIOD in pattern else 'kein eindeutiges Jahr'
         return {'status': 'zweifel', 'text': f'Das Dokument nennt {what} fuer das Namensmuster "{pattern}" - '
                                              'bitte Betreff bestaetigen'}
     return {'status': 'angewendet', 'regel': rid, 'muster': pattern, 'betreff': fill(pattern, value) or kind}
+
+
+def _more(named, text, other, fixed, known):
+    """What the subject, or a document whose subject does not name the pattern, says beyond the pattern, or ''."""
+    if not fixed:
+        return ''
+    if _contains(named, fixed):
+        found, where = other, 'Der Betreff nennt auch'
+    else:
+        found, where = {w for w in text - known - NO_PRODUCTS if w.endswith(PRODUCTS) and w not in PRODUCTS}, \
+            'Das Dokument nennt auch'
+    found = sorted(w for w in found if not any(_stands_for(f, w) for f in fixed))
+    return f'{where} "{", ".join(found)}", also mehr' if found else ''
 
 
 def fill(pattern, value):
@@ -145,7 +177,13 @@ def _fixed(pattern):
 
 
 def _contains(words, fixed):
-    return all(f in words or len(f) >= SHORTEST_START and any(w.startswith(f) for w in words) for f in fixed)
+    return all(any(_stands_for(f, w) for w in words) for f in fixed)
+
+
+def _stands_for(fixed, word):
+    """Whether a word of the pattern also means this word of the document."""
+    return word == fixed or len(fixed) >= SHORTEST_START and word.startswith(fixed) \
+        and word[len(fixed):].removeprefix('s') in GENERAL
 
 
 def _terms(kind, types):

@@ -114,7 +114,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `set_aside_gui` | 49 | Its buttons on the review tab, and the one that opens the document to compare with | **Reuse** | #9 |
 | `category_review` | 64 | Confirms or changes the category of filed documents; changes the metadata only | **Reuse** | #9 |
 | `category_review_gui` | 98 | Its window, opened from the tab for additions | **Reuse** | #9 |
-| `name_pattern` | 174 | Patterns for the subject by sender and document type, confirmed by the user | **Reuse** | #9 |
+| `name_pattern` | 212 | Patterns for the subject by sender and document type, confirmed by the user | **Reuse** | #9 |
 | `name_pattern_gui` | 54 | Its dialogs, opened from the review and the list of rules | **Reuse** | #9 |
 | `document_types_gui` | 113 | Tab to edit the list | **Reuse** | #6 |
 | `ki_scan_text_v46` | 81 | Text windows; moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
