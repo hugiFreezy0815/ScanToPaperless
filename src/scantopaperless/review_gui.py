@@ -360,13 +360,13 @@ class ReviewTab:
         own = typed not in ('', self.name_proposal)
         try:
             result = self.preview_of({**values, 'dateiname': typed if own else ''})
+            comparison = self.compare_names(values, typed) if own else ''
         except Exception as exc:
             self.show_proposal('', typed if own else '', str(exc) or type(exc).__name__)
             return exc
         hints = [f"Name vorhanden - Ablage als {result['ablage_name']}"] if result['kollision'] else []
         hints += ['Hinweis zum Namen: ' + text for text in result['ausnahmen']]
-        if own:
-            hints.append(self.compare_names(values, typed))
+        hints.append(comparison)
         folder = archive_location.short_path(self.ROOT, result['ordner'])
         self.show_proposal(folder, result['stem'], '; '.join(h for h in hints if h))
         self.shown = folder, result['stem'], result['ablage_name']
@@ -402,7 +402,9 @@ class ReviewTab:
             problem = self.refresh_preview()
             if problem:
                 raise problem
-            if self.shown != before:
+            name = self.shown[1]
+            if self.shown != before or self.name_var.get().strip() != name:     # the user emptied the field
+                self.name_var.set(name)
                 messagebox.showinfo('Ablegen', 'Dateiname oder Ordner haben sich gerade geaendert. Bitte pruefen und '
                                                'danach erneut ablegen.')
                 return

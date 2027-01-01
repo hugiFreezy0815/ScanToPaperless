@@ -63,6 +63,12 @@ class OpenFieldsTest(unittest.TestCase):
     def test_proposed_date_is_named_as_a_proposal(self) -> None:
         item = {**document('DATUM_OFFEN', datum='0000-00-00'), 'datum_vorschlag': {'wert': '2026-03-31', 'seite': 2}}
         self.assertIn('Vorschlag der KI (Seite 2)', review_fields.open_fields(item)['datum'])
+        self.assertIn('Grund DATUM_OFFEN', review_fields.open_fields(item)['datum'])
+        item['gruende'] = [('TEXT_VERBORGEN', 'verborgener Text')]
+        self.assertIn('verborgener Text', review_fields.open_fields(item)['datum'])
+        item['werte']['datum'] = '2026-00-00'       # the field does not show the proposal
+        self.assertEqual(review_fields.open_fields(item)['datum'], 'verborgener Text')
+        item['werte']['datum'] = '0000-00-00'
         page, texts = review_fields.evidence(item, 'datum')
         self.assertEqual((page, texts[0]), (2, '31.03.2026'))
 
@@ -220,6 +226,43 @@ class TabTest(TabCase):
         self.assertEqual(self.filed(), [])
         self.app.archive_review()
         self.assertIn('Zinsen', self.filed()[0])
+
+    def test_name_field_can_be_emptied_to_type_another_name(self) -> None:
+        proposal = self.app.name_var.get()
+        with patch.object(self.app, 'focus_get', return_value=self.app.name_box), \
+                patch.object(self.tab.messagebox, 'showinfo') as info:
+            self.type(name='')
+            self.assertEqual(self.app.name_var.get(), '')
+            self.app.archive_review()       # the proposal is not shown at this moment
+            info.assert_called_once()
+            self.assertEqual((self.filed(), self.app.name_var.get()), ([], proposal))
+            self.app.archive_review()
+        self.assertEqual((self.errors, self.filed()), ([], [proposal + '.pdf']))
+
+    def test_every_problem_of_the_preview_is_shown(self) -> None:
+        self.type(name='2026-03-31_Kasse_Eigener')
+        result = self.app.preview_of(self.app.values())
+        with patch.object(self.app, 'preview_of', side_effect=[result, OSError('Netz weg')]):
+            self.assertIsInstance(self.app.refresh_preview(), OSError)
+        self.assertIn('Netz weg', self.app.name_hint.cget('text'))
+        self.assertEqual(self.app.name_var.get(), '2026-03-31_Kasse_Eigener')
+
+    def test_next_document_starts_afresh(self) -> None:
+        self.app.review_learn.set(date_rules.learning.GENERAL)
+        for choice in (self.app.review_pattern, self.app.review_date, self.app.unknown_date, self.app.all_fields):
+            choice.set(True)
+        item = self.app.current
+        item['werte']['datum'], item['datum_vorschlag'] = '0000-00-00', {'wert': '2026-02-28', 'seite': 1}
+        item['gruende'].append(('MOEGLICHES_DUPLIKAT', 'vielleicht doppelt'))
+        item['kategorie_vorschlag'] = {'art': 'bestehende', 'route': 'vers_hausrat'}
+        self.app.select_review()
+        self.assertEqual(self.app.review_learn.get(), 'keins')
+        for choice in (self.app.review_pattern, self.app.review_date, self.app.unknown_date, self.app.all_fields):
+            self.assertFalse(choice.get())
+        self.assertEqual(self.app.fields['datum'].get(), '2026-02-28')
+        self.assertIn('vielleicht doppelt', self.app.reason.cget('text'))
+        self.assertIn('Versicherungen / Hausrat', self.app.proposal_label.cget('text'))
+        self.assertTrue(self.app.proposal_button.winfo_manager())
 
     def test_open_date_needs_a_decision(self) -> None:
         self.type(datum='0000-00-00')
