@@ -32,6 +32,7 @@ import zxingcpp
 from PIL import Image
 import archive_location
 import archive_routing as archive
+import configuration
 import date_checks
 import date_rule
 import filing_decision
@@ -200,6 +201,7 @@ def runtime_config(root, settings):
     # K15 (A01): kategorien.json + Benutzer-Unterkategorien (stabile IDs, aktiv/inaktiv, Zusammenfuehrungen)
     config = cats.load_config(root, settings)
     config['_root'] = Path(root)
+    config['_version'] = configuration.current(root)
     config['_document_types'] = document_types.load(root)
     learned = learning.load(root)
     config['_rule_scope'] = Scope.load(root)
@@ -208,6 +210,14 @@ def runtime_config(root, settings):
     config['_date_check'] = functools.partial(date_checks.check, settings['datum_zukunft_tage'])
     config['_fahrzeugvarianten'] = settings.get('fahrzeugvarianten', 'pruefen')
     return config
+
+
+def use_configuration(root, config):
+    """Check the files that a file name depends on once more, and keep the version for the history (#6)."""
+    version = configuration.for_names(root, config['_version'])
+    if version.id != config.get('_noted'):
+        history.note_configuration(root, version)
+    config['_version'], config['_noted'] = version, version.id
 
 
 # ---------------------------------------------------------------- Trennung
@@ -1199,6 +1209,7 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
     base.assert_writable(root)
     settings = load_settings(root)
     config = runtime_config(root, settings)
+    use_configuration(root, config)
     base.ensure_dirs(root)
     persistent = names.Registry.load(root / 'Programm' / NAMES_FILE)
     registry = persistent.copy()
@@ -1324,7 +1335,8 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                 with timer.step('archivierung'):
                     publish_part(journal, item, 'pruefung', tagged, root / '02_Pruefen', f'{token}_Dokument-{n:03d}', review,
                                         history.analysis(f"{token}:{item['part_id'][:16]}", item['part_id'], row, action='intake',
-                                                         source_sha256=before, reason=review['grund_code']))
+                                                         source_sha256=before, reason=review['grund_code'],
+                                                         configuration=config['_version'].id))
                 if hasattr(reporter, 'count'):
                     reporter.count('pruefung')
                 event(token, 'Part review', part=n, status=row['status'], ablauf=row.get('ablauf', ''), grund=REASON_CODES.get(row['status'], ''),
@@ -1355,12 +1367,12 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                         persistent.add_question(row['index']['absender'], row['sender_question'])
                     persistent.save(backup=True)
                     saved_once = True
-            profiles = naming.load_profiles(root)
             for item in items:
                 with base.write_lock(root, PIPE_LOCK_S):  # R13.1: Ablage, Journal, Register je Teil unter der Schreibsperre
                     n, row, best = item['n'], item['row'], item['best']
                     try:
-                        check_document_type(item, config['_document_types'], profiles['lohnabrechnung'])
+                        use_configuration(root, config)
+                        check_document_type(item, config['_document_types'], naming.load_profiles(root)['lohnabrechnung'])
                         apply_name_pattern(item, config)
                         if row['status'] not in core.VALID:
                             raise core.Review('Identity or OCR requires review')
@@ -1391,6 +1403,8 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                         if row.get('status') in core.VALID and 'Path budget' in str(exc):
                             # R12: kein verlustbehaftetes Kuerzen - Pruefung mit Grund PFAD_ZU_LANG
                             row['freigabe'] = {'code': 'PFAD_ZU_LANG', 'text': 'Dateiname ohne Informationsverlust zu lang fuer den Pfad'}
+                        elif row.get('status') in core.VALID and isinstance(exc, configuration.ConfigurationError):
+                            row.update(status='REVIEW_TECHNICAL', reason=str(exc))
                         elif row.get('status') in core.VALID and isinstance(exc, pdf_update.SignatureLockedError):
                             row.update(status='REVIEW_SIGNATURE', reason=str(exc))
                         elif row.get('status') in core.VALID:
@@ -1411,7 +1425,7 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                             dest = publish_part(journal, item, 'pruefung' if pending else 'abgelegt', output, folder, stem, review,
                                                 history.analysis(f"{token}:{item['part_id'][:16]}", item['part_id'], row, stem.split('_', 2)[1],
                                                                  source_sha256=before, reason=review['grund_code'] if review else '',
-                                                                 action='intake'))
+                                                                 action='intake', configuration=config['_version'].id))
                     except stored_file.MismatchError as exc:
                         row.update(status='REVIEW_TECHNICAL', error=error_reason(exc), reason=str(exc))
                         to_review(n, item, best)
@@ -1516,6 +1530,7 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
         return 0
     settings0 = load_settings(root)
     config = runtime_config(root, settings0)
+    use_configuration(root, config)
     confirmed_rules = learning.Context(root, settings0, config) if settings0.get('kategorie_wiederverwenden') else None
     done = 0
     for rec in pending:
@@ -1565,6 +1580,7 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
             filed_under = (rec.get('alt') or {}).get('absender', '') if rec.get('bereich') == 'archiv' else ''
             if filed_under and names.fold(a.get('absender', '')) == names.fold(filed_under):
                 row['sender_confirmed'] = True      # the document is filed under this sender already, so it is not a new one
+            use_configuration(root, config)
             auto, rel, stem = proposed(root, row, config, settings)
             c = row.get('classified') or {}
             prop = row.get('category_proposal') or {}
@@ -1593,7 +1609,8 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
                 document = history.document_id(read_xmp(pdf))
                 if document:
                     rec['history'] = [history.analysis(token, document, row, source_sha256=rec['quelle_sha'], action='reanalysis',
-                                                       reason=rec['neu']['grund_code'], path=archive_location.short_path(root, pdf))]
+                                                       reason=rec['neu']['grund_code'], path=archive_location.short_path(root, pdf),
+                                                       configuration=config['_version'].id)]
                 actions._save_request(root, rec)
                 history.store(root, rec.get('history', []))
         except Exception as exc:

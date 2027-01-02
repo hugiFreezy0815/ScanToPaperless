@@ -53,6 +53,11 @@ MIGRATIONS = [
     ["ALTER TABLE history_run ADD COLUMN document_types TEXT NOT NULL DEFAULT ''"],
     # The filing decision as JSON: rules, facts and reasons; empty without a separate archive.
     ["ALTER TABLE history_run ADD COLUMN decision TEXT NOT NULL DEFAULT ''"],
+    # The configuration that an analysis used. Its content is stored once for each version.
+    [
+        "ALTER TABLE history_run ADD COLUMN configuration TEXT NOT NULL DEFAULT ''",
+        'CREATE TABLE history_configuration(id TEXT PRIMARY KEY, created_at TEXT NOT NULL, content TEXT NOT NULL)',
+    ],
 ]
 RUN_COLUMNS = (
     'id',
@@ -67,6 +72,7 @@ RUN_COLUMNS = (
     'path',
     'document_types',
     'decision',
+    'configuration',
 )
 VALUE_COLUMNS = (
     'field',
@@ -424,6 +430,18 @@ def record(root, runs):
                 )
 
 
+def note_configuration(root, version):
+    """Keep the content of a configuration. A locked or damaged database does not stop the run: the next tries again."""
+    try:
+        with kdb.connect(root) as con, kdb.write(con):
+            _migrate(con)
+            con.execute(
+                'INSERT OR IGNORE INTO history_configuration VALUES(?, ?, ?)', (version.id, _now(), version.content)
+            )
+    except (sqlite3.Error, kdb.DbError, OSError):
+        return
+
+
 def store(root, runs):
     """Store runs that are already in a journal. The change they describe is complete, so a database that is locked or
     damaged must not make it look failed: the runs are then added later, by `catch_up`."""
@@ -513,6 +531,8 @@ def describe(runs):
             f"{run['created_at'][:16].replace('T', ' ')} {kind}{where}"
             + (f" ({run['reason']})" if run['reason'] else '')
         )
+        if run['configuration']:
+            lines.append(f"  Konfiguration: {run['configuration']}")
         lines += [f'  {_describe_value(v)}' for v in run['values'] if v['status'] != 'not_applicable']
     return '\n'.join(lines)
 

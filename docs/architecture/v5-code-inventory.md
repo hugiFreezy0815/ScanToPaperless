@@ -72,11 +72,11 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
-| `ki_scan` | 1750 | Batch pipeline (section 2), group processing, re-analysis, evaluation | **Change:** extract the filing decision into one function; sender-folder destination; non-blocking category; no page rebuild for single-part PDFs | #4, #8, #13 |
+| `ki_scan` | 1767 | Batch pipeline (section 2), group processing, re-analysis, evaluation | **Change:** extract the filing decision into one function; sender-folder destination; non-blocking category; no page rebuild for single-part PDFs | #4, #8, #13 |
 | `ki_scan_v473` | 641 | V4.7.3 pipeline; its helpers moved to `ki_scan` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_v46` | 210 | V4.6 pipeline; folder choice and `create_json()` moved to `ki_scan`, date and title helpers to `ki_scan_naming` | **Removed** (step 3b); folder choice superseded by #8 | K24-3, #8 |
 | `ki_scan_v45` | 269 | V4.5 pipeline; `publish()` (exclusive create, same-volume rename, never overwrite; Windows only) and the log moved to `ki_scan`, the XMP namespace to `ki_scan_base` | **Removed** (step 3b); reuse the `publish()` semantics in the V5 archive module | K24-3, #4 |
-| `ki_scan_control` | 503 | Manual Windows starter: watcher, stop, status, resume, reset | **Reuse** | – |
+| `ki_scan_control` | 511 | Manual Windows starter: watcher, stop, status, resume, reset | **Reuse** | – |
 | `ki_scan_progress` | 175 | Progress display, AI call measurement | **Reuse** | #3 |
 
 ### 3.2 Recognition
@@ -98,14 +98,14 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `pdf_update` | 136 | Changes a PDF by appending to a byte copy, so that the original bytes and a signature stay intact (ADR-0003); used by every place that writes metadata or a text layer | **Reuse** | #4 |
 | `pdf_check` | 180 | Size and time limits; tries out a PDF in a separate process, so that a hang or crash in MuPDF sends the file to review instead of stopping the program | **Reuse** | #14 |
 | `possible_duplicates` | 77 | Compares a document with filed documents of the same date and sender; nearly the same text sends it to review with the name of the filed document | **Reuse** | #4, #13 |
-| `history` | 541 | Decision history in the program database: per run and field the value, status, source, candidates, check and correction; restored from the journals if the database is lost | **Reuse** | #5 |
+| `history` | 561 | Decision history in the program database: per run and field the value, status, source, candidates, check and correction; restored from the journals if the database is lost | **Reuse** | #5 |
 | `document_types` | 272 | Controlled list of document types with synonyms and the period rule; maps the AI's words to one entry or to review. On in a new installation, elsewhere off until turned on, because rules of a V4.8 archive use free texts | **Reuse** | #6 |
 | `archive_location` | 139 | Where the filed documents are: `01_Fertig` or a separate folder (D-06), with the checks that protect it | **Reuse** | #8 |
 | `sender_folders` | 242 | One readable folder per sender, optionally per year, and the register that keeps it stable (ADR-0004); category as metadata | **Reuse** | #8 |
 | `sender_folder_move` | 61 | Moves filed documents on request after a new short name or a change of the year option | **Reuse** | #8 |
 | `sender_folders_gui` | 85 | Buttons for the sender folders | **Reuse** | #8 |
 | `pdf_fields` | 42 | Cleaned metadata values and the standard PDF fields (title, author, subject, keywords) | **Reuse** | #8, #14 |
-| `name_template` | 87 | Template for the last part of a file name (document type, subject, fixed words), and the longest path | **Reuse** | #8 |
+| `name_template` | 89 | Template for the last part of a file name (document type, subject, fixed words), and the longest path | **Reuse** | #8 |
 | `name_template_gui` | 51 | Template with a preview while typing, and the longest path | **Reuse** | #8 |
 | `stored_file` | 25 | Compares a stored file with the approved folder and name; a difference goes to review or undoes the correction; after an interrupted run it is only reported | **Reuse** | #8 |
 | `filing_decision` | 58 | The rules that decide whether a document is filed automatically or goes to review, without side effects | **Reuse** | #13 |
@@ -118,6 +118,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `name_pattern_gui` | 48 | Its dialogs, opened from the review and the list of rules | **Reuse** | #9 |
 | `date_rule` | 157 | Date taken from behind a label that the user confirmed, by sender and document type | **Reuse** | #9 |
 | `date_checks` | 66 | Checks that a date has to pass: future, other meaning by its label, year with two digits | **Reuse** | #6 |
+| `configuration` | 167 | Checks all configuration files before a run and names the version in use | **Reuse** | #6 |
 | `date_rule_gui` | 52 | Its dialogs, opened from the review and the list of rules | **Reuse** | #9 |
 | `rule_scope` | 39 | Which documents a rule is for, also after a rename | **Reuse** | #9 |
 | `rule_dialogs` | 35 | Second confirmation, for all kinds of rules | **Reuse** | #9 |
@@ -151,7 +152,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_db` | 737 | SQLite (WAL, `synchronous=FULL`, `busy_timeout`), schema version via `PRAGMA user_version` with backup before migration, backup rotation, **FTS5 full-text index** | **Reuse**; drop FTS5 and stored full text | #5, #11 |
 | `ki_scan_temp` | 133 | Job folders under `05_Temp`; deletes only what it created itself | **Reuse** | #4 |
 | `ki_scan_ids` | 129 | Adds missing document IDs (inventory → preview → confirmation) | **Reuse** for #15 | #15 |
-| `ki_scan_betrieb` | 468 | Start checks: unreachable or unexpectedly empty archive never treated as empty; external moves detected | **Reuse** | #4 |
+| `ki_scan_betrieb` | 508 | Start checks: unreachable or unexpectedly empty archive never treated as empty; external moves detected | **Reuse** | #4 |
 | `ki_scan_bestand` | 761 | Legacy indexing, consistency check, controlled re-analysis | **Reuse** as input for #15 | #15 |
 | `ki_scan_bestandspruefung` | 234 | Read-only check that a migration loses nothing | **Reuse** for #15 | #15 |
 
@@ -159,7 +160,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
-| `ki_scan_gui` | 787 | Tkinter window: status, review, supplements, names, senders and folders, undo, settings | **Change:** review screen per #9, category confirmation list | #9 |
+| `ki_scan_gui` | 792 | Tkinter window: status, review, supplements, names, senders and folders, undo, settings | **Change:** review screen per #9, category confirmation list | #9 |
 | `ki_scan_gui_archive` | 1161 | Archive view **with search**, categories, settings forms | **Change:** remove search view; category list editing | #6, #9 |
 | `ki_scan_gui_reanalysis` | 794 | Archive re-analysis, database maintenance | **Reuse** | #11, #15 |
 | `ki_scan_actions` | 879 | Correction transactions, review processing, undo with conflict detection | **Reuse** | #9 |

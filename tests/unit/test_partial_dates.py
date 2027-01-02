@@ -26,7 +26,8 @@ DATED = case_files.load('R01_*')[0]
 PAYSLIP = case_files.load('R05_*')[0]
 
 
-class PartialDatesTest(unittest.TestCase):
+class PipelineCase(unittest.TestCase):
+    """Runs cases of the reference set in an installation of its own."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -62,6 +63,9 @@ class PartialDatesTest(unittest.TestCase):
         folders = self.mods['k22'].ablage(self.root), self.root / '02_Pruefen'
         [document] = [p for folder in folders for p in folder.rglob('*.pdf')]
         return document
+
+
+class PartialDatesTest(PipelineCase):
 
     def recorded_date(self, pdf: Path) -> tuple[Any, ...]:
         run = self.history.trace(self.root, self.history.document_id(self.scan.read_xmp(pdf)))[-1]

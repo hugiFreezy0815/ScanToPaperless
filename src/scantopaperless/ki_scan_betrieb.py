@@ -17,6 +17,7 @@ import sender_folders
 import ki_scan_base as base
 import ki_scan_db as kdb
 import ki_scan_naming as naming
+import configuration
 import ki_scan_archive as arc
 
 
@@ -105,6 +106,11 @@ def startpruefung(root, abweichungen=True, processing=None):
         return {'blockiert': True, 'befunde': out}
     if text := sender_folders.problem(root):
         add('AUSSTELLER_ORDNER', 'blockiert', text + ' - aus einer Sicherung wiederherstellen.')
+    else:
+        try:
+            configuration.current(root)
+        except configuration.ConfigurationError as exc:      # a run would only end, without showing the reason
+            add('KONFIGURATION', 'blockiert', str(exc))
     db_ok = True
     if kdb.path(root).is_file():
         try:
