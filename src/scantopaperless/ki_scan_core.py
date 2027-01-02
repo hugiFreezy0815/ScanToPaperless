@@ -307,6 +307,9 @@ def identity_large(pages, call, progress, partial, trace=None, ocr='normal', kno
 
 
 # ---------------------------------------------------------------- Datum
+FIRST_YEAR = 1950       # earlier years are not the date of a document
+
+
 def year_ok(y, lowest=1900):
     return lowest <= y <= dt.date.today().year + 1
 
@@ -415,7 +418,7 @@ def full_date(rest):
                 d = dt.date(int(g['y']), mon, int(g['d']))
             except ValueError:
                 return None
-            return d.isoformat() if year_ok(d.year, 1950) else None
+            return d.isoformat() if year_ok(d.year, FIRST_YEAR) else None
     return None
 
 
@@ -424,9 +427,11 @@ def full_date(rest):
 ROLE_HINTS = (
     ('ausstellung', LABELS + ('verfugt am', 'erstellt fur', 'ausgestellt am')),
     ('zahlungsfrist', ('zahlbar bis', 'zahlbar innert', 'zahlungsfrist', 'faellig', 'fallig', 'falligkeit', 'spatestens', 'verfall',
-                       'due date', 'echeance', 'scadenza', 'bitte bis')),
-    ('beginn', ('vertragsbeginn', 'versicherungsbeginn', 'mietbeginn', 'gultig ab', 'gueltig ab', 'in kraft ab')),
-    ('ablauf', ('gultig bis', 'gueltig bis', 'ablauf', 'vertragsende', 'laufzeit bis', 'endet am', 'ablaufdatum')),
+                       'due date', 'echeance', 'scadenza', 'bitte bis', 'zu bezahlen bis', 'bezahlen bis', 'zu zahlen bis', 'einzahlung bis')),
+    ('beginn', ('vertragsbeginn', 'versicherungsbeginn', 'mietbeginn', 'gultig ab', 'gueltig ab', 'in kraft ab',
+                'gultig vom', 'gueltig vom', 'vertragsdauer', 'vertragslaufzeit', 'versicherungsdauer', 'mietdauer')),
+    ('ablauf', ('gultig bis', 'gueltig bis', 'ablauf', 'vertragsende', 'laufzeit bis', 'endet am', 'ablaufdatum',
+                'kundigungstermin', 'kuendigungstermin')),
     ('periode', ('steuerjahr', 'steuerperiode', 'veranlagungsjahr', 'periode', 'zeitraum', 'abrechnungsperiode')),
     ('druck', ('druckdatum', 'gedruckt am', 'ausgedruckt')),
     ('beilage', ('beilage', 'anhang', 'kopie vom')),
