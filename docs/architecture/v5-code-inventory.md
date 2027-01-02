@@ -122,7 +122,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `model_versions` | 64 | Notices that an AI model was replaced under the same name | **Reuse** | #7 |
 | `local_environment` | 59 | Checks the drive of the documents, and that only this PC can reach the local AI | **Reuse** | #14 |
 | `log_files` | 50 | Log of each day, with a limit for its size and age | **Reuse** | #14 |
-| `folder_access` | 71 | Who can open the folders with the documents; used by the installer and the full backup | **Reuse** | #14 |
+| `folder_access` | 78 | Who can open the folders with the documents; used by the installer and the full backup | **Reuse** | #14 |
 | `date_rule_gui` | 52 | Its dialogs, opened from the review and the list of rules | **Reuse** | #9 |
 | `rule_scope` | 39 | Which documents a rule is for, also after a rename | **Reuse** | #9 |
 | `rule_dialogs` | 35 | Second confirmation, for all kinds of rules | **Reuse** | #9 |

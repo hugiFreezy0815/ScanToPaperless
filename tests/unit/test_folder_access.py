@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock, patch
 
@@ -38,10 +39,17 @@ class AccessTest(unittest.TestCase):
             with self.subTest(entries):
                 self.assertEqual(folder_access._names_a_group(f'DigitalDocuments\r\nD:AI{entries}\r\n'), expected)
 
-    def test_groups_of_the_directory(self) -> None:
-        self.assertEqual(folder_access._directory_groups('S-1-5-21-1-2-3-1001'),
-                         ['S-1-5-21-1-2-3-513', 'S-1-5-21-1-2-3-514'])
-        self.assertEqual(folder_access._directory_groups('S-1-12-1-1-2-3-4'), [])
+    def test_only_groups_with_access_are_removed(self) -> None:
+        open_folder = 'D:(A;OICI;FA;;;SY)(A;OICI;FA;;;DU)(A;OICI;FA;;;BU)(A;OICI;FA;;;S-1-5-21-9-9-9-513)'
+        for entries, removed in ((open_folder, {'*S-1-5-21-1-2-3-513', '*S-1-5-32-545', '*S-1-5-21-9-9-9-513'}),
+                                 ('D:(A;OICI;FA;;;SY)', None)):
+            with self.subTest(entries), patch.object(folder_access, 'os', SimpleNamespace(name='nt')), \
+                    patch.object(folder_access, '_user', return_value='S-1-5-21-1-2-3-1001'), \
+                    patch.object(folder_access, '_entries', side_effect=[entries, 'D:(A;OICI;FA;;;SY)']), \
+                    patch.object(folder_access, '_run') as run:
+                folder_access.restrict('folder')
+                calls = [set(call.args[3:]) for call in run.call_args_list if '/remove:g' in call.args]
+                self.assertEqual(calls, [removed] if removed else [])
 
     @unittest.skipUnless(os.name == 'nt', 'access rights of Windows')
     def test_only_the_user_keeps_access(self) -> None:
