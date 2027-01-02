@@ -87,6 +87,9 @@ class NewInstallation:
         for lock in ('installation.lock', 'installation.state.json', '.staging-v480', 'processing.pending.json'):
             assert not (self.program / lock).exists(), lock
         self.process('start-check', '-')
+        other_users = ('import sys; sys.path.insert(0, sys.argv[1]); import folder_access; '
+                       'sys.exit(any(map(folder_access.is_open, sys.argv[2:])))')
+        self._run(['-c', other_users, str(self.program), str(self.root), str(self.archive)], '', 0)
 
     def build(self) -> str:
         return installations.installed_build(self.root)

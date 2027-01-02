@@ -386,6 +386,15 @@ document. Over the limit, the remaining pages are not recognised and the documen
 90 days are kept, at most 50 MB per day; the log that Ollama writes itself only has the limit for its age. A test makes
 sure that no names, words or amounts of a document get into the logs.
 
+**Access to the folders, implemented (#14).** A new installation takes the access to its folder and to the archive folder
+from all groups of users, before the first document is there. The user who installs, Windows and administrators keep it,
+and so does a single user who already had it. An update only tells that a folder is open, because that may be wanted.
+Another user who shall file documents needs access by hand. Files on a disk that is taken out of the PC are not protected;
+that needs BitLocker (#11).
+
+**Package, checked (#14).** `KI-Scan.ps1` compares the checksum of the ZIP with the one that the build wrote into it, and
+with the `.sha256` file, before it unpacks anything. So the installer has no second list of checksums.
+
 ## D-13 · Filing decision (decided)
 
 **Finding.** #13 wants one function that decides between filing and review, and the first document of a new sender
