@@ -121,24 +121,44 @@ def proposal_schema(ids):
                     betreff=base.string(180), subject_ref=base.string(80, [''] + ids))
 
 
-def checked_proposal(answer, source):
+def checked_proposal(answer, source, subject_needed=True):
     """Keep the issuer only if the source contains it literally, and the subject only if it is specific.
 
-    The subject is a summary, so the separate check has to confirm it.
+    The subject is a summary, so the separate check has to confirm it. If the name does not need one (#6), the document
+    type stands in for a missing or general subject, and the block that contains its name for a missing block.
     """
     out = {}
     name = answer['absender'].strip()
-    found = next((key for key, text in source.items() if base.contains(name, text)), None)
+
+    def block_with(words):
+        return next((key for key, text in source.items() if base.contains(words, text)), None)
+    found = block_with(name)
     if found:   # the model may have named the wrong block
         out.update(absender=name, sender_ref=found)
-    if (base.norm(answer['dokumentart']) not in {'', 'dokument', 'unterlagen', 'sonstiges'}
-            and base.norm(answer['betreff']) not in GENERIC and answer['subject_ref'] in source):
-        out.update(dokumentart=answer['dokumentart'].strip(), betreff=answer['betreff'].strip(), subject_ref=answer['subject_ref'])
+    kind, subject, block = answer['dokumentart'].strip(), answer['betreff'].strip(), answer['subject_ref']
+    if not subject_needed:
+        subject = kind if base.norm(subject) in GENERIC else subject
+        block = block or block_with(kind)
+    if (base.norm(kind) not in {'', 'dokument', 'unterlagen', 'sonstiges'}
+            and (base.norm(subject) not in GENERIC or not subject_needed) and block in source):
+        out.update(dokumentart=kind, betreff=subject, subject_ref=block)
     return out
 
 
+def without_stand_ins(subjects, types, pages):
+    """Leave out a proposal with only the document type if another one gives a subject for the same type (#6)."""
+    def type_of(proposal):
+        return (types.match(proposal['dokumentart']) or {}).get('name')
+
+    def only_type(proposal):
+        return base.norm(proposal['betreff']) == base.norm(proposal['dokumentart'])
+    named = {type_of(s) for s in subjects if not only_type(s)}
+    return [s for s in subjects if not only_type(s) or type_of(s) not in named
+            or 'betreff' not in types.not_needed(s['dokumentart'], pages)]
+
+
 def identity_pass(pages, model, call, progress, focus='', partial=None, correction=True, objection='', trace=None, ctx=None,
-                  known=None, extract_pages=None):
+                  known=None, extract_pages=None, types=None):
     known = known or {}
     ctx = dict(ctx or {}, modell=model, seiten=len(pages), fokussiert=bool(focus), selbstkorrektur=bool(objection),
                **({'uebernommen': sorted(known)} if known else {}))
@@ -157,7 +177,7 @@ def identity_pass(pages, model, call, progress, focus='', partial=None, correcti
                                 'sender_ref und subject_ref sind jeweils eine vorhandene Block-ID, keine Zitate. '
                                 'Wenn in diesem Ausschnitt kein Beleg vorhanden, entsprechende Felder leer lassen.' + objection,
                                 g, proposal_schema(list(g)))
-                got = checked_proposal(a, g)
+                got = checked_proposal(a, g, not types or 'betreff' not in types.not_needed(a['dokumentart'], pages))
                 if got:
                     break
             except (ValueError, jsonschema.ValidationError):
@@ -175,6 +195,8 @@ def identity_pass(pages, model, call, progress, focus='', partial=None, correcti
             if not any(base.norm(x['betreff']) == base.norm(item['betreff']) and base.norm(x['dokumentart']) == base.norm(item['dokumentart']) for x in subjects):
                 subjects.append(item)
         progress(model=model, phase='identity_extract', window=n, total=len(extract_chunks))
+    if types:
+        subjects = without_stand_ins(subjects, types, pages)
     if not senders or not subjects:
         _note(trace, ctx, schritt='ergebnis', code='KEIN_VORSCHLAG',
               teilergebnis={k: x[k] for x in senders[:1] + subjects[:1] for k in x if k in ('absender', 'dokumentart', 'betreff')})
@@ -256,7 +278,7 @@ def identity_pass(pages, model, call, progress, focus='', partial=None, correcti
                 '. Ermittle Dokumentart und Betreff des Hauptdokuments erneut; Beilagen sind nicht das Hauptdokument.')
         keep = {k: v for k, v in known.items() if k == 'issuer'}
         return identity_pass(pages, model, call, progress, focus, partial, correction=False, objection=hint, trace=trace, ctx=ctx,
-                             known=keep, extract_pages=extract_pages)
+                             known=keep, extract_pages=extract_pages, types=types)
     if blocked or verified != {'issuer', 'subject'}:
         code = ('WIDERSPRUCH_BELEGT' if any(b.endswith(':contradiction') for b in blocked) else
                 'UNSICHER' if any(b.endswith(':uncertain') for b in blocked) else
@@ -272,23 +294,25 @@ def identity_pass(pages, model, call, progress, focus='', partial=None, correcti
     return candidate
 
 
-def identity_small(pages, call, progress, trace=None, first_page=False):
+def identity_small(pages, call, progress, trace=None, first_page=False, types=None):
     """Phase A: nur Kopfseiten, nur kleines Modell. Fehler => Phase B.
     first_page: Erkennung nur auf Seite 1 (F48); die Gegenpruefung umfasst weiterhin die Seiten 1-2."""
     header = pages[:2]
     extract = pages[:1] if first_page and len(pages) > 1 else None
     if extract is None:
-        return identity_pass(header, SMALL, call, progress, trace=trace, ctx={'ocr': 'normal'}), SMALL, len(header)
+        return identity_pass(header, SMALL, call, progress, trace=trace, ctx={'ocr': 'normal'}, types=types), SMALL, len(header)
     try:
-        return identity_pass(header, SMALL, call, progress, trace=trace, ctx={'ocr': 'normal'}, extract_pages=extract), SMALL, len(header)
+        return identity_pass(header, SMALL, call, progress, trace=trace, ctx={'ocr': 'normal'}, extract_pages=extract,
+                             types=types), SMALL, len(header)
     except (ValueError, jsonschema.ValidationError) as exc:
         # K5-05: Seite 1 war Startpunkt; fehlende oder widerspruechliche Felder auf den Folgeseiten suchen (Seiten 1-2),
         # bevor zum 27b eskaliert wird. Ein Antwortfehler (OSError) wird nicht wiederholt.
         progress(model=SMALL, phase='identity_extend_pages', reason=type(exc).__name__)
-        return identity_pass(header, SMALL, call, progress, trace=trace, ctx={'ocr': 'normal', 'erweitert': True}), SMALL, len(header)
+        return identity_pass(header, SMALL, call, progress, trace=trace, ctx={'ocr': 'normal', 'erweitert': True},
+                             types=types), SMALL, len(header)
 
 
-def identity_large(pages, call, progress, partial, trace=None, ocr='normal', known=None):
+def identity_large(pages, call, progress, partial, trace=None, ocr='normal', known=None, types=None):
     """Phase B: Kopfseiten, alle Seiten, fokussierte Pruefung - nur grosses Modell."""
     header = pages[:2]
     attempts = [(header, '')]
@@ -300,7 +324,8 @@ def identity_large(pages, call, progress, partial, trace=None, ocr='normal', kno
     for subset, focus in attempts:
         try:
             progress(model=LARGE, phase='identity_attempt', pages=len(subset), focused=bool(focus))
-            return identity_pass(subset, LARGE, call, progress, focus, partial, trace=trace, ctx={'ocr': ocr}, known=known), LARGE, len(subset)
+            return identity_pass(subset, LARGE, call, progress, focus, partial, trace=trace, ctx={'ocr': ocr}, known=known,
+                                 types=types), LARGE, len(subset)
         except (ValueError, jsonschema.ValidationError) as exc:
             last = exc
     raise PartialReview('Identity unresolved after focused verification: ' + (str(last) if isinstance(last, Review) else 'invalid response'), partial)
@@ -1625,7 +1650,8 @@ def stage_small(item, config, call, registry, progress, settings=None, memory=No
     item['eskalation'] = []
     try:
         first = settings.get('erste_seite_zuerst', False) and (item.get('hints') or {}).get('seite1_genuegt', False)
-        idx, used, scope = identity_small(item['pages'], call, progress, item['trace'], first_page=first)
+        idx, used, scope = identity_small(item['pages'], call, progress, item['trace'], first_page=first,
+                                          types=item.get('document_types'))
     except (ValueError, jsonschema.ValidationError) as exc:
         item['todo'] = {'identity'}
         item['eskalation'] = escalation_codes(exc)
@@ -1650,8 +1676,10 @@ def stage_small(item, config, call, registry, progress, settings=None, memory=No
     run_date(item, SMALL, call, progress, True, limited=settings.get('datum_27b_versuche', 'unbegrenzt') != 'unbegrenzt',
              confirmed=config.get('_date_rules'), check=config.get('_date_check'))
     if item['row']['index']['date_status'] != 'DATE_VALID':
-        grund = item['row']['index'].get('date_grund')
-        if grund in NO_DATE_ESCALATION:  # R-Datum: keine 27b-Runde ohne neue Information bzw. bei technischem Fehler
+        index, types = item['row']['index'], item.get('document_types')
+        grund = index.get('date_grund')
+        if grund in NO_DATE_ESCALATION or (types and 'datum' in types.not_needed(index['dokumentart'], item['pages'])):
+            # R-Datum: keine 27b-Runde ohne neue Information, bei technischem Fehler oder wenn der Name kein Datum braucht
             progress(phase='date_no_escalation', reason=grund)
         else:
             item['todo'].add('date')
@@ -1677,7 +1705,8 @@ def stage_large(item, path, config, call, registry, progress, settings=None, mem
         visual = False
         known = item.get('known') if settings.get('feld_eskalation', True) else None
         try:
-            idx, used, scope = identity_large(item['pages'], call, progress, partial, trace, 'normal', known=known)
+            idx, used, scope = identity_large(item['pages'], call, progress, partial, trace, 'normal', known=known,
+                                              types=item.get('document_types'))
         except PartialReview as exc:
             partial.update(exc.partial)
             progress(phase='visual_ocr_retry')
@@ -1687,7 +1716,8 @@ def stage_large(item, path, config, call, registry, progress, settings=None, mem
                 if alternative[:2] == item['pages'][:2]:
                     ocr_note = 'zweite Lesart ohne Aenderung'
                     raise PartialReview('Identity unresolved; second reading unchanged', partial)
-                idx, used, scope = identity_large(alternative, call, progress, partial_alt, trace, 'zweite OCR')
+                idx, used, scope = identity_large(alternative, call, progress, partial_alt, trace, 'zweite OCR',
+                                                  types=item.get('document_types'))
                 primary = '\n'.join(item['pages'][:scope])
                 visual = not (base.contains(idx['absender'], primary))
                 item['pages'] = alternative[:2] + item['pages'][2:]

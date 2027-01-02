@@ -282,6 +282,15 @@ to find duplicates, to check names against the metadata, and for manual renames.
 placeholders are required, because a name must never lose the document type and names without a subject would collide.
 The template is stored as `name_template` in `namensprofile_v480.json`; K23 ignores it. It applies to future names only.
 
+**Mandatory fields, implemented (#6).** The template and the document type decide which fields a document needs before it
+is filed. The sender (also for the folder) and the document type are always needed, the other two with one exception each:
+
+- Date: not needed if the name starts with the period and the document states exactly one period.
+- Subject: not needed if the period replaces the subject of the type and the document states exactly one period.
+
+The large model is not asked again for a field that is not needed. The category is never needed for filing. An uncertain
+one is still checked once by the large model, because it is a result of its own in the metadata.
+
 **Naming patterns, implemented (#9).** When finishing a review, the user can store a pattern for the subject of this
 sender and document type, for example `Hausrat {Jahr}` or `Kreditkarte {Zeitraum}`. It needs a second confirmation that
 shows its scope and an example, and applies to future documents only. It is a rule like those for categories: it can be
