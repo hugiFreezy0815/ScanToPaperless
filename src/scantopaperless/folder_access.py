@@ -35,7 +35,7 @@ def restrict(folder):
     """Take the access from the groups. Access that was given to a single other user stays."""
     if os.name != 'nt':
         return
-    user = re.search(rb'S-1-5-21-[\d-]+', _run('whoami', '/user', '/fo', 'csv', '/nh'))
+    user = re.search(rb'S-1-(5-21|12-1)-[\d-]+', _run('whoami', '/user', '/fo', 'csv', '/nh'))
     if not user:
         raise OSError('user not known')
     # The user first, so that nobody is ever locked out.
