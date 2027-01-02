@@ -331,6 +331,20 @@ class PartialDatesTest(PipelineCase):
                 self.assertEqual(bool(asked), needed)
                 self.assertEqual('02_Pruefen' in pdf.parts, needed, pdf)
 
+    def test_subject_without_evidence_needs_no_large_model(self) -> None:
+        simulated, asked = self.large_model(PAYSLIP, subject='')
+        invoke = self.scan.core.base.invoke
+
+        def without_block(call: Any, model: str, prompt: str, *rest: Any, **options: Any) -> dict[str, Any]:
+            answer = invoke(call, model, prompt, *rest, **options)
+            return {**answer, 'subject_ref': ''} if 'subject_ref' in answer else answer
+        with unittest.mock.patch.object(reference_run, 'simulated_model', return_value=simulated), \
+                unittest.mock.patch.object(self.scan.core.base, 'invoke', side_effect=without_block):
+            pdf = self.process(PAYSLIP)
+        self.assertEqual(asked, [])
+        self.assertNotIn('02_Pruefen', pdf.parts)
+        self.assertIn('Lohnabrechnung', pdf.name)
+
     def test_period_without_a_date_is_enough(self) -> None:
         pages = [[line for line in PAYSLIP['pages'][0] if '25.' not in line]]
         pdf = self.process(PAYSLIP, in_front=True, pages=pages, date='none of the dates')

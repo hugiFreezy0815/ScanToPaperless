@@ -89,7 +89,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_rules` | 835 | Rule-based pre-analysis: register hits, headings, `DOC_TYPES` tuple, date candidates, vehicle codes | **Change:** document types from the configurable vocabulary; vehicle becomes an object reference | #6, #7 |
 | `ki_scan_rollen` | 195 | Document roles (letterhead, address field, salutation, signature); flags a "sender" that only appears as recipient | **Reuse** – matches #7 "sender from context" | #7 |
 | `ki_scan_model` | 265 | Ollama client on `127.0.0.1:11434`, proxy bypass, JSON schema output, timeouts, retries, prompt caching | **Reuse**; add model digest pinning and start check | #7, #14 |
-| `ki_scan_core` | 1785 | Analysis core: field escalation 9b → 27b, cross-check verdicts, date roles | **Reuse**; return explicit field statuses for #13 | #5, #13 |
+| `ki_scan_core` | 1805 | Analysis core: field escalation 9b → 27b, cross-check verdicts, date roles | **Reuse**; return explicit field statuses for #13 | #5, #13 |
 | `ki_scan_core_v473` | 715 | V4.7.3 analysis core, last used by `ki_scan_ursache` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_identity_v46_r26` | 342 | V4.6 identity-first analysis; prompts and proposal check moved to `ki_scan_core`, bounded requests to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_final_v46` | 180 | V4.6 analysis; the original date text moved to `ki_scan_core` | **Removed** (step 3b) | K24-3 |
