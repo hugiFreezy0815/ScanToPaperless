@@ -85,7 +85,8 @@ as "file name and date differ".
 - It lies at most `datum_zukunft_tage` days in the future (default 0, at most 92).
 - It does not only stand behind a label for a due date, a birth date, or the start or end of a contract or its validity.
 - No date with a label such as `Rechnungsdatum` has a year of two digits. The date with the likely century is shown as a
-  proposal. If the document also gives this date with the full year, the year is clear. Only dates in digits are seen
+  proposal. If the document also gives this date with the full year, the year is clear. If the chosen date itself has a
+  label and the full year, other short dates do not matter. Only dates in digits are seen
   (`05.04.26`), and headings of table columns do not count as labels.
 - The stated period does not end before it starts, and the date is not more than one month before the period. A later date
   is normal for a copy. These two apply to the document types that use a period.
