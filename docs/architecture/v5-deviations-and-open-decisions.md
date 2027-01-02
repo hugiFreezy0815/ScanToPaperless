@@ -386,6 +386,23 @@ document. Over the limit, the remaining pages are not recognised and the documen
 90 days are kept, at most 50 MB per day; the log that Ollama writes itself only has the limit for its age. A test makes
 sure that no names, words or amounts of a document get into the logs.
 
+**Backup, first part implemented (#11).** `Install_KI_Scan.py --sichern DRIVE` adds the present state of the installation
+and of the archive folder to a backup on another drive:
+
+- Every content is stored once under its SHA-256, and one JSON file per backup names the content of each path. So a
+  backup stores only what is new, and it never changes an earlier state. A document that was damaged or encrypted on the
+  computer does not replace the good copy.
+- Every copy is read again before it counts. The program can be used during the copying; only the last step, with the
+  database, holds the write lock.
+- `--zurueckholen DRIVE --ziel FOLDER --archiv FOLDER` brings the newest state back into two empty folders, or an older
+  one with `--stand`. It checks every file, the database, and that database and documents agree, and lists what is
+  missing or damaged. The program can start there at once. It cannot start after an interrupted restore.
+- The folder can be read without the program; `LIESMICH.txt` in it explains how.
+
+Still open: targets in a configuration file with an automatic backup, a warning when one is missing, removing old states,
+the regular check of all files, and replacing the older full backup (`--vollsicherung`). Until then nothing is deleted
+from a backup.
+
 **Access to the folders, implemented (#14).** A new installation takes the access to its folder and to the archive folder
 from all groups of users, before the first document is there. The user who installs, Windows and administrators keep it,
 and so does a single user who already had it. An update only tells that a folder is open, because that may be wanted.

@@ -244,7 +244,7 @@ VOLL_ORDNER = ('00_Eingang', '01_Fertig', '02_Pruefen', '03_Originale', 'Program
 MANIFEST = 'manifest.json'
 
 
-def _voll_dateien(root):
+def files_to_back_up(root):
     """Alle zu sichernden Dateien; ohne Sperr-, Temp- und Datenbankdateien (die Datenbank kommt ueber die Backup-API),
     je mit ihrem Platz in der Sicherung. Das Archiv kommt als 01_Fertig hinein."""
     def fehler(exc):
@@ -274,7 +274,7 @@ def vollsicherung(root, ziel, fortschritt=None):
         raise BetriebError('Bestand nicht vollstaendig erreichbar: ' + '; '.join(b['text'] for b in pr['befunde']))
     target = ziel / ('KI-Scan-Vollsicherung-' + dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f'))
     with base.write_lock(root, base.LOCK_TIMEOUT_UI):
-        files = list(_voll_dateien(root))
+        files = list(files_to_back_up(root))
         db = kdb.path(root)
         base._platz(ziel, sum(f.stat().st_size for f, _rel in files) + (db.stat().st_size * 2 if db.is_file() else 0))
         target.mkdir(parents=True, exist_ok=False)

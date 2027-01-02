@@ -123,6 +123,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `local_environment` | 59 | Checks the drive of the documents, and that only this PC can reach the local AI | **Reuse** | #14 |
 | `log_files` | 50 | Log of each day, with a limit for its size and age | **Reuse** | #14 |
 | `folder_access` | 52 | Who can open the folders with the documents; used by the installer | **Reuse** | #14 |
+| `backup` | 263 | Backup with all earlier states on another drive, and the way back into empty folders | **Reuse**; the older full backup in `ki_scan_betrieb` goes | #11 |
 | `date_rule_gui` | 52 | Its dialogs, opened from the review and the list of rules | **Reuse** | #9 |
 | `rule_scope` | 39 | Which documents a rule is for, also after a rename | **Reuse** | #9 |
 | `rule_dialogs` | 35 | Second confirmation, for all kinds of rules | **Reuse** | #9 |
@@ -183,7 +184,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 
 | File | Role | V5 decision |
 |---|---|---|
-| `Install_KI_Scan.py` (1380) | Install, migrate (`M480-01` … `M480-14`), backup, staging, rollback; ships `NEW_FILES` | **Change:** V5 migration (#15), hash manifest (#14) |
+| `Install_KI_Scan.py` (1419) | Install, migrate (`M480-01` … `M480-14`), backup, staging, rollback; ships `NEW_FILES` | **Change:** V5 migration (#15), hash manifest (#14) |
 | `KI-Scan.ps1` | Package check, test install, backup, rollback, measurement | **Change** for V5 |
 | `Selbsttest_KI_Scan.py`, `Selbsttest_K22.py`, `Selbsttest_K23.py`, `Selbsttest_Pruefbericht.py`, `Selbsttest_Diagnose.py`, `Selbsttest_Kategorien.json` | Regression tests with isolation guard (fails on any access to a real installation) | **Reuse**; extend for V5 |
 | `Pruefskript.py`, `Messlauf.py`, `Dauerlauf.py`, `Testdaten.py`, `Test_*.py` | Windows check, measurement against the real model, long-run, test data, focused regressions | **Reuse**; `Messlauf` is the basis of the #3 comparison |

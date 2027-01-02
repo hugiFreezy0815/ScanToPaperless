@@ -72,7 +72,7 @@ NEW_FILES = ['ki_scan_base.py', 'ki_scan_ocr.py', 'ki_scan_model.py', 'ki_scan_r
              'filing_decision.py', 'hidden_text.py', 'set_aside.py',
              'set_aside_gui.py', 'category_review.py', 'category_review_gui.py', 'archive_routing.py', 'ki_scan_date.py',
              'name_pattern.py', 'name_pattern_gui.py', 'rule_scope.py', 'rule_dialogs.py', 'date_rule.py', 'date_rule_gui.py', 'date_checks.py',
-             'configuration.py', 'model_versions.py', 'local_environment.py', 'log_files.py', 'folder_access.py',
+             'configuration.py', 'model_versions.py', 'local_environment.py', 'log_files.py', 'folder_access.py', 'backup.py',
              'rule_changes.py', 'rule_list_gui.py', 'review_fields.py', 'review_gui.py', 'page_preview.py',
              'sender_names.py', 'sender_names_gui.py']
 # Shipped by an earlier build of V5, no longer needed. An update removes them, a rollback brings them back.
@@ -1256,6 +1256,39 @@ def _rollback(root, log, name):
     return result
 
 
+def _progress(done, total):
+    if done % 100 == 0 or done == total:
+        print(f'{done} von {total} Dateien')
+
+
+def back_up(root, drive):
+    refuse_older(root)
+    location()                  # makes the modules below known
+    import backup
+    try:
+        path = backup.run(root, drive, _progress)
+    except (OSError, RuntimeError) as exc:
+        raise InstallError(str(exc)) from exc
+    print(f'Sicherung erstellt und geprueft: {path}')
+    return 0
+
+
+def bring_back(root, a):
+    location()
+    import backup
+    if not a.archiv:
+        raise InstallError('--zurueckholen braucht --archiv ORDNER (leer) fuer die abgelegten Dokumente')
+    try:
+        problems = backup.restore(a.zurueckholen, root, a.archiv, a.stand, _progress)
+    except (OSError, RuntimeError) as exc:
+        raise InstallError(str(exc)) from exc
+    restrict_access((root, a.archiv), print)
+    write_cmds(root)
+    print('\n  - '.join(['Zurueckgeholt, aber nicht vollstaendig:', *problems]) if problems else 'Vollstaendig zurueckgeholt und geprueft.')
+    print('Die KI-Modelle (Ordner Ollama) gehoeren nicht zur Sicherung.')
+    return 2 if problems else 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     g = p.add_mutually_exclusive_group(required=True)
@@ -1268,10 +1301,13 @@ def main(argv=None):
     g.add_argument('--probe-intern', type=Path, metavar='KOPIE', help=argparse.SUPPRESS)
     g.add_argument('--startdateien', action='store_true', help='nur die Startdateien (KI-Scan-V480-*.cmd) dieses Bestands neu schreiben')
     g.add_argument('--vollsicherung', type=Path, metavar='ORDNER', help='vollstaendige gepruefte Sicherung des Bestands in ORDNER')
+    g.add_argument('--sichern', type=Path, metavar='LAUFWERK', help='Sicherung mit allen frueheren Staenden auf einem anderen Laufwerk')
+    g.add_argument('--zurueckholen', type=Path, metavar='LAUFWERK', help='Sicherung in leere Ordner (--ziel, --archiv) zurueckholen')
     g.add_argument('--sicherung-pruefen', type=Path, metavar='SICHERUNG', help='Rueckstellprobe in einen temporaeren Ordner (nur lesen)')
     p.add_argument('--ziel', type=Path, default=Path(r'H:\KI-Scan'))
     p.add_argument('--archiv', type=Path, metavar='ORDNER', help='neue Installation: Ordner fuer die abgelegten Dokumente')
     p.add_argument('--ollama', type=Path, metavar='ORDNER', help='neue Installation: vorhandener Ollama-Ordner mit den KI-Modellen')
+    p.add_argument('--stand', default='', help='aelterer Stand fuer --zurueckholen, zum Beispiel 2027-01-31_180000_000000')
     p.add_argument('--sicherung', help='Name einer bestimmten Sicherung fuer --zuruecksetzen')
     a = p.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):     # K20: nicht darstellbare Zeichen brechen die Ausgabe nie ab
@@ -1337,6 +1373,8 @@ def main(argv=None):
             print(json.dumps(res, ensure_ascii=False, indent=1))
             print('Rueckstellprobe bestanden.' if res['ok'] else 'Rueckstellprobe NICHT bestanden.')
             return 0 if res['ok'] else 2
+        if a.sichern or a.zurueckholen:
+            return back_up(root, a.sichern) if a.sichern else bring_back(root, a)
         if a.archivliste:
             data = archive_list(root)
             with a.archivliste.open('x', encoding='utf-8') as f:
