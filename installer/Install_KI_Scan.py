@@ -1266,6 +1266,8 @@ def back_up(root, drive):
     except (OSError, RuntimeError) as exc:
         raise InstallError(str(exc)) from exc
     print(f'Sicherung erstellt und geprueft: {path}')
+    for note in access_notes((drive / backup.FOLDER,)):
+        print('Hinweis:', note)
     return 0
 
 

@@ -12,12 +12,14 @@ import io
 import json
 import os
 import shutil
+import sys
 import unittest
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-import test_archive_location as location_tests
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_archive_location as location_tests  # noqa: E402 - found through the path added above
 
 STATEMENT = location_tests.STATEMENT
 
@@ -133,6 +135,20 @@ class BackupTest(location_tests.Base):
         self.assertEqual(sha, hashlib.sha256(b'one').hexdigest())
         self.assertEqual((self.store / 'Dateien' / sha[:2] / f'{sha}.pdf').read_bytes(), b'one')
         self.assertIn('Nichts in diesem Ordner aendern', (self.store / 'LIESMICH.txt').read_text(encoding='utf-8'))
+
+    def test_other_users_are_kept_out_before_the_first_document_is_there(self) -> None:
+        access, before = importlib.import_module('folder_access'), []
+        look = patch.object(access, 'restrict', side_effect=lambda folder: before.append(list(folder.iterdir())))
+        with look as restrict:
+            for _ in range(2):
+                self.backup.run(self.root, self.drive)
+        restrict.assert_called_once_with(self.store)
+        self.assertEqual(before, [[]])
+        shutil.rmtree(self.store)
+        with patch.object(access, 'restrict', side_effect=OSError), patch.object(access, 'is_open', return_value=True):
+            code, output = self.command('--sichern', self.drive, '--ziel', self.root)
+        self.assertEqual(code, 0, output)
+        self.assertIn('andere Benutzer', output)
 
     # ------------------------------------------------------------ problems of the backup
     def test_interrupted_backup_leaves_the_last_state(self) -> None:

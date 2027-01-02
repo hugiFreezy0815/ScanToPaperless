@@ -397,6 +397,7 @@ and of the archive folder to a backup on another drive:
 - `--zurueckholen DRIVE --ziel FOLDER --archiv FOLDER` brings the newest state back into two empty folders, or an older
   one with `--stand`. It checks every file, the database, and that database and documents agree, and lists what is
   missing or damaged. The program can start there at once. It cannot start after an interrupted restore.
+- Other users of the computer cannot open the folder, if the drive knows access rights (NTFS).
 - The folder can be read without the program; `LIESMICH.txt` in it explains how.
 
 Still open: targets in a configuration file with an automatic backup, a warning when one is missing, removing old states,

@@ -13,10 +13,12 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path, PurePosixPath
 
 import archive_location
+import folder_access
 import ki_scan_base as base
 import ki_scan_betrieb as operation
 import ki_scan_db as database
@@ -54,8 +56,14 @@ def run(root, drive, progress=lambda done, total: None):
     last = newest(store)
     if last and last['installation'] != str(root):
         raise BackupError(f'In {store} liegt die Sicherung einer anderen Installation ({last["installation"]}).')
+    if not store.exists():
+        store.mkdir()
+        try:
+            folder_access.restrict(store)       # before the first document is there
+        except (OSError, subprocess.SubprocessError):
+            pass        # for example a disk without access rights; the installer tells it
     for name in (CONTENTS, STATES):
-        (store / name).mkdir(parents=True, exist_ok=True)
+        (store / name).mkdir(exist_ok=True)
     (store / README).write_text(README_TEXT, encoding='utf-8')
     known = last['files'] if last else {}
     _check_space(store, root, known)

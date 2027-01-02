@@ -123,7 +123,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `local_environment` | 59 | Checks the drive of the documents, and that only this PC can reach the local AI | **Reuse** | #14 |
 | `log_files` | 50 | Log of each day, with a limit for its size and age | **Reuse** | #14 |
 | `folder_access` | 78 | Who can open the folders with the documents; used by the installer | **Reuse** | #14 |
-| `backup` | 263 | Backup with all earlier states on another drive, and the way back into empty folders | **Reuse**; the older full backup in `ki_scan_betrieb` goes | #11 |
+| `backup` | 271 | Backup with all earlier states on another drive, and the way back into empty folders | **Reuse**; the older full backup in `ki_scan_betrieb` goes | #11 |
 | `date_rule_gui` | 52 | Its dialogs, opened from the review and the list of rules | **Reuse** | #9 |
 | `rule_scope` | 39 | Which documents a rule is for, also after a rename | **Reuse** | #9 |
 | `rule_dialogs` | 35 | Second confirmation, for all kinds of rules | **Reuse** | #9 |
