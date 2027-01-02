@@ -113,6 +113,47 @@ class ProposalTest(unittest.TestCase):
         answer = {**ANSWER, 'dokumentart': 'Lohnabrechnung', 'betreff': ''}
         self.assertEqual(core.checked_proposal(answer, SOURCE, subject_needed=False)['betreff'], 'Lohnabrechnung')
         self.assertNotIn('betreff', core.checked_proposal({**answer, 'dokumentart': ''}, SOURCE, subject_needed=False))
+        general = core.checked_proposal({**answer, 'betreff': 'Dokument'}, SOURCE, subject_needed=False)
+        self.assertEqual(general['betreff'], 'Lohnabrechnung')
+
+    def test_missing_block_of_a_subject_that_the_name_does_not_need(self) -> None:
+        answer = {**ANSWER, 'dokumentart': 'Lohnabrechnung', 'betreff': '', 'subject_ref': ''}
+        source = {**SOURCE, 'P3': 'LOHNABRECHNUNG Maerz'}
+        self.assertEqual(core.checked_proposal(answer, source, subject_needed=False)['subject_ref'], 'P3')
+        self.assertNotIn('betreff', core.checked_proposal(answer, SOURCE, subject_needed=False))
+        wrong = {**answer, 'subject_ref': 'P9'}
+        self.assertNotIn('betreff', core.checked_proposal(wrong, source, subject_needed=False))
+        self.assertNotIn('betreff', core.checked_proposal({**answer, 'betreff': 'Lohn Maerz'}, source))
+
+    def test_type_alone_does_not_compete_with_a_subject(self) -> None:
+        entries = [
+            {'name': 'Lohnabrechnung', 'synonyms': ['Payslip'], 'period': 'replace_subject', 'active': True},
+            {'name': 'Rechnung', 'synonyms': [], 'period': 'none', 'active': True}]
+        types = importlib.import_module('document_types').DocumentTypes(
+            {'version': 1, 'revision': 1, 'enabled': True, 'types': entries})
+        full, alone, other, bill, bill_alone = (
+            {'dokumentart': kind, 'betreff': subject} for kind, subject in (
+                ('Lohnabrechnung', 'Lohn Maerz'), ('Payslip', 'Payslip'), ('Lohnabrechnung', 'Lohn April'),
+                ('Rechnung', 'Strom'), ('Rechnung', 'Rechnung')))
+        for subjects, expected in (([full, alone], [full]), ([alone, full, other], [full, other]), ([alone], [alone]),
+                                   ([bill, alone], [bill, alone]), ([bill, bill_alone], [bill, bill_alone])):
+            with self.subTest(subjects):
+                self.assertEqual(core.without_stand_ins(subjects, types, ['Zeitraum Maerz 2026']), expected)
+        self.assertEqual(core.without_stand_ins([full, alone], types, ['Bern']), [full, alone])
+
+        asked = []
+
+        def answer(_call: object, _model: str, prompt: str, blocks: dict, *_rest: object) -> dict:
+            asked.append(prompt)
+            if 'Phase ERKENNUNG' not in prompt:
+                raise InterruptedError
+            return {'absender': 'Muster AG', 'sender_ref': '', **(full if len(asked) == 1 else alone),
+                    'subject_ref': next(iter(blocks))}
+        pages = ['Muster AG\nZeitraum Maerz 2026\n' + 'Posten 100.00 Franken\n' * 1000]
+        with patch.object(core.base, 'invoke', side_effect=answer), self.assertRaises(InterruptedError):
+            core.identity_pass(pages, core.SMALL, None, lambda **_details: None, types=types)
+        self.assertGreater(len(asked), 2)
+        self.assertIn('Phase GEGENPRUEFUNG', asked[-1])     # not asked to choose between the two
 
 
 class OriginalDateTest(unittest.TestCase):
