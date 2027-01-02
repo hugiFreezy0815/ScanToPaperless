@@ -31,8 +31,9 @@ class CategoryReviewWindow:
         note.pack(side='bottom', anchor='w', padx=6, pady=4)
         bar = ttk.Frame(window, padding=6)
         bar.pack(side='bottom', fill='x')
-        tree = ttk.Treeview(window, columns=('file', 'proposal'), show='headings', height=14)
-        for column, label, width in (('file', 'Dokument', 640), ('proposal', 'Vorschlag', 300)):
+        tree = ttk.Treeview(window, columns=('file', 'proposal', 'conflict'), show='headings', height=14)
+        for column, label, width in (('file', 'Dokument', 520), ('proposal', 'Vorschlag', 240),
+                                     ('conflict', 'Hinweis', 520)):
             tree.heading(column, text=label)
             tree.column(column, width=width)
         tree.pack(fill='both', expand=True, padx=6)
@@ -56,14 +57,17 @@ class CategoryReviewWindow:
     def load_unconfirmed(self):
         try:
             entries = category_review.unconfirmed(self.ROOT)
+            conflicts = category_review.RuleConflicts(self.ROOT, self.config_data)
         except Exception as exc:  # noqa: BLE001 - shown to the user, like in the other tabs
             self.error(exc)
             return
         self.unconfirmed = {e['rel']: (e['xmp'].get('archiveRoute', ''), e['xmp'].get('entity', '')) for e in entries}
+        hints = {e['rel']: conflicts.text(e['xmp'].get('provider', ''), e['xmp'].get('documentType', ''))
+                 for e in entries}
         self.category_tree.delete(*self.category_tree.get_children())
         for rel, (route, vehicle) in self.unconfirmed.items():
             proposal = ' - '.join(filter(None, (categories.label(self.config_data, route) if route else '', vehicle)))
-            self.category_tree.insert('', 'end', iid=rel, values=(rel, proposal or '(kein Vorschlag)'))
+            self.category_tree.insert('', 'end', iid=rel, values=(rel, proposal or '(kein Vorschlag)', hints[rel]))
 
     def confirm_proposals(self):
         self.confirm_categories({rel: self.unconfirmed[rel] for rel in self.category_tree.selection()})
