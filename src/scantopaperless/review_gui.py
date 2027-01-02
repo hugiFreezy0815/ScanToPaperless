@@ -15,7 +15,7 @@ import ki_scan_learning as learning
 import ki_scan_rules as rules
 import review_fields
 from page_preview import PagePreview
-from rule_dialogs import confirm_category_rule
+from rule_dialogs import ask_vehicle_spelling, confirm_category_rule
 
 DELAY_MS = 300      # after the last key
 ROWS = 3            # of the form for each field: input, reason, and below the sender the buttons for its name
@@ -424,6 +424,10 @@ class ReviewTab:
             pattern = self.confirm_review_pattern(v) if self.review_pattern.get() else ''
             label = self.confirm_review_date(v) if pattern is not None and self.review_date.get() else ''
             if pattern is None or label is None:
+                return
+            spelling = actions.new_vehicle_spelling(v, self.config_data)
+            v['fahrzeug_merken'] = ask_vehicle_spelling(spelling, v['entity'], name) if spelling else False
+            if v['fahrzeug_merken'] is None:
                 return
             filed, correction = actions.finalize_review(self.ROOT, self.current, v, self.config_data, self.settings,
                                                         regel=rule, muster=pattern, beschriftung=label)
