@@ -16,6 +16,7 @@ import document_types
 import ki_scan_base as base
 import ki_scan_categories as categories
 import ki_scan_naming as naming
+import model_versions
 import name_template
 import sender_folders
 
@@ -40,6 +41,8 @@ SCHEMAS = {
     naming.SHORT_FILE: {'type': 'object', 'properties': {'eintraege': TEXTS}},
     naming.ABBREV_FILE: {'type': 'object', 'properties': {
         'eintraege': TEXTS, 'freigegeben': {'type': 'object', 'additionalProperties': {'type': 'boolean'}}}},
+    model_versions.FILE: {'type': 'object', 'properties': {'version': {'const': 1}, 'models': TEXTS},
+                          'required': ['version', 'models']},
 }
 # Read again for each file name, so a change during a run already applies to the next document.
 FOR_NAMES = (naming.PROFILE_FILE, naming.SHORT_FILE, naming.ABBREV_FILE)
@@ -64,7 +67,7 @@ def current(root):
         'settings': _checked(base.SETTINGS_FILE, base.load_settings, root),
         'categories': _checked('kategorien.json', archive_routing.load, root / 'Programm' / 'kategorien.json'),
         'document_types': _checked(document_types.FILE, document_types.read, root).data,
-        **_files(root, [categories.USER_FILE])}
+        **_files(root, [categories.USER_FILE, model_versions.FILE])}
     _checked(categories.USER_FILE, _check_merged, root, parts['categories'])
     return _version({**parts, **_name_parts(root)})
 

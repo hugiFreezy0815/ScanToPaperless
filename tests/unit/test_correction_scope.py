@@ -5,6 +5,7 @@ Usage (from the repository root): python -B -m unittest discover -s tests/unit
 
 from __future__ import annotations
 
+import importlib
 import sys
 import unittest
 from pathlib import Path
@@ -96,6 +97,18 @@ class ScopeTest(date_rules.RulesCase):
             with self.subTest(spelling, vehicle=vehicle, route=route):
                 values = {'fahrzeug_dokument': spelling, 'entity': vehicle, 'route': route}
                 self.assertEqual(self.actions.new_vehicle_spelling(values, config), expected)
+
+    def test_changed_category_leaves_filed_documents_alone(self) -> None:
+        categories = importlib.import_module('ki_scan_categories')
+        filed = self.process(STATEMENT)
+        route, before = self.fields(filed)['archiveRoute'], filed.read_bytes()
+        categories.rename(self.root, route, 'Konten', 'Konten')
+        self.assertEqual(filed.read_bytes(), before)
+        pages = [[line.replace('31. Maerz', '30. April') for line in STATEMENT['pages'][0]]]
+        later = self.process({**STATEMENT, 'setup': {}, 'pages': pages}, date='2026-04-30')
+        self.assertEqual((later.parent, self.fields(later)['subcategory']), (filed.parent, 'Konten'))
+        categories.merge(self.root, route, OTHER_ROUTE)
+        self.assertEqual(filed.read_bytes(), before)
 
     def test_vehicle_never_changes_the_folder(self) -> None:
         self.process({**STATEMENT, 'setup': {}})

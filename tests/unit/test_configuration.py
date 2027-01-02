@@ -24,7 +24,7 @@ import test_partial_dates as pipeline  # noqa: E402 - found through the path add
 configuration = importlib.import_module('configuration')
 history = importlib.import_module('history')
 name_template = importlib.import_module('name_template')
-USER, PROFILE, SHORT, ABBREVIATIONS = configuration.SCHEMAS
+USER, PROFILE, SHORT, ABBREVIATIONS, _MODELS = configuration.SCHEMAS
 SETTINGS, TYPES = configuration.base.SETTINGS_FILE, configuration.document_types.FILE
 CASE = pipeline.DATED
 
@@ -200,7 +200,7 @@ class ConfigurationTest(pipeline.PipelineCase):
         except ImportError as exc:
             self.skipTest(f'no window: {exc}')
         errors: list[str] = []
-        window = SimpleNamespace(error=lambda exc: errors.append(str(exc)))
+        window = SimpleNamespace(error=lambda exc: errors.append(str(exc)), models_confirmed=lambda: True)
         with patch.multiple(gui, ROOT=self.root, run_control=lambda: 'started'):
             self.write(PROFILE, {'name_template': 'nur Text'})
             gui.App.start(window)

@@ -38,6 +38,7 @@ import ki_scan_base as base
 import ki_scan_betrieb as betrieb
 import ki_scan_progress as prog
 import ki_scan_names as names
+import model_versions
 from analysis_basics import LocalModel
 
 ROOT = base.ROOT
@@ -399,6 +400,12 @@ def main():
             return 1
         base.ensure_dirs(ROOT)
         settings = scan.load_settings(ROOT)
+        replaced = model_versions.changed(ROOT, settings)
+        if replaced:
+            print(model_versions.text(replaced))
+            scan.event('steuerung', 'Startpruefung', grund='KI_MODELL', anzahl=len(replaced))
+            if not eval_mode:       # the comparison helps to decide about the new model
+                return 1
         names.Registry.load(PROGRAM / scan.NAMES_FILE)
         STOP.unlink(missing_ok=True)
         ABBRUCH.unlink(missing_ok=True)
@@ -444,6 +451,8 @@ def main():
             available = {m.get('name', m.get('model')) for m in LocalModel().api('/api/tags').get('models', [])}
             if not scan.required_models(settings).issubset(available):
                 raise RuntimeError('Required local models missing')
+            if not eval_mode:
+                model_versions.remember(ROOT, settings)
             call = scan.shared_model(settings, abbruch=ABBRUCH.exists)
             if eval_mode:
                 if not eval_folder.is_dir():

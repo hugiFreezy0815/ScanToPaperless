@@ -24,6 +24,7 @@ from name_template_gui import NameTemplateRow
 from page_preview import PagePreview
 from review_gui import ReviewTab
 import configuration
+import model_versions
 import name_template
 import archive_location
 import ki_scan_actions as actions
@@ -367,7 +368,24 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
             configuration.current(ROOT)     # the console window would close before the reason can be read
         except configuration.ConfigurationError as exc:
             return self.error(exc)
-        self.watcher = run_control()
+        if self.models_confirmed():
+            self.watcher = run_control()
+
+    def models_confirmed(self):
+        """Ask once after an AI model was replaced (#7). False: do not start."""
+        try:
+            settings = base.load_settings(ROOT)
+            replaced = model_versions.changed(ROOT, settings)
+            if replaced and not messagebox.askyesno('KI-Modell ersetzt', f'{model_versions.text(replaced)}\n\nDas neue Modell ab '
+                                                    'jetzt verwenden?', default='no'):
+                return False
+            if replaced:
+                model_versions.accept(ROOT, settings)
+        except Exception as exc:
+            self.error(exc)
+            return False
+        return True
+
 
     def stop(self):
         run_control('--stop', console=False)
@@ -420,7 +438,8 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
             if not moeglich():                            # K23 (F11): vor der Aktion erneut pruefen
                 messagebox.showinfo('KI-Scan', 'Der Zustand hat sich geaendert; es wurde nichts gestartet.')
                 return
-            self.watcher = run_control(arg)
+            if arg != '--fortsetzen' or self.models_confirmed():
+                self.watcher = run_control(arg)
 
     def diagnose(self):
         days = simpledialog.askinteger('Diagnose', 'Zeitraum in Tagen (1-366):', minvalue=1, maxvalue=366, initialvalue=7, parent=self)
