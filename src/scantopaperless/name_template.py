@@ -65,6 +65,8 @@ def update(root, values, description):
     """Change some values of the file for name profiles and keep the others."""
     base.assert_writable(root)
     path = _path(root)
+    if path.exists() and not isinstance(base.read_json(path), dict):
+        raise ValueError(f'Programm\\{path.name} ist nicht lesbar. Bitte die Datei aus einer Sicherung zurueckholen.')
     with base.CorrectionJournal(root).transaction('einstellungen', description) as tx:
         tx.json_file(path, lambda: base.atomic_json(path, {**_read(root), **values}))
 

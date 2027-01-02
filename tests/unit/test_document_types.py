@@ -257,9 +257,9 @@ class PipelineTest(Base):
 
     def test_history_of_the_previous_version_is_upgraded(self) -> None:
         run = {**self.history.analysis('old', 'd', {}), 'values': []}
-        del run['document_types'], run['decision']
+        del run['document_types'], run['decision'], run['configuration']
         with patch.object(self.history, 'MIGRATIONS', self.history.MIGRATIONS[:1]), \
-                patch.object(self.history, 'RUN_COLUMNS', self.history.RUN_COLUMNS[:-2]):
+                patch.object(self.history, 'RUN_COLUMNS', self.history.RUN_COLUMNS[:-3]):
             self.history.record(self.root, [run])
         self.history.record(self.root, [self.history.analysis('new', 'd', {'document_types': '7-a'})])
         self.assertEqual([r['document_types'] for r in self.history.trace(self.root, 'd')], ['', '7-a'])

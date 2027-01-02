@@ -347,6 +347,16 @@ The longest path (`path_limit`, 120 to 240 characters, default 240) is stored in
 possible: many Windows programs fail above 260, and a backup adds its own folder. It also holds for names that the user
 types and for moves to another folder; such a document is left out of the correction with a message.
 
+**Configuration files, implemented (#6).** Before a batch or a new analysis starts, all configuration files are checked:
+categories, own categories, document types, name template, short names, abbreviations, year folder and settings. A file
+that is not valid is refused as a whole; nothing is processed, the scans stay in the inbox, and the message names the file
+and the place. K23 used the default or skipped the entry. Files only hold data; nothing in them is executed.
+
+Each analysis records the version of the configuration in the history (`history_run.configuration`). The version is a
+checksum, so the same settings always have the same one. `history_configuration` keeps the content of each version. The
+registers of senders and their folders and the rules are not part of it: they change with the documents, and the history
+already names the rule behind a value. After the database is rebuilt from the journals, only the checksums are left.
+
 ## D-13 · Filing decision (decided)
 
 **Finding.** #13 wants one function that decides between filing and review, and the first document of a new sender
