@@ -66,8 +66,8 @@ jobs:
       - name: Golden results of the K23 pipeline (real Windows publishing)
         run: python -B tests/characterisation/k23_golden.py --check
       # Ending a hanging worker and publishing files work differently on Windows.
-      - name: Unit tests of the worker isolation and of unreadable files
-        run: python -B -m unittest tests.unit.test_reference_robustness tests.unit.test_unreadable_files
+      - name: Unit tests of the worker isolation, of unreadable files and of the local environment
+        run: python -B -m unittest tests.unit.test_reference_robustness tests.unit.test_unreadable_files tests.unit.test_local_environment
       # Path attacks (..\, C:\, reserved names) only work as such on Windows.
       - name: Reference tests against the V5 expected values (Windows paths)
         run: >-

@@ -200,8 +200,9 @@ class ConfigurationTest(pipeline.PipelineCase):
         except ImportError as exc:
             self.skipTest(f'no window: {exc}')
         errors: list[str] = []
-        window = SimpleNamespace(error=lambda exc: errors.append(str(exc)), models_confirmed=lambda: True)
-        with patch.multiple(gui, ROOT=self.root, run_control=lambda: 'started'):
+        window = SimpleNamespace(error=lambda exc: errors.append(str(exc)), models_confirmed=lambda: True,
+                                 watcher_active=lambda: False, launch=lambda: setattr(window, 'watcher', 'started'))
+        with patch.object(gui, 'ROOT', self.root):
             self.write(PROFILE, {'name_template': 'nur Text'})
             gui.App.start(window)
             self.assertFalse(hasattr(window, 'watcher'))

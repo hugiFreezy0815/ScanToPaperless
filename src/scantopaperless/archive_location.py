@@ -9,6 +9,8 @@ import json
 import os
 from pathlib import Path
 
+import local_environment
+
 FILE = 'archive_location.json'
 OWNER = 'ScanToPaperless.txt'      # in the archive folder; names the installation that files documents there
 DEFAULT = '01_Fertig'     # how logs, messages and backups name the archive folder
@@ -74,7 +76,7 @@ def _unusable(root, archive):
         return f'Der Archivordner {archive} ist nicht erreichbar. Laufwerk pruefen oder den Ordner anlegen.'
     if archive.stat().st_dev != Path(root).stat().st_dev:
         return f'Der Archivordner {archive} muss auf demselben Laufwerk liegen wie die Installation.'
-    return ''
+    return local_environment.drive_problem(archive)
 
 
 def problem_for_new(root, archive):

@@ -33,6 +33,7 @@ REVIEW_SCHEMA = 'ki-scan-pruefung-v480-1'
 NS = 'urn:ki-scan:index:1'  # XMP namespace of every document already filed; never change it
 REVIEW_SUFFIX = '.v480.json'
 STATUS_FILE = 'status_v480.json'
+STOP_REASON = 'stop_reason.txt'      # why the last run ended by itself; the window shows it
 INSTALL_LOCK = 'installation.lock'
 WRITE_LOCK = 'schreiben.lock'  # R13.1: gemeinsame prozessuebergreifende Schreibsperre (auch vom Installer gehalten)
 JOURNAL_FILE = 'Korrekturen'
