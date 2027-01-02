@@ -44,7 +44,7 @@ DATE_RE = re.compile(r'(\d{4})-(\d{2})-(\d{2})\Z')
 STEM_RE = naming.STEM_RE
 TEXT_LIMIT = 20000
 FIELD_LABELS = {'absender': 'Aussteller', 'dokumentart': 'Dokumentart', 'datum': 'Datum', 'betreff': 'Betreff',
-                'route': 'Kategorie', 'entity': 'Unterordner', 'dateiname': 'Dateiname', 'tags': 'Schlagwoerter',
+                'route': 'Kategorie', 'entity': 'Fahrzeug', 'dateiname': 'Dateiname', 'tags': 'Schlagwoerter',
                 'ordner': 'Ordner'}
 FAULT = os.environ.get('KI_SCAN_ARCHIV_FEHLERTEST', '')
 
@@ -530,7 +530,7 @@ def plan(root, rels, changes, cfg, settings, per_type=None, refile=None):
         except (ArchiveOpError, ValueError):
             it['ausgeschlossen'] = 'datum_ungueltig'
             continue
-        # Ziel: Route und Unterordner
+        # Ziel: Kategorie und Fahrzeug
         route = new['route']
         target_rel = cur['ordner']
         if new['route'] != cur['route'] or new['entity'] != cur['entity']:

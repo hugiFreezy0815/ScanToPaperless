@@ -94,11 +94,38 @@ def main_categories(cfg):
     return out
 
 
+def _own_paths(cfg, user):
+    """The usable own categories of the user; an unusable entry never stops the program."""
+    paths = {}
+    for rid, entry in user['routen'].items():
+        try:
+            if archive.ID.fullmatch(rid) and rid not in cfg['routes']:
+                paths[rid] = archive.two_levels(entry['pfad'])
+        except (KeyError, TypeError, ValueError):
+            continue
+    return paths
+
+
+def _add_fallbacks(cfg, own):
+    """Give every main category a general detail category, also in a list of an earlier version (#6)."""
+    details = {}
+    for main, detail in [r['path'] for r in cfg['routes'].values()] + own:
+        details.setdefault(main, set()).add(detail)
+    for main, names in details.items():
+        rid = re.sub('[^a-z0-9]', '_', main.lower())[:30] + '_sonst'
+        if names & {archive.FALLBACK, archive.NO_DETAIL} or rid in cfg['routes'] or not archive.ID.fullmatch(rid):
+            continue
+        cfg['routes'][rid] = {'path': [main, archive.FALLBACK], 'entity': 'text' if main == 'Autos' else None,
+                              'description': f'Andere eindeutig zu {main} gehoerende Unterlagen'}
+
+
 def effective_config(root, base_cfg, settings=None):
     """kategorien.json + Benutzerdatei. Ergebnis wie archive.load (routes/aliases/shared_auto_aliases) plus
     _meta (Anzeige), _inaktiv (nicht mehr fuer neue Zuordnungen), _ersetzt (Zusammenfuehrungen)."""
     cfg = copy.deepcopy(base_cfg)
     user = load_user(root)
+    own = _own_paths(cfg, user)
+    _add_fallbacks(cfg, list(own.values()))
     meta, inactive, replaced = {}, set(), {}
     for rid, r in cfg['routes'].items():
         adj = user['anpassungen'].get(rid) or {}
@@ -111,13 +138,8 @@ def effective_config(root, base_cfg, settings=None):
             inactive.add(rid)
         if adj.get('ersetzt_durch'):
             replaced[rid] = adj['ersetzt_durch']
-    for rid, u in user['routen'].items():
-        try:
-            if not archive.ID.fullmatch(rid) or rid in cfg['routes']:
-                continue
-            path = archive.two_levels(u['pfad'])
-        except (KeyError, TypeError, ValueError):       # an unusable entry of the user never stops the program
-            continue
+    for rid, path in own.items():
+        u = user['routen'][rid]
         mode = 'text' if u.get('entity') == 'text' else None
         cfg['routes'][rid] = {'path': path, 'description': (u.get('beschreibung') or u.get('name') or rid)[:200], 'entity': mode}
         meta[rid] = {'name': u.get('name') or path[1], 'haupt': path[0], 'unter': path[1],

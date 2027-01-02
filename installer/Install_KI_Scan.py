@@ -338,6 +338,8 @@ def preflight(root, require_models=True, archive=None, ollama=None):
         try:
             import archive_routing
             archive_routing.load(prog / 'kategorien.json')
+        except ImportError:
+            pass  # Modul fehlt: wird unten als fehlende Abhaengigkeit gemeldet
         except Exception as exc:
             errors.append('kategorien.json ungueltig: ' + type(exc).__name__)
     for name in ('namen_v472.json', 'ki_scan_v480_einstellungen.json'):
