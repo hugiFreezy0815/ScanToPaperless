@@ -80,6 +80,18 @@ year or month precision is written as `YYYY` or `YYYY-MM`. #1 requires review if
 `2026-03-00_`; both forms are read. K23 itself does not know the short form: after a rollback it lists such documents
 as "file name and date differ".
 
+**Checks, implemented (#6).** A date only counts if it passes these checks; otherwise the document goes to review:
+
+- It lies at most `datum_zukunft_tage` days in the future (default 0, at most 92).
+- It does not only stand behind a label for a due date, a birth date, or the start or end of a contract or its validity.
+- No date with a label such as `Rechnungsdatum` has a year of two digits. The date with the likely century is shown as a
+  proposal. If the document also gives this date with the full year, the year is clear. Only dates in digits are seen
+  (`05.04.26`), and headings of table columns do not count as labels.
+- The stated period does not end before it starts, and the date is not more than one month before the period. A later date
+  is normal for a copy. These two apply to the document types that use a period.
+
+For a date behind a label that the user confirmed (#9), only the first check and those for the period apply.
+
 ## D-03 · Uncertain category (decided)
 
 **Finding.** The K23 setting `kategorie_unsicher` defaulted to `pruefen`: an uncertain category sends the document to

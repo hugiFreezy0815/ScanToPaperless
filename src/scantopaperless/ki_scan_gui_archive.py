@@ -46,6 +46,7 @@ SETTING_META = {
                        {True: 'Ein', False: 'Aus'}),
     'abgleich_intervall': ('system', 'Abgleich alle', 'Pruefabstand bei offener Oberflaeche.', 'Sekunden', None),
     # Dateinamen (Reiter Dateinamen)
+    'datum_zukunft_tage': ('dateinamen', 'Datum in der Zukunft', 'So weit darf ein Dokumentdatum hoechstens voraus liegen.', 'Tage', None),
     'dateiname_ziellaenge': ('dateinamen', 'Ziellaenge Dateiname', 'Ganzer Name inklusive .pdf.', 'Zeichen', None),
     'dateiname_obergrenze': ('dateinamen', 'Obergrenze Dateiname', 'Darueber entfallen Betreffwoerter nach Regel.', 'Zeichen', None),
     'rechtsform_entfernen': ('dateinamen', 'Rechtsform weglassen', 'AG, GmbH, SA ... am Ende des Ausstellers.', '',

@@ -72,7 +72,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
-| `ki_scan` | 1744 | Batch pipeline (section 2), group processing, re-analysis, evaluation | **Change:** extract the filing decision into one function; sender-folder destination; non-blocking category; no page rebuild for single-part PDFs | #4, #8, #13 |
+| `ki_scan` | 1750 | Batch pipeline (section 2), group processing, re-analysis, evaluation | **Change:** extract the filing decision into one function; sender-folder destination; non-blocking category; no page rebuild for single-part PDFs | #4, #8, #13 |
 | `ki_scan_v473` | 641 | V4.7.3 pipeline; its helpers moved to `ki_scan` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_v46` | 210 | V4.6 pipeline; folder choice and `create_json()` moved to `ki_scan`, date and title helpers to `ki_scan_naming` | **Removed** (step 3b); folder choice superseded by #8 | K24-3, #8 |
 | `ki_scan_v45` | 269 | V4.5 pipeline; `publish()` (exclusive create, same-volume rename, never overwrite; Windows only) and the log moved to `ki_scan`, the XMP namespace to `ki_scan_base` | **Removed** (step 3b); reuse the `publish()` semantics in the V5 archive module | K24-3, #4 |
@@ -89,7 +89,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_rules` | 837 | Rule-based pre-analysis: register hits, headings, `DOC_TYPES` tuple, date candidates, vehicle codes | **Change:** document types from the configurable vocabulary; vehicle becomes an object reference | #6, #7 |
 | `ki_scan_rollen` | 195 | Document roles (letterhead, address field, salutation, signature); flags a "sender" that only appears as recipient | **Reuse** – matches #7 "sender from context" | #7 |
 | `ki_scan_model` | 265 | Ollama client on `127.0.0.1:11434`, proxy bypass, JSON schema output, timeouts, retries, prompt caching | **Reuse**; add model digest pinning and start check | #7, #14 |
-| `ki_scan_core` | 1768 | Analysis core: field escalation 9b → 27b, cross-check verdicts, date roles | **Reuse**; return explicit field statuses for #13 | #5, #13 |
+| `ki_scan_core` | 1770 | Analysis core: field escalation 9b → 27b, cross-check verdicts, date roles | **Reuse**; return explicit field statuses for #13 | #5, #13 |
 | `ki_scan_core_v473` | 715 | V4.7.3 analysis core, last used by `ki_scan_ursache` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_identity_v46_r26` | 342 | V4.6 identity-first analysis; prompts and proposal check moved to `ki_scan_core`, bounded requests to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_final_v46` | 180 | V4.6 analysis; the original date text moved to `ki_scan_core` | **Removed** (step 3b) | K24-3 |
@@ -99,7 +99,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `pdf_check` | 180 | Size and time limits; tries out a PDF in a separate process, so that a hang or crash in MuPDF sends the file to review instead of stopping the program | **Reuse** | #14 |
 | `possible_duplicates` | 77 | Compares a document with filed documents of the same date and sender; nearly the same text sends it to review with the name of the filed document | **Reuse** | #4, #13 |
 | `history` | 541 | Decision history in the program database: per run and field the value, status, source, candidates, check and correction; restored from the journals if the database is lost | **Reuse** | #5 |
-| `document_types` | 260 | Controlled list of document types with synonyms and the period rule; maps the AI's words to one entry or to review. On in a new installation, elsewhere off until turned on, because rules of a V4.8 archive use free texts | **Reuse** | #6 |
+| `document_types` | 263 | Controlled list of document types with synonyms and the period rule; maps the AI's words to one entry or to review. On in a new installation, elsewhere off until turned on, because rules of a V4.8 archive use free texts | **Reuse** | #6 |
 | `archive_location` | 139 | Where the filed documents are: `01_Fertig` or a separate folder (D-06), with the checks that protect it | **Reuse** | #8 |
 | `sender_folders` | 242 | One readable folder per sender, optionally per year, and the register that keeps it stable (ADR-0004); category as metadata | **Reuse** | #8 |
 | `sender_folder_move` | 61 | Moves filed documents on request after a new short name or a change of the year option | **Reuse** | #8 |
@@ -116,7 +116,8 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `category_review_gui` | 98 | Its window, opened from the tab for additions | **Reuse** | #9 |
 | `name_pattern` | 191 | Patterns for the subject by sender and document type, confirmed by the user | **Reuse** | #9 |
 | `name_pattern_gui` | 48 | Its dialogs, opened from the review and the list of rules | **Reuse** | #9 |
-| `date_rule` | 161 | Date taken from behind a label that the user confirmed, by sender and document type | **Reuse** | #9 |
+| `date_rule` | 157 | Date taken from behind a label that the user confirmed, by sender and document type | **Reuse** | #9 |
+| `date_checks` | 63 | Checks that a date has to pass: future, other meaning by its label, year with two digits | **Reuse** | #6 |
 | `date_rule_gui` | 52 | Its dialogs, opened from the review and the list of rules | **Reuse** | #9 |
 | `rule_scope` | 39 | Which documents a rule is for, also after a rename | **Reuse** | #9 |
 | `rule_dialogs` | 26 | Second confirmation, for all kinds of rules | **Reuse** | #9 |
@@ -139,14 +140,14 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_learning` | 251 | Three learning states (observation, proposal, confirmed rule) stored in SQLite | **Reuse**; add rule types (naming pattern, date rule, category per sender and type) | #9 |
 | `ki_scan_categories` | 468 | Category routes, user subcategories, `MAIN_HINTS` keyword lists, Swiss pension templates | **Change:** becomes the category list for metadata (main/detail); no folder paths; keywords never decide | #6 |
 | `archive_routing` | 124 | Route validation, model returns route IDs not paths, `segment()` folder-name sanitiser, reserved names | **Change:** keep the sanitiser, drop route paths | #8 |
-| `ki_scan_naming` | 583 | Rule-based file names, short names, length budget, legal-form removal, payroll profile, vehicle part, free name with `_002` | **Reuse**; vocabulary and profiles configurable; per-sender naming pattern | #6, #8, #9 |
+| `ki_scan_naming` | 669 | Rule-based file names, short names, length budget, legal-form removal, payroll profile, vehicle part, free name with `_002` | **Reuse**; vocabulary and profiles configurable; per-sender naming pattern | #6, #8, #9 |
 
 ### 3.4 Archive, storage, journals
 
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
 | `ki_scan_archive` | 1744 | One change path for all corrections (`plan()`/`apply()` as journaled transactions), archive index, bulk correction, Explorer reconciliation, `write_check()` (refuses signed, encrypted, damaged PDFs), `write_pdf()`, post-OCR job, **search** | **Change:** keep the change path; remove search and post-OCR; sender-folder logic | #8, #9 |
-| `ki_scan_base` | 1242 | Root path, settings with validation (`DEFAULTS`, `CHOICES`, `RANGES`), write lock, install lock, batch and correction journals | **Reuse** | #4 |
+| `ki_scan_base` | 1292 | Root path, settings with validation (`DEFAULTS`, `CHOICES`, `RANGES`), write lock, install lock, batch and correction journals | **Reuse** | #4 |
 | `ki_scan_db` | 737 | SQLite (WAL, `synchronous=FULL`, `busy_timeout`), schema version via `PRAGMA user_version` with backup before migration, backup rotation, **FTS5 full-text index** | **Reuse**; drop FTS5 and stored full text | #5, #11 |
 | `ki_scan_temp` | 133 | Job folders under `05_Temp`; deletes only what it created itself | **Reuse** | #4 |
 | `ki_scan_ids` | 129 | Adds missing document IDs (inventory → preview → confirmation) | **Reuse** for #15 | #15 |
@@ -158,7 +159,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
-| `ki_scan_gui` | 786 | Tkinter window: status, review, supplements, names, senders and folders, undo, settings | **Change:** review screen per #9, category confirmation list | #9 |
+| `ki_scan_gui` | 787 | Tkinter window: status, review, supplements, names, senders and folders, undo, settings | **Change:** review screen per #9, category confirmation list | #9 |
 | `ki_scan_gui_archive` | 1161 | Archive view **with search**, categories, settings forms | **Change:** remove search view; category list editing | #6, #9 |
 | `ki_scan_gui_reanalysis` | 794 | Archive re-analysis, database maintenance | **Reuse** | #11, #15 |
 | `ki_scan_actions` | 870 | Correction transactions, review processing, undo with conflict detection | **Reuse** | #9 |
@@ -167,7 +168,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 
 | Module | Lines | Responsibility | V5 decision |
 |---|---:|---|---|
-| `ki_scan_diagnose` | 1101 | Diagnostic export by positive list (no document content) | **Reuse** |
+| `ki_scan_diagnose` | 1110 | Diagnostic export by positive list (no document content) | **Reuse** |
 | `ki_scan_scoring` | 167 | Comparison with confirmed reference values | **Reuse** for #3 |
 | `ki_scan_scoring_v473` | 203 | V4.7.3 re-scoring, used only by `ki_scan_v473` | **Removed** (step 3b) |
 | `ki_scan_benchmark` | 250 | OCR benchmark, text-layer probe | **Tool** (drop text-layer probe) |
@@ -350,6 +351,7 @@ the window.
 | `modell_strategie` | `9b_dann_27b` | `9b_dann_27b`, `nur_27b` | Model sequence | Keep |
 | `ki_frist_s` | 1800 | 60–14400 | Time limit per AI call (s) | Keep (#7) |
 | `ki_wiederholungen` | 1 | 0–3 | Retries per AI call | Keep (#7) |
+| `datum_zukunft_tage` | 0 | 0–92 | Days that the date of a document may lie in the future | New (#6) |
 | `feld_eskalation` | `true` | on/off | Only open fields go to the 27b model | Keep |
 | `datum_27b_versuche` | `unbegrenzt` | `1`, `unbegrenzt` | Date attempts with the 27b model | Keep, bounded (#7) |
 | `prompt_aufbau` | `cache` | `cache`, `v473` | Prompt order for caching | Keep |
