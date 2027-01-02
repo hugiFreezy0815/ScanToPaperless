@@ -5,7 +5,6 @@ The bytes differ, so only the content can tell. A match is never merged or dropp
 
 import re
 from collections import Counter
-from pathlib import Path
 
 import pymupdf
 
@@ -23,13 +22,13 @@ def find(pdf, stem, files, date='', date_of=None):
     A signed scan, for example, has no text to compare. Then a file that would get the same name counts as a match.
     A name can start with the period instead of the document date. So `date`, the document date of `pdf`, counts too,
     and `date_of(file)` returns the one of a file whose name starts with a month.
+    `files` are pairs of a path and the name to compare, because some files in review do not have such a name yet.
     """
     sender = stem.split('_', 2)[1]
     text = None
     dates = {naming.name_date(stem), naming.name_date(f'{date}_')} - {''}
-    for other in files:
-        name = Path(other).stem
-        if name.split('_', 2)[1] != sender:
+    for other, name in files:
+        if name.split('_', 2)[1:2] != [sender]:
             continue
         named = naming.name_date(name)
         if named not in dates and date_of and named.endswith('-00'):
@@ -41,14 +40,14 @@ def find(pdf, stem, files, date='', date_of=None):
             other_text = _text(other)
         except (OSError, RuntimeError):     # deleted or damaged since: nothing to compare with
             continue
-        if is_same(text, other_text) or (_same_name(stem, other) and not (_words(text) and _words(other_text))):
+        if is_same(text, other_text) or (_same_name(stem, name) and not (_words(text) and _words(other_text))):
             return other
     return None
 
 
 def _same_name(stem, other):
-    """True if `other` has this name, also with the number of a further copy (_002)."""
-    name, wanted = Path(other).stem.split('_', 1)[1], stem.split('_', 1)[1]
+    """True if `other` is this name, also with the number of a further copy (_002)."""
+    name, wanted = other.split('_', 1)[1], stem.split('_', 1)[1]
     return re.fullmatch(re.escape(wanted) + r'(_\d{3})?', name) is not None
 
 

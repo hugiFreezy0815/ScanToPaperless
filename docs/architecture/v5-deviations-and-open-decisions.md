@@ -411,7 +411,8 @@ reasons and the number of the rules.
   (`CATEGORY_UNCONFIRMED`).
 - A signature that allows no change and a possible duplicate are facts of the decision like all others. They are also
   shown if the document is in review for another reason. The search for duplicates needs the sender and a date; it
-  compares with filed documents and with those in review that were processed before.
+  compares with filed documents and with those in review that were processed before. For a file in review that has no
+  final name yet, the recognised values count. Another analysis of a document in review searches again.
 - A file that cannot be split, for example an encrypted one, has no such facts. It always goes to review with its reason.
 
 ## D-14 · Relation to the old releases

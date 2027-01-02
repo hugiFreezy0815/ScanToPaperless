@@ -266,6 +266,66 @@ class PossibleDuplicateTest(FilingCase):
                 reasons = sorted(r['daten']['decision']['reasons'] for r in self.reviews())
                 self.assertEqual(reasons, [['TEXT_VERBORGEN'], ['TEXT_VERBORGEN', 'MOEGLICHES_DUPLIKAT']])
 
+    def unknown_type(self) -> Any:
+        """The analysis itself leaves a question open, so the file in review gets a technical name."""
+        def check(item: dict[str, Any], *_: Any) -> None:
+            item['row'].update(status='REVIEW_DOCUMENT_TYPE', reason='x')
+        return patch.object(self.scan, 'check_document_type', check)
+
+    def test_document_in_review_with_a_technical_name_counts_too(self) -> None:
+        with self.unknown_type():
+            self.assertTrue(self.scan.process(self.scanned(), self.root, self.model))
+        [first] = self.reviews()
+        self.assertIn('Dokument-001', first['pdf'].name)
+        self.assertTrue(self.scan.process(self.scanned([[*CASE['pages'][0], 'Kopie']], 'b.pdf'), self.root, self.model))
+        self.assertEqual(self.filed(), [])
+        [second] = [r for r in self.reviews() if r['pdf'] != first['pdf']]
+        self.assertEqual(second['daten']['duplicate_of'], str(first['pdf']))
+
+    def test_two_documents_of_one_scan_with_technical_names(self) -> None:
+        with self.unknown_type(), patch.object(self.scan, 'split', side_effect=self.two_parts):
+            self.assertTrue(self.scan.process(self.scanned(), self.root, self.model))
+        self.assertEqual(sorted(r['daten']['decision']['reasons'] for r in self.reviews()),
+                         [['DOKUMENTART_UNBEKANNT'], ['DOKUMENTART_UNBEKANNT', 'MOEGLICHES_DUPLIKAT']])
+
+    def analysed_again(self, pdf: Path) -> dict[str, Any]:
+        self.actions.request_reanalysis(self.root, pdf)
+        self.assertEqual(self.scan.reanalyse_pending(self.root, self.model), 1)
+        [request] = self.actions.requests(self.root)
+        return request['neu']
+
+    def test_new_analysis_searches_again(self) -> None:
+        with patch.object(self.scan.core, 'stage_small', side_effect=ValueError('x')):
+            self.assertTrue(self.scan.process(self.scanned(), self.root, self.model))      # no sender found
+        [review] = self.reviews()
+        self.assertTrue(self.scan.process(self.scanned([[*CASE['pages'][0], 'Kopie']], 'b.pdf'), self.root, self.model))
+        [filed] = self.filed()
+        new = self.analysed_again(review['pdf'])
+        self.assertEqual((new['automatisch_moeglich'], new['grund_code']), (False, 'MOEGLICHES_DUPLIKAT'))
+        self.assertIn(filed.name, new['grund'])
+
+    def test_new_analysis_finds_a_renamed_duplicate_and_not_the_document_itself(self) -> None:
+        self.second([[*CASE['pages'][0], 'Kopie']])
+        [filed], [review] = self.filed(), self.reviews()
+        renamed = filed.rename(filed.with_name(filed.name.replace('.pdf', '-neu.pdf')))
+        self.assertIn(renamed.name, self.analysed_again(review['pdf'])['grund'])
+
+    def test_new_analysis_without_a_duplicate(self) -> None:
+        with self.unknown_type():
+            self.assertTrue(self.scan.process(self.scanned(), self.root, self.model))
+        self.assertTrue(self.analysed_again(self.reviews()[0]['pdf'])['automatisch_moeglich'])
+
+    def test_new_analysis_keeps_an_earlier_duplicate(self) -> None:
+        self.second([[*CASE['pages'][0], 'Kopie']])
+        with patch.object(self.scan, 'find_duplicate', return_value=''):
+            self.assertEqual(self.analysed_again(self.reviews()[0]['pdf'])['grund_code'], 'MOEGLICHES_DUPLIKAT')
+
+    def test_failed_check_of_the_signature_is_no_lock(self) -> None:
+        with patch.object(self.scan.pdf_update, 'is_locked', side_effect=RuntimeError('x')):
+            self.assertTrue(self.scan.process(self.scanned(), self.root, self.model))
+        [review] = self.reviews()
+        self.assertEqual(review['daten']['decision']['reasons'], ['TECHNISCHER_FEHLER'])
+
     @staticmethod
     def two_parts(original: Path, work: Path, *_: Any) -> list[tuple[Path, str, list[int]]]:
         parts = []
@@ -288,7 +348,7 @@ class PossibleDuplicateTest(FilingCase):
                                    (('', ''), 'Rechnung-Mai', False), (('Text', 'Anderes'), 'Rechnung', False)):
             other = self.root / f'2026-05-01_Muster_{name}.pdf'
             with self.subTest(texts=texts, name=name), patch.object(duplicates, '_text', side_effect=texts):
-                match = duplicates.find(self.root / 'a.pdf', '2026-05-01_Muster_Rechnung', [other])
+                match = duplicates.find(self.root / 'a.pdf', '2026-05-01_Muster_Rechnung', [(other, other.stem)])
                 self.assertEqual(match, other if found else None)
 
     def test_second_copy_without_text_goes_to_review(self) -> None:
@@ -342,6 +402,7 @@ class ReasonTest(FilingCase):
 
     def test_reason_is_known_to_the_diagnosis(self) -> None:
         diagnose = importlib.import_module('ki_scan_diagnose')
+        self.assertIn('REVIEW_DUPLICATE', diagnose.STATUS)      # in review files of an earlier version
         codes = {*self.scan.filing_decision.TEXTS, *self.scan.REASON_CODES.values()}
         self.assertEqual(codes - set(diagnose.CODES), {'KATEGORIE_UNBESTAETIGT'})   # never in review
 

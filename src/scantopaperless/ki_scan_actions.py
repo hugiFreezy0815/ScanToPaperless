@@ -101,9 +101,7 @@ def document_text(pdf):
 
 def reasons(data, code):
     """Everything that keeps the document in review as (code, text), most important first."""
-    texts = filing_decision.TEXTS
-    if twin := data.get('duplicate_of'):
-        texts = {**texts, 'MOEGLICHES_DUPLIKAT': f'Moeglicherweise schon vorhanden: {Path(twin).name}'}
+    texts = filing_decision.texts(data.get('duplicate_of'))
     others = [c for c in (data.get('decision') or {}).get('reasons', ()) if c != code]
     first = REASON_TEXT.get(code) or data.get('grund') or texts.get(code, code)
     if code == 'TECHNISCHER_FEHLER' and data.get('grund'):
