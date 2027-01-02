@@ -43,6 +43,8 @@ class DateChecksTest(unittest.TestCase):
         reason = 'DATUM_ANDERE_BEDEUTUNG'
         for text, expected in (
                 ('Zahlbar bis 30.04.2026', reason), ('Geburtsdatum: 30.04.2026', reason),
+                ('Zu bezahlen bis 30.04.2026', reason), ('Kündigungstermin: 30.04.2026', reason),
+                ('Gültig vom 01.01.2026 bis 30.04.2026', reason), ('Vertragsdauer: 30.04.2026 - 30.04.2027', reason),
                 ('Vertragsbeginn 30.04.2026', reason), ('Gueltig bis 30.04.2026', reason),
                 ('Vertragsbeginn 30.04.2026\nBeispielstadt, 30.04.2026', None), ('Rechnungsdatum: 30.04.2026', None),
                 ('30.04.2026', None)):
@@ -58,6 +60,8 @@ class DateChecksTest(unittest.TestCase):
                 ('Beispielstadt, 05.04.26', other, 'DATUM_JAHR_ZWEISTELLIG'),
                 ('Rechnungsdatum: 05.04.26\nBeispielstadt, 5. April 2026', found('2026-04-05'), None),
                 ('Rechnungsdatum: 01.03.2026\nEinzahlung 05.04.26', other, None),
+                ('Rechnungsdatum: 01.03.2026\nDatum: 28.02.26', other, None),
+                ('Beispielstadt, 01.03.2026\nDatum: 28.02.26', other, None),
                 ('Datum   Text   Betrag\n05.04.26   Laden   12.00\nBeispielstadt, 01.03.2026', other, None),
                 ('Rechnungsdatum: 45.04.26\nBeispielstadt, 01.03.2026', other, None),
                 ('Beilage\nRechnungsdatum: 05.04.26', other, None),
@@ -73,6 +77,12 @@ class DateChecksTest(unittest.TestCase):
                 self.assertEqual(result.get('datum_vorschlag', {}).get('wert'), value)
                 self.assertEqual((result['datum'], result['datum_abgelehnt']['wert']), ('0000-00-00', '2026-03-01'))
 
+    def test_short_year_in_the_near_future_is_not_overlooked(self) -> None:
+        date = dt.date.today() + dt.timedelta(days=5)
+        result = checks.check(0, found('2026-03-01'), [f'Rechnungsdatum: {date:%d.%m.%y}\nLieferung 01.03.2026'])
+        self.assertEqual((result['date_grund'], result['datum_vorschlag']['wert']),
+                         ('DATUM_JAHR_ZWEISTELLIG', date.isoformat()))
+
     def test_technical_reason_stays(self) -> None:
         open_date = dict(core.PENDING, date_grund='DATUM_TECHNISCHER_FEHLER')
         self.assertEqual(self.reason(open_date, 'Rechnungsdatum: 05.04.26'), 'DATUM_TECHNISCHER_FEHLER')
@@ -85,7 +95,11 @@ class DateChecksTest(unittest.TestCase):
         for text, expected in (
                 ('Zeitraum 31.03.2026 - 01.03.2026', '31.03.2026 - 01.03.2026'),
                 ('Abrechnungsperiode: vom 1.4.2026 bis 31.3.2026', '1.4.2026 bis 31.3.2026'),
-                ('Zeitraum 01.03.2026 - 31.03.2026', ''), ('Zeitraum 01.12.2025 - 31.01.2026', ''),
+                ('Zeitraum vom 31.03.2026 bis zum 01.03.2026', '31.03.2026 bis zum 01.03.2026'),
+                ('Zeitraum 31.03.26 - 01.03.26', '31.03.26 - 01.03.26'),
+                ('Zeitraum: 31. März 2026 - 1. März 2026', '31. märz 2026 - 1. märz 2026'),
+                ('Zeitraum vom 1. März 2026 bis zum 31.03.26', ''), ('Zeitraum 01.03.2026 - 31.03.2026', ''),
+                ('Zeitraum 01.12.2025 - 31.01.2026', ''),
                 ('Zeitraum 01.03.2026 - 01.03.2026', ''), ('31.03.2026 - 01.03.2026', '')):
             with self.subTest(text=text):
                 self.assertEqual(naming.reversed_period([text]), expected)
