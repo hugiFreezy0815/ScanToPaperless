@@ -76,7 +76,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_v473` | 641 | V4.7.3 pipeline; its helpers moved to `ki_scan` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_v46` | 210 | V4.6 pipeline; folder choice and `create_json()` moved to `ki_scan`, date and title helpers to `ki_scan_naming` | **Removed** (step 3b); folder choice superseded by #8 | K24-3, #8 |
 | `ki_scan_v45` | 269 | V4.5 pipeline; `publish()` (exclusive create, same-volume rename, never overwrite; Windows only) and the log moved to `ki_scan`, the XMP namespace to `ki_scan_base` | **Removed** (step 3b); reuse the `publish()` semantics in the V5 archive module | K24-3, #4 |
-| `ki_scan_control` | 545 | Manual Windows starter: watcher, stop, status, resume, reset | **Reuse** | – |
+| `ki_scan_control` | 549 | Manual Windows starter: watcher, stop, status, resume, reset | **Reuse** | – |
 | `ki_scan_progress` | 175 | Progress display, AI call measurement | **Reuse** | #3 |
 
 ### 3.2 Recognition
@@ -119,7 +119,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `date_rule` | 157 | Date taken from behind a label that the user confirmed, by sender and document type | **Reuse** | #9 |
 | `date_checks` | 66 | Checks that a date has to pass: future, other meaning by its label, year with two digits | **Reuse** | #6 |
 | `configuration` | 170 | Checks all configuration files before a run and names the version in use | **Reuse** | #6 |
-| `model_versions` | 63 | Notices that an AI model was replaced under the same name | **Reuse** | #7 |
+| `model_versions` | 64 | Notices that an AI model was replaced under the same name | **Reuse** | #7 |
 | `local_environment` | 59 | Checks the drive of the documents, and that only this PC can reach the local AI | **Reuse** | #14 |
 | `date_rule_gui` | 52 | Its dialogs, opened from the review and the list of rules | **Reuse** | #9 |
 | `rule_scope` | 39 | Which documents a rule is for, also after a rename | **Reuse** | #9 |
@@ -156,7 +156,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_ids` | 129 | Adds missing document IDs (inventory → preview → confirmation) | **Reuse** for #15 | #15 |
 | `ki_scan_betrieb` | 508 | Start checks: unreachable or unexpectedly empty archive never treated as empty; external moves detected | **Reuse** | #4 |
 | `ki_scan_bestand` | 761 | Legacy indexing, consistency check, controlled re-analysis | **Reuse** as input for #15 | #15 |
-| `ki_scan_bestandspruefung` | 234 | Read-only check that a migration loses nothing | **Reuse** for #15 | #15 |
+| `ki_scan_bestandspruefung` | 236 | Read-only check that a migration loses nothing | **Reuse** for #15 | #15 |
 
 ### 3.5 User interface and corrections
 

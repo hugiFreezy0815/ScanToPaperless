@@ -17,6 +17,7 @@ REGISTER = {
     'kurznamen_v480.json': {'eintraege': dict},
     'document_types.json': {'types': list},
     'sender_folders.json': {'year_folder': bool, 'folders': dict},
+    'models.json': {'models': dict},
     'archive_location.json': {'installation': str, 'archive': str},
     'ergaenzungen_v480.json': {'eintraege': dict, 'bewusst_unbekannt': dict},
     'abkuerzungen_v480.json': {'eintraege': dict, 'freigegeben': dict},

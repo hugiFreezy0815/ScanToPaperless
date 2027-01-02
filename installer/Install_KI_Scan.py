@@ -79,6 +79,7 @@ REMOVED_FILES = ['Test_K18_T_Ordnervorschau.py']
 DATA_FILES = ['ki_scan_v480_einstellungen.json', 'namen_v472.json', 'kategorien.json',
               'kategorie_lernen_v480.json', 'ergaenzungen_v480.json', 'abkuerzungen_v480.json', 'migrationen.json', 'korrekturen_v480.jsonl',
               'kurznamen_v480.json', 'namensprofile_v480.json', 'document_types.json', 'archive_location.json', 'sender_folders.json',
+              'models.json',
               # K15 (Sicherung/Rueckstellung; der Archivindex ist ein Zwischenspeicher und wird neu aufgebaut)
               'kategorien_benutzer_v480.json', 'ablageregeln_v480.json', 'archivbestand_v480.json', 'abgleich_offen_v480.json']
 MODELS = ('qwen3.5/9b', 'qwen3.5/27b')
@@ -611,7 +612,7 @@ def write_cmds(root):
 V48_DATA = ['ki_scan_v480_einstellungen.json', 'kategorie_lernen_v480.json', 'ergaenzungen_v480.json', 'abkuerzungen_v480.json',
             'migrationen.json', 'kurznamen_v480.json', 'kategorien_benutzer_v480.json', 'ablageregeln_v480.json',
             'archivbestand_v480.json', 'abgleich_offen_v480.json', 'archivindex_v480.json', 'namensprofile_v480.json',
-            'document_types.json', 'archive_location.json', 'sender_folders.json']
+            'document_types.json', 'archive_location.json', 'sender_folders.json', 'models.json']
 V48_DIRS = ['Korrekturen', 'Korrektur-Sicherungen', 'Wiederholungen', 'Stapel', 'Pruefabschluss']
 STATE = 'installation.state.json'
 MARKER = 'processing.pending.json'
