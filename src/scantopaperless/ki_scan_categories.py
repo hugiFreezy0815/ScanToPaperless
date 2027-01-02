@@ -1,15 +1,14 @@
 """KI-Scan V4.8.0 K15 - Kategorien (A01, A02, A03).
 
 Grundsaetze
-- kategorien.json bleibt unveraendert (gemeinsam mit V4.7.3 und vom Benutzer gepflegt). Benutzer-Unterkategorien,
+- Zwei Ebenen: Haupt- und Unterkategorie (#6). Sie stehen nur in den Metadaten, nie im Ordner oder Dateinamen.
+- kategorien.json bleibt unveraendert (vom Benutzer gepflegt). Benutzer-Unterkategorien,
   Anpassungen bestehender Routen und Vorschlaege liegen in Programm\\kategorien_benutzer_v480.json und werden erst zur
   Laufzeit hinzugefuegt (effective_config). Die Gesamtzahl der Routen ist damit nicht auf 60 begrenzt; der KI werden
   nur aktive Routen angeboten, bei grossen Katalogen eine lokal vorausgewaehlte Kandidatenliste mit Rueckfall auf alle.
-- Stabile ID (Routenschluessel) getrennt von Anzeigename und Ordnername. Umbenennen aendert nur den betroffenen Teil.
+- Stabile ID (Routenschluessel) getrennt von Anzeigename und Name in den Metadaten ('ordner' in der Benutzerdatei).
   Deaktivieren/Zusammenfuehren loescht nichts.
-- Bestehende Hauptkategorien und Sonderstrukturen (Autos/<Fahrzeug>/..., Arbeit/<Arbeitgeber>/...) bleiben; eine neue
-  Unterkategorie uebernimmt die Struktur ihrer Hauptkategorie.
-- Vorschlaege aus der Analyse haben keinen Schreibzugriff auf das Archiv; Modelltexte werden nie ungeprueft als Pfad
+- Vorschlaege aus der Analyse haben keinen Schreibzugriff auf das Archiv; Modelltexte werden nie ungeprueft
   verwendet (segment(): Umlaute, Gross-/Kleinschreibung, Leerzeichen, Windows-Namen, Pfadgrenzen, Ausbrueche).
 """
 import copy
@@ -25,7 +24,6 @@ import ki_scan_base as base
 
 USER_FILE = 'kategorien_benutzer_v480.json'
 MAX_FOLDER = 40
-MAX_PATH = 150          # relativer Ordner unter 01_Fertig inkl. Platzhalter fuer den Aussteller (40 Zeichen)
 KI_MAX_DEFAULT = 45     # Kataloggroesse, ab der lokal vorausgewaehlt wird (Einstellung ki_kandidaten_max)
 
 PK_ID = 'pensionskasse'
@@ -88,27 +86,12 @@ def load_user(root):
     return data
 
 
-def _sub_of(path):
-    return next((x for x in path[1:] if x != '{entity}'), '')
-
-
 def main_categories(cfg):
     out = []
     for r in cfg['routes'].values():
         if r['path'][0] not in out:
             out.append(r['path'][0])
     return out
-
-
-def _structure(base_cfg, haupt, entity):
-    """Pfadvorlage einer neuen Unterkategorie nach der Struktur ihrer Hauptkategorie."""
-    if entity == 'text' or haupt == 'Autos':
-        return [haupt, '{entity}', None], 'text'
-    same = [r for r in base_cfg['routes'].values() if r['path'][0] == haupt]
-    entity_first = any(len(r['path']) > 2 and r['path'][1] == '{entity}' for r in same)
-    if entity is None:
-        return [haupt, None], None
-    return ([haupt, '{entity}', None] if entity_first else [haupt, None, '{entity}']), 'provider'
 
 
 def effective_config(root, base_cfg, settings=None):
@@ -119,15 +102,10 @@ def effective_config(root, base_cfg, settings=None):
     meta, inactive, replaced = {}, set(), {}
     for rid, r in cfg['routes'].items():
         adj = user['anpassungen'].get(rid) or {}
-        path = list(r['path'])
-        if adj.get('ordner'):
-            i = next((n for n, x in enumerate(path) if n > 0 and x != '{entity}'), None)
-            if i is not None:
-                path[i] = adj['ordner']
-        r['path'] = path
+        path = r['path'] = [r['path'][0], adj.get('ordner') or r['path'][1]]
         if adj.get('beschreibung'):
             r['description'] = adj['beschreibung'][:200]
-        meta[rid] = {'name': adj.get('name') or _sub_of(path) or path[0], 'haupt': path[0], 'unter': _sub_of(path),
+        meta[rid] = {'name': adj.get('name') or path[1], 'haupt': path[0], 'unter': path[1],
                      'synonyme': list(adj.get('synonyme') or []), 'quelle': 'standard', 'pfad': path}
         if adj.get('aktiv') is False:
             inactive.add(rid)
@@ -135,16 +113,14 @@ def effective_config(root, base_cfg, settings=None):
             replaced[rid] = adj['ersetzt_durch']
     for rid, u in user['routen'].items():
         try:
-            path = [x for x in u['pfad']]
-            if not archive.ID.fullmatch(rid) or rid in cfg['routes'] or not 2 <= len(path) <= 3 or path[0] == '{entity}':
+            if not archive.ID.fullmatch(rid) or rid in cfg['routes']:
                 continue
-            if any(archive.segment(x) != x for x in path if x != '{entity}'):
-                continue
-        except (KeyError, TypeError, archive.ArchiveError):
+            path = archive.two_levels(u['pfad'])
+        except (KeyError, TypeError, ValueError):       # an unusable entry of the user never stops the program
             continue
-        mode = u.get('entity')
+        mode = 'text' if u.get('entity') == 'text' else None
         cfg['routes'][rid] = {'path': path, 'description': (u.get('beschreibung') or u.get('name') or rid)[:200], 'entity': mode}
-        meta[rid] = {'name': u.get('name') or _sub_of(path), 'haupt': path[0], 'unter': _sub_of(path),
+        meta[rid] = {'name': u.get('name') or path[1], 'haupt': path[0], 'unter': path[1],
                      'synonyme': list(u.get('synonyme') or []), 'quelle': u.get('quelle', 'benutzer'), 'pfad': path}
         if u.get('aktiv') is False:
             inactive.add(rid)
@@ -212,17 +188,17 @@ def candidates(cfg, idx, pages, extra=()):
 
 # ---------------------------------------------------------------- Pruefungen fuer Namen und Pfade
 def check_folder(name):
-    """Ordnername aus Benutzer- oder Modelltext: Umlaute, Leerzeichen, Gross-/Kleinschreibung, Windows-Namen,
-    Laenge, Ausbrueche. Gibt den gueltigen Ordnernamen zurueck oder wirft CategoryError."""
+    """Name fuer die Metadaten aus Benutzer- oder Modelltext: Umlaute, Leerzeichen, Gross-/Kleinschreibung,
+    Windows-Namen, Laenge, Ausbrueche. Gibt den gueltigen Namen zurueck oder wirft CategoryError."""
     try:
         seg = archive.segment((name or '').strip())
     except archive.ArchiveError as exc:
-        raise CategoryError('Ungueltiger Ordnername (keine Pfadzeichen, keine reservierten Windows-Namen)') from exc
+        raise CategoryError('Ungueltiger Name (keine Pfadzeichen, keine reservierten Windows-Namen)') from exc
     if len(seg) > MAX_FOLDER:
-        raise CategoryError(f'Ordnername hoechstens {MAX_FOLDER} Zeichen')
+        raise CategoryError(f'Name in den Metadaten hoechstens {MAX_FOLDER} Zeichen')
     if fold(seg) in {fold(x) for x in ('01_Fertig', '02_Pruefen', '03_Originale', '04_Protokolle', '05_Temp', '06_Bewertung',
                                        '00_Eingang', 'Programm', 'Unsortiert', 'Sicherungen', 'Software')}:
-        raise CategoryError('Reservierter Ordnername')
+        raise CategoryError('Reservierter Name')
     return seg
 
 
@@ -264,7 +240,7 @@ def _write(root, kind, description, mutate, extra=None):
     return holder['result'], holder['tx']
 
 
-def create(root, haupt, name, ordner=None, entity='provider', beschreibung='', synonyme=(), quelle='benutzer',
+def create(root, haupt, name, ordner=None, beschreibung='', synonyme=(), quelle='benutzer',
            aehnliche_bestaetigt=False, rid=None):
     cfg = load_config(root)
     if haupt not in main_categories(cfg):
@@ -273,11 +249,6 @@ def create(root, haupt, name, ordner=None, entity='provider', beschreibung='', s
     if not 2 <= len(name) <= 60:
         raise CategoryError('Name 2-60 Zeichen')
     seg = check_folder(ordner or name)
-    template, mode = _structure(cfg, haupt, entity)
-    path = [seg if x is None else x for x in template]
-    rel = '/'.join('X' * 40 if x == '{entity}' else x for x in path)
-    if len(rel) > MAX_PATH:
-        raise CategoryError('Zielpfad zu lang')
     for other, m in cfg['_meta'].items():
         if m['haupt'] == haupt and (fold(m['unter']) == fold(seg) or fold(m['name']) == fold(name)):
             raise CategoryError(f"Unterkategorie existiert bereits: {label(cfg, other)}")
@@ -288,7 +259,7 @@ def create(root, haupt, name, ordner=None, entity='provider', beschreibung='', s
     rid = rid or 'u_' + uuid.uuid4().hex[:8]
     if not archive.ID.fullmatch(rid) or rid in cfg['routes']:
         raise CategoryError('Ungueltige oder vergebene ID')
-    entry = {'name': name, 'pfad': path, 'entity': mode, 'beschreibung': (beschreibung or name)[:200],
+    entry = {'name': name, 'pfad': [haupt, seg], 'entity': 'text' if haupt == 'Autos' else None, 'beschreibung': (beschreibung or name)[:200],
              'synonyme': [s.strip() for s in synonyme if s.strip()][:20], 'aktiv': True, 'ersetzt_durch': None,
              'quelle': quelle, 'erstellt': now()}
 
@@ -300,7 +271,7 @@ def create(root, haupt, name, ordner=None, entity='provider', beschreibung='', s
 
 def create_from_template(root, key):
     haupt, name, ordner, desc = TEMPLATES[key]
-    return create(root, haupt, name, ordner, 'provider', desc, quelle='vorlage', aehnliche_bestaetigt=True)
+    return create(root, haupt, name, ordner, desc, quelle='vorlage', aehnliche_bestaetigt=True)
 
 
 def _target(data, cfg, rid):
@@ -312,15 +283,14 @@ def _target(data, cfg, rid):
 
 
 def rename(root, rid, name=None, ordner=None):
-    """Nur den betroffenen Teil aendern: Anzeigename und/oder Ordnername. Der bisherige Ordnername bleibt fuer bereits
-    abgelegte Dokumente zuordenbar; bestehende Dateien werden nicht verschoben."""
+    """Anzeigename und/oder Name in den Metadaten aendern. Gilt fuer kuenftige Dokumente, abgelegte bleiben unveraendert."""
     cfg = load_config(root)
     seg = check_folder(ordner) if ordner else None
     m = cfg['_meta'].get(rid)
     if not m:
         raise CategoryError('Unbekannte Kategorie')
     if seg and any(o != rid and x['haupt'] == m['haupt'] and fold(x['unter']) == fold(seg) for o, x in cfg['_meta'].items()):
-        raise CategoryError('Ordnername in dieser Hauptkategorie bereits vergeben')
+        raise CategoryError('Name in dieser Hauptkategorie bereits vergeben')
 
     def mutate(data):
         t = _target(data, cfg, rid)
@@ -328,7 +298,7 @@ def rename(root, rid, name=None, ordner=None):
             t['name'] = ' '.join(name.split())[:60]
         if seg and seg != m['unter']:
             if rid in data['routen']:
-                t['pfad'] = [seg if x == m['unter'] else x for x in t['pfad']]
+                t['pfad'] = [m['haupt'], seg]
             else:
                 t['ordner'] = seg
         return rid
@@ -359,7 +329,7 @@ def merge(root, source, target, rules_module=None):
     if source == target or source not in cfg['routes'] or resolve(cfg, target) != target:
         raise CategoryError('Ziel muss eine andere aktive Kategorie sein')
     if cfg['routes'][source]['entity'] != cfg['routes'][target]['entity']:
-        raise CategoryError('Nur Kategorien gleicher Struktur zusammenfuehren (Fahrzeug/Aussteller)')
+        raise CategoryError('Eine Fahrzeugkategorie nur mit einer anderen Fahrzeugkategorie zusammenfuehren')
 
     def mutate(data):
         t = _target(data, cfg, source)
@@ -388,24 +358,24 @@ def set_synonyms(root, rid, synonyme):
 def pk_equivalent(cfg):
     """Vorhandene gleichwertige Route (Standard- oder Benutzerroute)."""
     for rid, r in cfg['routes'].items():
-        if any(fold(x) in PK_EQUIVALENT for x in r['path'] if x != '{entity}'):
+        if any(fold(x) in PK_EQUIVALENT for x in r['path']):
             return rid
     return None
 
 
 def ensure_pension_route(data, base_cfg, root=None):
-    """Migration: Standardroute Finanzen/Pensionskasse/<Aussteller> ergaenzen, wenn keine gleichwertige Route besteht.
+    """Migration: Standardkategorie Finanzen/Pensionskasse ergaenzen, wenn keine gleichwertige Route besteht.
     Aendert nur die Benutzerdatei (data); Rueckgabe: Route-ID (neu oder vorhanden)."""
     cfg = effective_config(root, base_cfg) if root else effective_config(None, base_cfg)
     for rid, u in data['routen'].items():
-        if any(fold(x) in PK_EQUIVALENT for x in u.get('pfad', []) if x != '{entity}'):
+        if any(fold(x) in PK_EQUIVALENT for x in u.get('pfad', [])):
             return rid
     existing = pk_equivalent(cfg)
     if existing:
         return existing
     if 'Finanzen' not in main_categories(cfg):
         return None
-    data['routen'][PK_ID] = {'name': 'Pensionskasse', 'pfad': ['Finanzen', 'Pensionskasse', '{entity}'], 'entity': 'provider',
+    data['routen'][PK_ID] = {'name': 'Pensionskasse', 'pfad': ['Finanzen', 'Pensionskasse'], 'entity': None,
                              'beschreibung': PK_DESCRIPTION, 'synonyme': ['Vorsorgeausweis', 'Pensionskassenausweis', 'BVG'],
                              'aktiv': True, 'ersetzt_durch': None, 'quelle': 'standard', 'erstellt': now()}
     return PK_ID
@@ -461,10 +431,7 @@ def propose(cfg, idx, heading_ok=False):
         reasons.append('hauptkategorie_offen')
     if not seg:
         reasons.append('name_ungueltig')
-    target = ''
-    if haupt and seg:
-        tpl, _ = _structure(cfg, haupt, 'provider')
-        target = '/'.join(seg if x is None else ('<Aussteller>' if x == '{entity}' else x) for x in tpl)
+    target = f'{haupt}/{seg}' if haupt and seg else ''
     return {'art': 'neu', 'haupt': haupt, 'name': name, 'ordner': seg, 'begruendung': reasons,
             'aehnliche': similar_entries(cfg, haupt, name, 0.6)[:3] if name else [], 'zielpfad': target,
             'eindeutig': bool(haupt and seg and heading_ok and not similar_entries(cfg, haupt, name, 0.6))}

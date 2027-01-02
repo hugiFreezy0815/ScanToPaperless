@@ -1743,7 +1743,7 @@
      "ocrSources": "1:scanner",
      "pdfTextSources": "1:scanner",
      "provider": "Muster Import",
-     "subcategory": "",
+     "subcategory": "Allgemein",
      "subject": "Rechnung Bueromaterial",
      "subjectFull": "Rechnung Bueromaterial",
      "tags": ""
@@ -1858,7 +1858,7 @@
      "pdfTextSources": "1:scanner",
      "provider": "Muster Import",
      "providerAsFound": "Muster Import",
-     "subcategory": "",
+     "subcategory": "Allgemein",
      "subject": "Rechnung Bueromaterial",
      "subjectFull": "Rechnung Bueromaterial",
      "typeOfDocument": "Rechnung Bueromaterial"

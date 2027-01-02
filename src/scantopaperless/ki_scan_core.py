@@ -978,7 +978,7 @@ def category(pages, idx, config, model, call, progress, alt_pages=None):
     details, code, proposal = [], 'ANTWORT_UNGUELTIG', None
 
     def path_of(route, entity):
-        return '/'.join((entity or '?') if x == '{entity}' else x for x in config['routes'][route]['path'])
+        return archive.label(config['routes'][route], entity)
     for rnd, chunks in enumerate((first, extra) if len(pages) > 2 else (first,), 1):
         proposed, notes = [], []
         for n, g in enumerate(chunks, 1):
@@ -1028,7 +1028,7 @@ def category(pages, idx, config, model, call, progress, alt_pages=None):
                     proposal = proposal or {'route': a['route'], 'entity': a.get('entity') or '', 'pfad': path_of(a['route'], a.get('entity'))}
                     continue
                 proposed.append((combined, e))
-                notes.append({'abschnitt': n, 'vorschlag': a['route'], 'pfad': '/'.join(e if x == '{entity}' else x for x in r['path'])})
+                notes.append({'abschnitt': n, 'vorschlag': a['route'], 'pfad': archive.label(r, e)})
             except (ValueError, jsonschema.ValidationError):
                 notes.append({'abschnitt': n, 'ergebnis': 'ANTWORT_UNGUELTIG'})
         round_info = {'runde': 'Seiten 1-2' if rnd == 1 else 'alle Seiten', 'vorschlaege': notes}
@@ -1036,7 +1036,7 @@ def category(pages, idx, config, model, call, progress, alt_pages=None):
         if proposed:
             c0, e0 = proposed[0]
             r0 = config['routes'][c0['route']]
-            proposal = {'route': c0['route'], 'entity': c0.get('entity') or '', 'pfad': '/'.join(e0 if x == '{entity}' else x for x in r0['path'])}
+            proposal = {'route': c0['route'], 'entity': c0.get('entity') or '', 'pfad': archive.label(r0, e0)}
         if not proposed:
             results = [x.get('ergebnis') for x in notes]
             vehicle = [x for x in results if x in VEHICLE_CODES]
@@ -1497,7 +1497,7 @@ def run_category(item, config, model, call, progress, memory=None):
         source = selection_text(classified, '\n\n'.join(item['pages']))
         r, e = archive.selection(classified, source, cfg)
         row.update(classified=classified, category_model=model if row['category_source'] != 'regel' else 'regel',
-                   proposed_path='/'.join(e if x == '{entity}' else x for x in r['path']), _source=source)
+                   proposed_path=archive.label(r, e), _source=source)
         row.pop('category_status', None)
         row.pop('freigabe', None)
         row.pop('category_proposal', None)

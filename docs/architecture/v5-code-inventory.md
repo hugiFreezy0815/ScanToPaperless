@@ -123,7 +123,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `rule_changes` | 121 | Switches rules off and on, revokes and replaces them; each step with time and reason | **Reuse** | #9 |
 | `rule_list_gui` | 118 | The list of rules on the tab Kategorien | **Reuse** | #9 |
 | `review_fields` | 71 | What is open in a document in review, why, and where it stands in the PDF | **Reuse** | #9 |
-| `review_gui` | 493 | The review tab: name and folder first, then the open fields | **Reuse** | #9 |
+| `review_gui` | 492 | The review tab: name and folder first, then the open fields | **Reuse** | #9 |
 | `page_preview` | 114 | Page preview of all windows, marks a text | **Reuse** | #9 |
 | `sender_names` | 71 | What a decision about the name of a sender means for later documents | **Reuse** | #9 |
 | `sender_names_gui` | 201 | Tab for senders, short names, and the sender in the review | **Reuse** | #9 |
@@ -137,8 +137,8 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 |---|---:|---|---|---|
 | `ki_scan_names` | 735 | Sender register: confirmed vs. automatic variants; legal forms and location suffixes never merged | **Reuse** – core of #9 | #9 |
 | `ki_scan_learning` | 251 | Three learning states (observation, proposal, confirmed rule) stored in SQLite | **Reuse**; add rule types (naming pattern, date rule, category per sender and type) | #9 |
-| `ki_scan_categories` | 536 | Category routes, user subcategories, `MAIN_HINTS` keyword lists, Swiss pension templates | **Change:** becomes the category list for metadata (main/detail); no folder paths; keywords never decide | #6 |
-| `archive_routing` | 166 | Route validation, model returns route IDs not paths, `segment()` folder-name sanitiser, reserved names | **Change:** keep the sanitiser, drop route paths | #8 |
+| `ki_scan_categories` | 468 | Category routes, user subcategories, `MAIN_HINTS` keyword lists, Swiss pension templates | **Change:** becomes the category list for metadata (main/detail); no folder paths; keywords never decide | #6 |
+| `archive_routing` | 124 | Route validation, model returns route IDs not paths, `segment()` folder-name sanitiser, reserved names | **Change:** keep the sanitiser, drop route paths | #8 |
 | `ki_scan_naming` | 583 | Rule-based file names, short names, length budget, legal-form removal, payroll profile, vehicle part, free name with `_002` | **Reuse**; vocabulary and profiles configurable; per-sender naming pattern | #6, #8, #9 |
 
 ### 3.4 Archive, storage, journals
@@ -263,10 +263,13 @@ for vehicles, an object reference in the metadata.
 | `amt_korres` | `Behoerden/{entity}/Korrespondenz` | Behoerden | Korrespondenz | sender folder |
 | `amt_bescheid` | `Behoerden/{entity}/Bescheide` | Behoerden | Bescheide | sender folder |
 | `amt_sonst` | `Behoerden/{entity}/Sonstiges` | Behoerden | Sonstiges | sender folder |
-| `einkauf` | `Einkaeufe/{entity}` | Einkaeufe | – (proposal: Allgemein) | sender folder |
-| `sonst` | `Sonstiges` | Sonstiges | – (proposal: Allgemein) | – |
+| `einkauf` | `Einkaeufe/{entity}` | Einkaeufe | Allgemein | sender folder |
+| `sonst` | `Sonstiges` | Sonstiges | Allgemein | – |
+| `wohnen_sonst` | – (new) | Wohnen | Sonstiges | – |
+| `gesund_sonst` | – (new) | Gesundheit | Sonstiges | – |
 
-User subcategories in `Programm/kategorien_benutzer_v480.json` are mapped the same way during migration (#15).
+Implemented (#6). `kategorien.json` and user subcategories in `Programm/kategorien_benutzer_v480.json` of an earlier
+version are mapped the same way when they are read.
 
 ## 7. What V5 can build on
 

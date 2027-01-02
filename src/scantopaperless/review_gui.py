@@ -272,8 +272,7 @@ class ReviewTab:
 
     @staticmethod
     def route_label(route):
-        who = '<Fahrzeug>' if route['entity'] == 'text' else '<Aussteller>'
-        return f"{route['unter'].replace('{entity}', who) or route['haupt']}  [{route['route']}]"
+        return f"{route['unter']}  [{route['route']}]"
 
     def selected_route(self):
         label = self.sub_var.get()

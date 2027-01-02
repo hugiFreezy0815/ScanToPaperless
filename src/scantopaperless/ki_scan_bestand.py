@@ -453,13 +453,11 @@ def _old_value(rec, field):
 
 
 def _norm_category(cfg, v):
-    """Aussteller-Kategorien: der Unterordner ergibt sich aus dem Aussteller -> nur die Route vergleichen."""
+    """Nur Fahrzeugkategorien haben eine zusaetzliche Angabe; bei den anderen zaehlt nur die Route."""
     if not v or not v[0]:
         return v
     route = cats.resolve(cfg, v[0]) or v[0]
-    if (cfg['routes'].get(route) or {}).get('entity') == 'provider':
-        return (route, '')
-    return (route, v[1])
+    return (route, v[1] if (cfg['routes'].get(route) or {}).get('entity') == 'text' else '')
 
 
 def uncertain(rec):

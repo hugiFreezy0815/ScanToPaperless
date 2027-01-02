@@ -649,15 +649,6 @@ REGISTER_DATEIEN = ('kategorien.json', 'ergaenzungen_v480.json', 'kurznamen_v480
                     'einstellungen_v480.json', 'document_types.json', 'sender_folders.json')
 
 
-def template_subcategory(template, parts):
-    """K22-05: fachliche Unterkategorie = erstes festes Segment der Routenvorlage nach der Hauptkategorie
-    (Finanzen/Bank/{entity} -> Bank; Arbeit/{entity}/Vertraege -> Vertraege; Autos/{entity}/Kauf -> Kauf)."""
-    for i in range(1, min(len(template), len(parts))):
-        if template[i] != '{entity}':
-            return parts[i]
-    return ''
-
-
 class SpeicherplatzMangel(RuntimeError):
     pass
 
