@@ -15,6 +15,7 @@ import test_date_rule as date_rules  # noqa: E402 - found through the path added
 
 learning, SENDER, STATEMENT = date_rules.learning, date_rules.SENDER, date_rules.STATEMENT
 OTHER_ROUTE, VEHICLE_ROUTE = 'vers_hausrat', 'auto_service'
+SPELLING = 'Testmobil GT 200'
 
 
 class ScopeTest(date_rules.RulesCase):
@@ -63,6 +64,38 @@ class ScopeTest(date_rules.RulesCase):
         self.assertEqual({pdf: pdf.read_bytes() for pdf in before}, before)
         scope = date_rules.rule_scope.Scope()
         self.assertEqual(learning.rules_for(learning.load(self.root), SENDER, 'Kontoauszug', scope), [])
+
+    def later_vehicle(self, **values: Any) -> tuple[str, str]:
+        """Choose another vehicle than the document names, then file the next document with the same name."""
+        self.process({**STATEMENT, 'setup': {}})
+        self.finish(route=VEHICLE_ROUTE, entity='Musterwagen', fahrzeug_dokument=SPELLING, **values)
+        config = self.scan.runtime_config(self.root, self.options[1])
+        pages = [[line.replace('31. Maerz', '30. April') for line in STATEMENT['pages'][0]] + [f'Fahrzeug: {SPELLING}']]
+        model = {**STATEMENT['model'], 'route': VEHICLE_ROUTE, 'entity': SPELLING}
+        pdf = self.process({**STATEMENT, 'setup': {}, 'pages': pages, 'model': model}, date='2026-04-30')
+        return self.fields(pdf)['entity'], config['shared_auto_aliases'].get(SPELLING, '')
+
+    def test_vehicle_of_one_document_stays_with_it(self) -> None:
+        for values in ({}, {'fahrzeug_merken': False}):
+            with self.subTest(**values):
+                self.setUp()
+                self.assertEqual(self.later_vehicle(**values), ('Testmobil-GT-200', ''))
+
+    def test_spelling_of_a_vehicle_is_remembered_if_the_user_agrees(self) -> None:
+        self.assertEqual(self.later_vehicle(fahrzeug_merken=True), ('Musterwagen', 'Musterwagen'))
+
+    def test_only_a_new_spelling_is_offered(self) -> None:
+        config = {'routes': {'car': {'entity': 'text'}, 'bank': {'entity': 'provider'}},
+                  'shared_auto_aliases': {'Testmobil GT': 'Musterwagen'}}
+        for spelling, vehicle, route, expected in (
+            (SPELLING, 'Musterwagen', 'car', SPELLING), ('Testmobil GT', 'Anderer Wagen', 'car', 'Testmobil GT'),
+            ('testmobil gt', 'Musterwagen', 'car', ''), ('Muster Wagen', 'Muster-Wagen', 'car', ''),
+            (SPELLING, 'Musterwagen', 'bank', ''), (SPELLING, 'Musterwagen', '', ''), (SPELLING, '', 'car', ''),
+            ('', 'Musterwagen', 'car', ''),
+        ):
+            with self.subTest(spelling, vehicle=vehicle, route=route):
+                values = {'fahrzeug_dokument': spelling, 'entity': vehicle, 'route': route}
+                self.assertEqual(self.actions.new_vehicle_spelling(values, config), expected)
 
     def test_vehicle_never_changes_the_folder(self) -> None:
         self.process({**STATEMENT, 'setup': {}})

@@ -501,7 +501,7 @@ def main():
         settings = base.load_settings(root)
         values = {'absender': 'Swiss Import AG', 'dokumentart': 'Rechnung', 'betreff': 'Rechnung Korvi 4KT Privilege Launch Edition AWD',
                   'datum': '2026-12-03', 'route': 'auto_kauf', 'entity': 'Korvi-4KT',
-                  'fahrzeug_dokument': 'Korvi 4KT Privilege Launch Edition AWD'}
+                  'fahrzeug_dokument': 'Korvi 4KT Privilege Launch Edition AWD', 'fahrzeug_merken': True}
         n_calls = len(fake.calls)
         dest, corr = actions.finalize_review(root, korvi, values, cfg, settings)
         assert dest.parent == archiv / 'Swiss Import', dest
@@ -1967,7 +1967,7 @@ def k10_tests(base, core, rules):
         assert exc.proposal['fahrzeug_dokument'] == full and exc.proposal['entity'] == 'Korvi-4KT', exc.proposal
         notes = [x for r in exc.details for x in r.get('vorschlaege', []) if x.get('ergebnis') == 'FAHRZEUG_UNBEKANNT']
         assert notes and notes[0]['fahrzeug'] == full and notes[0]['fahrzeug_vorschlag'] == model_, notes
-        # Bestaetigung in der Pruefoberflaeche lernt damit den Alias (actions: learn_alias)
+        # Die Pruefoberflaeche fragt damit, ob die Variante gemerkt wird (actions: new_vehicle_spelling)
         assert rules.tokens(exc.proposal['fahrzeug_dokument']) != rules.tokens(exc.proposal['entity'])
     try:   # bei Mehrdeutigkeit bleibt es beim KI-Vorschlag (keine Lesart wird bevorzugt)
         core.category([s], idx, cfg, SMALL, mcat(model_), lambda **k: None, alt_pages=['Korvi 7X'])
@@ -1975,7 +1975,7 @@ def k10_tests(base, core, rules):
     except core.CategoryReview as exc:
         assert exc.code == 'FAHRZEUG_OCR_WIDERSPRUCH' and exc.proposal['fahrzeug_dokument'] == model_, exc.proposal
     ok('K10-03', 'Lernpfad: Pruefvorschlag und Pruefhinweis nennen bei FAHRZEUG_UNBEKANNT die im Dokument belegte Variante '
-                 '(KI-Vorschlag separat); Bestaetigung lernt damit die Variante statt endloser Pruefschleife; bei OCR-Widerspruch '
+                 '(KI-Vorschlag separat); mit Zustimmung wird die Variante gemerkt; bei OCR-Widerspruch '
                  'unveraendert der KI-Vorschlag')
 
     # --- K10-04 Registerabgleich wie V4.7.3: spezifischere bekannte Art desselben Absenders (Befund 4)

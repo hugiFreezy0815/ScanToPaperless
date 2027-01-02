@@ -16,6 +16,15 @@ def confirm_rule(scopes, effect, doubt, parent=None):
         'werden.', **({'parent': parent} if parent else {}))
 
 
+def ask_vehicle_spelling(spelling, vehicle, name):
+    """Whether to remember the spelling for later documents; None if the user cancelled. `name`: an example."""
+    return messagebox.askyesnocancel(
+        'Fahrzeug merken', f'Im Dokument steht "{spelling}", gewaehlt ist "{vehicle}".\n\nAuch fuer kuenftige '
+        f'Dokumente merken?\n\nJa = Dokumente mit "{spelling}" erhalten kuenftig das Fahrzeug "{vehicle}". '
+        f'Beispiel: {name}.pdf\nNein = nur fuer dieses Dokument\nAbbrechen = noch nicht ablegen\n\n'
+        'Der Ordner haengt nicht davon ab, abgelegte Dokumente bleiben unveraendert.', default='no')
+
+
 def confirm_category_rule(config, entries, parent=None):
     """Second confirmation for category rules; entries: (sender, type or '', route)."""
     by_route = {}
