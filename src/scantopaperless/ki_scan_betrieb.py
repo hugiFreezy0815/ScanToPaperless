@@ -106,10 +106,11 @@ def startpruefung(root, abweichungen=True, processing=None):
         return {'blockiert': True, 'befunde': out}
     if text := sender_folders.problem(root):
         add('AUSSTELLER_ORDNER', 'blockiert', text + ' - aus einer Sicherung wiederherstellen.')
-    try:
-        configuration.current(root)
-    except (OSError, ValueError, RuntimeError) as exc:      # a run would only end, without showing the reason
-        add('KONFIGURATION', 'blockiert', str(exc))
+    else:
+        try:
+            configuration.current(root)
+        except configuration.ConfigurationError as exc:      # a run would only end, without showing the reason
+            add('KONFIGURATION', 'blockiert', str(exc))
     db_ok = True
     if kdb.path(root).is_file():
         try:

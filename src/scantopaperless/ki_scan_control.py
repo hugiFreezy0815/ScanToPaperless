@@ -31,6 +31,7 @@ import time
 import urllib.request
 from ctypes import wintypes
 from pathlib import Path
+import configuration
 import ki_scan as scan
 import ki_scan_model as model
 import ki_scan_base as base
@@ -209,6 +210,7 @@ def watch(call):
             if STOP.exists():
                 return
             if fertig:
+                configuration.current(ROOT)     # before the marker: an invalid file leaves no interrupted batch
                 with PENDING.open('x', encoding='utf-8') as f:
                     json.dump({'source': str(fertig[0]), 'anzahl': len(fertig), 'started': datetime.datetime.now().astimezone().isoformat(),
                                'version': scan.VERSION}, f)
@@ -498,6 +500,10 @@ def main():
     except StartProblem as exc:
         scan.event('steuerung', 'Start nicht moeglich')
         explain(str(exc))
+        return 1
+    except configuration.ConfigurationError as exc:
+        explain(str(exc))
+        scan.event('steuerung', 'Abbruch', grund='KONFIGURATION')
         return 1
     except Exception as exc:
         scan.event('steuerung', 'Abbruch', grund=type(exc).__name__)

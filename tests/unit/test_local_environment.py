@@ -128,7 +128,11 @@ class StopReasonTest(Base):
     def test_reason_is_kept_for_the_window(self) -> None:
         def crash(_call: object) -> None:
             raise KeyError('Muster AG')
+
+        def invalid_file(_call: object) -> None:
+            raise importlib.import_module('configuration').ConfigurationError('kategorien.json ist ungueltig')
         for options, expected in (
+                ({'watch': invalid_file}, r'^kategorien\.json ist ungueltig$'),
                 ({'ready': (True,)}, 'laeuft bereits'), ({'ended': 1}, 'konnte nicht starten'),
                 ({'network': True}, 'von anderen Computern aus erreichbar'),
                 ({'models': ()}, 'qwen3.5:27b, qwen3.5:9b'),

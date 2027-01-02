@@ -481,7 +481,7 @@ class ButtonsTest(Base):
                 super().__init__()
                 self.short_sender = tk.StringVar(self)
                 self.settings = test.scan.load_settings(test.root)
-                self.config_data = test.scan.runtime_config(test.root, self.settings)
+                self.config_data = test.scan.cats.load_config(test.root, self.settings)
                 self.arc_load = lambda: None
                 self.build_sender_folders(self)
 
