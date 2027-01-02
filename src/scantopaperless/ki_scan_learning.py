@@ -129,6 +129,11 @@ def rules_for(data, sender, doc_type, scope):
     return sorted(found, key=lambda x: x[1].get('erstellt', ''))
 
 
+def disagree(cfg, found):
+    """The category rules from `rules_for` name different categories, for example after two senders were merged."""
+    return len({cats.resolve(cfg, rule['route']) for _, rule in found}) > 1
+
+
 def rule_for(data, cfg, sender, doc_type, scope=None):
     """Rueckgabe (regel_id, regel, route_aufgeloest) oder (None, None, None)."""
     found = rules_for(data, sender, doc_type, scope or Scope())
@@ -221,7 +226,7 @@ def decide(item, cfg, data, pension_route=None, scope=None):
             out['sperre'] = 'dokumentart_strittig'
         elif not route:
             out['sperre'] = 'ziel_ungueltig'
-        elif len({cats.resolve(cfg, r['route']) for _, r in found}) > 1:    # e.g. after two senders were merged
+        elif disagree(cfg, found):
             out['sperre'] = 'regeln_widersprechen'
         elif cfg['routes'][route].get('entity') == 'text':
             out['sperre'] = 'fahrzeugroute'

@@ -112,8 +112,8 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `hidden_text` | 149 | Finds text that the program reads but a person cannot see; on pictures by comparing the used values with the text recognition | **Reuse** | #13, #7 |
 | `set_aside` | 46 | Takes a document out of review without filing it, with a reason; can be undone | **Reuse** | #9, #4 |
 | `set_aside_gui` | 49 | Its buttons on the review tab, and the one that opens the document to compare with | **Reuse** | #9 |
-| `category_review` | 64 | Confirms or changes the category of filed documents; changes the metadata only | **Reuse** | #9 |
-| `category_review_gui` | 98 | Its window, opened from the tab for additions | **Reuse** | #9 |
+| `category_review` | 79 | Confirms or changes the category of filed documents; changes the metadata only | **Reuse** | #9 |
+| `category_review_gui` | 102 | Its window, opened from the tab for additions | **Reuse** | #9 |
 | `name_pattern` | 191 | Patterns for the subject by sender and document type, confirmed by the user | **Reuse** | #9 |
 | `name_pattern_gui` | 48 | Its dialogs, opened from the review and the list of rules | **Reuse** | #9 |
 | `date_rule` | 161 | Date taken from behind a label that the user confirmed, by sender and document type | **Reuse** | #9 |
@@ -123,7 +123,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `rule_changes` | 121 | Switches rules off and on, revokes and replaces them; each step with time and reason | **Reuse** | #9 |
 | `rule_list_gui` | 118 | The list of rules on the tab Kategorien | **Reuse** | #9 |
 | `review_fields` | 71 | What is open in a document in review, why, and where it stands in the PDF | **Reuse** | #9 |
-| `review_gui` | 497 | The review tab: name and folder first, then the open fields | **Reuse** | #9 |
+| `review_gui` | 500 | The review tab: name and folder first, then the open fields | **Reuse** | #9 |
 | `page_preview` | 114 | Page preview of all windows, marks a text | **Reuse** | #9 |
 | `sender_names` | 71 | What a decision about the name of a sender means for later documents | **Reuse** | #9 |
 | `sender_names_gui` | 201 | Tab for senders, short names, and the sender in the review | **Reuse** | #9 |
@@ -136,7 +136,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
 | `ki_scan_names` | 735 | Sender register: confirmed vs. automatic variants; legal forms and location suffixes never merged | **Reuse** – core of #9 | #9 |
-| `ki_scan_learning` | 251 | Three learning states (observation, proposal, confirmed rule) stored in SQLite | **Reuse**; add rule types (naming pattern, date rule, category per sender and type) | #9 |
+| `ki_scan_learning` | 256 | Three learning states (observation, proposal, confirmed rule) stored in SQLite | **Reuse**; add rule types (naming pattern, date rule, category per sender and type) | #9 |
 | `ki_scan_categories` | 536 | Category routes, user subcategories, `MAIN_HINTS` keyword lists, Swiss pension templates | **Change:** becomes the category list for metadata (main/detail); no folder paths; keywords never decide | #6 |
 | `archive_routing` | 166 | Route validation, model returns route IDs not paths, `segment()` folder-name sanitiser, reserved names | **Change:** keep the sanitiser, drop route paths | #8 |
 | `ki_scan_naming` | 583 | Rule-based file names, short names, length budget, legal-form removal, payroll profile, vehicle part, free name with `_002` | **Reuse**; vocabulary and profiles configurable; per-sender naming pattern | #6, #8, #9 |
