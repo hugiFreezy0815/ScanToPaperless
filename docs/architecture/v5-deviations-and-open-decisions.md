@@ -101,6 +101,13 @@ The standard PDF fields show the same values in every PDF reader: title = subjec
 subject = document type, keywords = main category, detail category, document type, sender and year. Every correction
 keeps them in step.
 
+**Two levels, implemented (#6).** Every category has exactly a main and a detail category. They stand in the metadata
+only, so the former folder templates with `{entity}` are gone. A `kategorien.json` and own categories of an earlier
+version are still read: the place for the sender or vehicle is dropped, and a category without a detail gets `Allgemein`.
+The file is checked against a JSON schema; an invalid one is refused as a whole. In version 2 every category needs exactly
+two levels and occurs once. Each main category has a fallback (`Sonstiges` or `Allgemein`). If a list has none, for
+example one of an earlier version, `Sonstiges` is added when it is read, without changing the file. An uncertain category stays unconfirmed and never becomes the fallback.
+
 ## D-04 · Single-part PDFs are rebuilt on intake
 
 **Finding.** `ki_scan.split()` copies every page into a new PDF (`insert_pdf`), also when a file has no

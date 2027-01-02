@@ -8,6 +8,7 @@ import argparse
 import base64
 import io
 import csv
+import importlib
 import json
 import os
 import shutil
@@ -1023,7 +1024,7 @@ def extra_tests(base, scan, core, rules, ocr, model):
     import archive_routing as archive
     from analysis_basics import SMALL, LARGE
     import ki_scan_names as names
-    cfg = json.loads((TESTKONFIG).read_text(encoding='utf-8-sig'))
+    cfg = importlib.import_module('archive_routing').load(TESTKONFIG)
     # Feldbezogene Eskalation: Aussteller vom 9b bestaetigt, Dokumentart nicht -> 27b erkennt nur die Dokumentart neu
     calls = []
 
@@ -1262,7 +1263,7 @@ def extra_tests(base, scan, core, rules, ocr, model):
                 'Korvi 4KT Privilege Launch Ausgabe Edition AWD',   # fremdes Wort dazwischen
                 'Korvi 4KT Privilege' + ' ' * 20 + 'Launch Edition AWD'):  # zu grosse Luecke
         assert rules.literal_in_text(neg, name) is None, neg
-    vcfg = json.loads((TESTKONFIG).read_text(encoding='utf-8-sig'))
+    vcfg = importlib.import_module('archive_routing').load(TESTKONFIG)
     st = rules.vehicle_status
     assert st(name, 'Kaufvertrag Korvi\n4KT Privilege    Launch Edition AWD', vcfg)[:2] == ('FAHRZEUG_UNBEKANNT', 'Korvi-4KT')
     assert st(name, 'Kaufvertrag Korvi 4KT Privilege Launch Edition AWD', vcfg, mode='automatisch')[0] == 'OK'
@@ -1291,14 +1292,14 @@ def extra_tests(base, scan, core, rules, ocr, model):
              'report': [{'status': 'UNCHANGED'}], 'todo': set(), 'eskalation': []}
     assert not core.run_category(item8, archive.load(TESTKONFIG), SMALL, mveh, lambda **k: None)
     fr = item8['row']['freigabe']
-    assert fr['code'] == 'FAHRZEUG_UNBEKANNT' and item8['row']['category_proposal']['pfad'] == 'Autos/Korvi-4KT/Kauf', item8['row']
+    assert fr['code'] == 'FAHRZEUG_UNBEKANNT' and item8['row']['category_proposal']['pfad'] == 'Autos/Kauf (Korvi-4KT)', item8['row']
     assert set(vcalls) == {SMALL}
     # nach bestaetigter Variante: Folgedokument ohne Rueckfrage
     vcfg2 = dict(archive.load(TESTKONFIG))
     vcfg2['shared_auto_aliases'] = {**vcfg2['shared_auto_aliases'], name: 'Korvi-4KT'}
     item9 = {**item8, 'row': {'index': dict(item8['row']['index'])}}
     assert core.run_category(item9, vcfg2, SMALL, mveh, lambda **k: None)
-    assert item9['row']['proposed_path'] == 'Autos/Korvi-4KT/Kauf' and item9['row']['classified']['fahrzeug_beleg'].startswith('Korvi\n4KT')
+    assert item9['row']['proposed_path'] == 'Autos/Kauf (Korvi-4KT)' and item9['row']['classified']['fahrzeug_beleg'].startswith('Korvi\n4KT')
     ok('K5-02', 'Fahrzeug: Wortfolge mit Wortgrenzen trotz Mehrfach-/Unicode-Leerzeichen und Zeilenumbruch (kein Verknuepfen ueber '
                 'Leerzeile, keine fremden Woerter); 4KT/7X und andere Fahrzeuge getrennt; Basis und Variante einzeln belegt; '
                 'OCR-Widerspruch eigener Code; neue Variante: einmalige Bestaetigung ohne 27b, Folgedokument nach Bestaetigung automatisch')
@@ -1323,9 +1324,9 @@ def extra_tests(base, scan, core, rules, ocr, model):
         it20 = {'pages': chosen, 'alt_pages': other, 'row': {'index': dict(idx20)}}
         assert not core.run_category(it20, acfg, SMALL, m20, lambda **k: None)
         assert it20['row']['freigabe']['code'] == 'FAHRZEUG_OCR_WIDERSPRUCH' and 'classified' not in it20['row'], it20['row']
-        assert it20['row']['category_proposal']['pfad'] == 'Autos/Korvi-4KT/Kauf'
+        assert it20['row']['category_proposal']['pfad'] == 'Autos/Kauf (Korvi-4KT)'
     it20 = {'pages': [good20], 'alt_pages': [''], 'row': {'index': dict(idx20)}}   # keine zweite Lesart auf der Seite
-    assert core.run_category(it20, acfg, SMALL, m20, lambda **k: None) and it20['row']['proposed_path'] == 'Autos/Korvi-4KT/Kauf'
+    assert core.run_category(it20, acfg, SMALL, m20, lambda **k: None) and it20['row']['proposed_path'] == 'Autos/Kauf (Korvi-4KT)'
     assert all(m == SMALL for m in r20)
     ok('R20', 'Fahrzeug: OCR-Widerspruch symmetrisch (Bezeichnung oder Basismodell nur in einer Lesart, gleich welche gewaehlt '
               'ist) -> Pruefung mit eigenem Code, kein 27b; Seiten ohne zweite Lesart kein Widerspruch; R02-Feldsperre unveraendert')
@@ -1493,7 +1494,7 @@ def k7_tests(base, core, rules, ocr):
     from analysis_basics import SMALL, LARGE
     import ki_scan_names as names
     import ki_scan as scanmod
-    cfg = json.loads((TESTKONFIG).read_text(encoding='utf-8-sig'))
+    cfg = importlib.import_module('archive_routing').load(TESTKONFIG)
     W = lambda t, x, y, b, ln: ocr.Word(t, 90.0, x, y, 18 * len(t), 30, b, 1, ln)
 
     def words(rows):
@@ -1666,13 +1667,13 @@ def k7_tests(base, core, rules, ocr):
     for k_, t_ in layouts.items():
         it = run([inv_lay.split('Marke')[0] + t_], inv_ans, settings=dict(base.DEFAULTS))
         row = it['row']
-        assert row['freigabe']['code'] == 'FAHRZEUG_UNBEKANNT' and row['category_proposal']['pfad'] == 'Autos/Korvi-4KT/Kauf', (k_, row.get('freigabe'))
+        assert row['freigabe']['code'] == 'FAHRZEUG_UNBEKANNT' and row['category_proposal']['pfad'] == 'Autos/Kauf (Korvi-4KT)', (k_, row.get('freigabe'))
         assert row['fahrzeug_pruefung']['code'] == 'FAHRZEUG_UNBEKANNT' and 'category' not in it['todo']
         assert not any(m == LARGE for m, _, _ in calls)
     learned = dict(vcfg, shared_auto_aliases={**vcfg['shared_auto_aliases'], full: 'Korvi-4KT'})
     item = {'pages': ['Marke: Korvi\nModell: 4KT\nAusfuehrung: Privilege Launch Edition AWD'], 'row': {'index': dict(inv_ans)}}
     assert core.run_category(item, learned, SMALL, model_v(inv_ans), lambda **k: None)
-    assert item['row']['proposed_path'] == 'Autos/Korvi-4KT/Kauf' and item['row']['fahrzeug_pruefung']['art'] == 'feld'
+    assert item['row']['proposed_path'] == 'Autos/Kauf (Korvi-4KT)' and item['row']['fahrzeug_pruefung']['art'] == 'feld'
     assert item['row']['_source'] == full   # Archivpruefung nur mit den tatsaechlichen Belegstellen (K8, R21)
     assert item['row']['classified']['entity'] == full and 'Modell: 4KT' in item['row']['classified']['fahrzeug_beleg']
     ok('K6-R03', 'Fahrzeug: Marke, Basismodell und Variante einzeln belegt in Tabelle, beschrifteten Feldern, Umbruechen und '
@@ -1720,7 +1721,7 @@ def k8_tests(base, core, rules, scan, args):
     Tabellenzelle uebersprungen). Negativ- und Positivfaelle, Kategorie und vollstaendiger Ablagepfad."""
     import pymupdf
     from analysis_basics import SMALL
-    cfg = json.loads((TESTKONFIG).read_text(encoding='utf-8-sig'))
+    cfg = importlib.import_module('archive_routing').load(TESTKONFIG)
     vcfg = dict(cfg, shared_auto_aliases={**cfg['shared_auto_aliases'], 'Mercedes-Benz GLC': 'Mercedes-GLC'})
     vc = rules.vehicle_check
     full = 'Korvi 4KT Privilege Launch Edition AWD'
@@ -1910,7 +1911,7 @@ def k10_tests(base, core, rules):
     import ki_scan_names as names
     import ki_scan_naming as naming
     from analysis_basics import SMALL
-    cfg = json.loads((TESTKONFIG).read_text(encoding='utf-8-sig'))
+    cfg = importlib.import_module('archive_routing').load(TESTKONFIG)
 
     # --- K10-01 Datum: 'Rechnung / Datum: <Nr>/<Datum>' (Schraegstrich direkt vor dem Tag) - Befund 1
     def date(s):
@@ -2199,7 +2200,7 @@ def k12_tests(base, scan, args):
             root = Path(tmp) / 'root'
             for n in ('00_Eingang', 'Programm'):
                 (root / n).mkdir(parents=True)
-            cfg = json.loads((TESTKONFIG).read_text(encoding='utf-8-sig'))
+            cfg = importlib.import_module('archive_routing').load(TESTKONFIG)
             cfg['shared_auto_aliases'][full] = 'Korvi-4KT'   # Variante bereits bestaetigt (Fahrzeugregister)
             (root / 'Programm' / 'kategorien.json').write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding='utf-8')
             base.atomic_json(root / 'Programm' / 'kurznamen_v480.json', {'version': 1, 'eintraege': {'Garage von Moos': 'von Moos'}})
@@ -2256,7 +2257,7 @@ def k13_tests(base, scan, core, rules):
     Plausibilitaet der Freigabe. Synthetische Daten nach dem Muster des realen Falls."""
     import ki_scan_names as names
     from analysis_basics import SMALL
-    cfg = json.loads((TESTKONFIG).read_text(encoding='utf-8-sig'))
+    cfg = importlib.import_module('archive_routing').load(TESTKONFIG)
     section = 'Details zu den Liegenschaften'
     page = ('Stadt Ruebendorf\nSteueramt\nUsterstrasse 2\n8600 Ruebendorf\n\nHerr Max Muster\nMusterweg 1\n8600 Ruebendorf\n\n'
             'Steuerveranlagung Liegenschaften\nSteuerperiode 01.01.2025 - 31.12.2025\n\n'
@@ -2379,7 +2380,7 @@ def k14_tests(base, core, rules):
     vorhandenen Datumskandidaten aller Seiten, Hauptdokument und Beilagen). Positive und negative Faelle, ohne KI-Zusatz."""
     import ki_scan_names as names
     from analysis_basics import SMALL
-    cfg = json.loads((TESTKONFIG).read_text(encoding='utf-8-sig'))
+    cfg = importlib.import_module('archive_routing').load(TESTKONFIG)
     section = 'Details zu den Liegenschaften'
     head = 'Stadt Ruebendorf\nSteueramt\nUsterstrasse 2\n8600 Ruebendorf\n\nHerr Max Muster\nMusterweg 1\n8600 Ruebendorf\n\n'
     tail = ('Steueramt Ruebendorf   25.06.2026\n\n' + section + ' für Staats- und Gemeindesteuern 2025\n'
@@ -2493,18 +2494,19 @@ K15_FOREIGN = 'http://ns.example.com/fremd/1.0/'
 def k15_pdf(root, rel, sender, kind, subject, date, route, entity, pid, text='Inhalt', foreign=True):
     """Archiv-PDF wie von KI-Scan abgelegt (XMP mit Herkunft) plus fremder XMP-Namensraum."""
     import pymupdf
+    import archive_routing as archive
     import ki_scan_archive as arc
     p = arc.fertig(root) / rel
     p.parent.mkdir(parents=True, exist_ok=True)
     with pymupdf.open() as d:
         d.new_page().insert_text((60, 80), sender + '\n' + kind + '\n' + subject + '\n' + text, fontsize=11)
         parts = Path(rel).parent.parts
-        category = json.loads(TESTKONFIG.read_text(encoding='utf-8-sig'))['routes'].get(route, {'path': ['']})['path']
+        category = archive.load(TESTKONFIG)['routes'].get(route, {'path': ['', '']})['path']
         xml = arc.xmp_with_updates(None, {
             'provider': sender, 'providerAsFound': sender + ' (OCR)', 'documentType': kind, 'documentTypeAsFound': kind,
             'subject': subject, 'subjectFull': subject, 'documentdate': date, 'documentDatePrecision': 'day', 'archiveRoute': route,
             'entity': entity, 'archivePath': '/'.join(parts), 'categoryStatus': 'confirmed', 'category': category[0],
-            'subcategory': category[1] if len(category) > 1 and category[1] != '{entity}' else '',
+            'subcategory': category[1],
             'sourcePartId': pid, 'originalSHA256': 'a' * 64, 'ocrSources': '1:tesseract',
             'fileNameProvider': Path(rel).stem.split('_')[1], 'fileNameSubject': Path(rel).stem.split('_', 2)[2]})
         if foreign:
@@ -2556,7 +2558,7 @@ def k15_tests(base, scan, core, rules):
         n_base = len(cfg['routes'])
         rid, _c = cats.create(root, 'Finanzen', 'Säule 3a')
         cfg = cats.load_config(root, settings)                         # "Neustart": frisch geladen
-        assert cfg['routes'][rid]['path'] == ['Finanzen', 'Saeule-3a', '{entity}'] and cfg['_meta'][rid]['name'] == 'Säule 3a'
+        assert cfg['routes'][rid]['path'] == ['Finanzen', 'Saeule-3a'] and cfg['_meta'][rid]['name'] == 'Säule 3a'
         for bad in ('..', 'CON', 'a/b', 'x' * 41, '02_Pruefen'):
             try:
                 cats.create(root, 'Finanzen', 'Test ' + bad[:5], bad)
@@ -2649,7 +2651,7 @@ def k15_tests(base, scan, core, rules):
         base.atomic_json(cats.user_path(root), data)
         assert pk == 'pensionskasse' and cats.ensure_pension_route(data, archive.load(root / 'Programm' / 'kategorien.json'), root) == pk
         cfg = cats.load_config(root, settings)
-        assert cfg['routes'][pk]['path'] == ['Finanzen', 'Pensionskasse', '{entity}'] and cats.pk_equivalent(cfg) == pk
+        assert cfg['routes'][pk]['path'] == ['Finanzen', 'Pensionskasse'] and cats.pk_equivalent(cfg) == pk
         ctx = learning.Context(root, settings, cfg)
         calls = []
 

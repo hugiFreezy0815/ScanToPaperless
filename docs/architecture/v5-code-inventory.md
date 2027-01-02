@@ -86,7 +86,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_ocr` | 967 | Page classification, Tesseract OCR, OCR conflict check, **writing a text layer** (`embed_text_layer`) | **Change:** keep recognition; remove or disable text-layer writing (out of scope) | #7 |
 | `ki_scan_ocr_v46` | 97 | OCR quality triage; the test for nearly blank pages moved to `ki_scan_ocr` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_ocr_repair_v46` | 122 | Targeted OCR for analysis only; unused since step 3b item 4 | **Removed** (step 3b) | K24-3 |
-| `ki_scan_rules` | 837 | Rule-based pre-analysis: register hits, headings, `DOC_TYPES` tuple, date candidates, vehicle codes | **Change:** document types from the configurable vocabulary; vehicle becomes an object reference | #6, #7 |
+| `ki_scan_rules` | 835 | Rule-based pre-analysis: register hits, headings, `DOC_TYPES` tuple, date candidates, vehicle codes | **Change:** document types from the configurable vocabulary; vehicle becomes an object reference | #6, #7 |
 | `ki_scan_rollen` | 195 | Document roles (letterhead, address field, salutation, signature); flags a "sender" that only appears as recipient | **Reuse** – matches #7 "sender from context" | #7 |
 | `ki_scan_model` | 265 | Ollama client on `127.0.0.1:11434`, proxy bypass, JSON schema output, timeouts, retries, prompt caching | **Reuse**; add model digest pinning and start check | #7, #14 |
 | `ki_scan_core` | 1768 | Analysis core: field escalation 9b → 27b, cross-check verdicts, date roles | **Reuse**; return explicit field statuses for #13 | #5, #13 |
@@ -123,7 +123,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `rule_changes` | 121 | Switches rules off and on, revokes and replaces them; each step with time and reason | **Reuse** | #9 |
 | `rule_list_gui` | 118 | The list of rules on the tab Kategorien | **Reuse** | #9 |
 | `review_fields` | 71 | What is open in a document in review, why, and where it stands in the PDF | **Reuse** | #9 |
-| `review_gui` | 500 | The review tab: name and folder first, then the open fields | **Reuse** | #9 |
+| `review_gui` | 499 | The review tab: name and folder first, then the open fields | **Reuse** | #9 |
 | `page_preview` | 114 | Page preview of all windows, marks a text | **Reuse** | #9 |
 | `sender_names` | 71 | What a decision about the name of a sender means for later documents | **Reuse** | #9 |
 | `sender_names_gui` | 201 | Tab for senders, short names, and the sender in the review | **Reuse** | #9 |
@@ -137,15 +137,15 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 |---|---:|---|---|---|
 | `ki_scan_names` | 735 | Sender register: confirmed vs. automatic variants; legal forms and location suffixes never merged | **Reuse** – core of #9 | #9 |
 | `ki_scan_learning` | 256 | Three learning states (observation, proposal, confirmed rule) stored in SQLite | **Reuse**; add rule types (naming pattern, date rule, category per sender and type) | #9 |
-| `ki_scan_categories` | 536 | Category routes, user subcategories, `MAIN_HINTS` keyword lists, Swiss pension templates | **Change:** becomes the category list for metadata (main/detail); no folder paths; keywords never decide | #6 |
-| `archive_routing` | 166 | Route validation, model returns route IDs not paths, `segment()` folder-name sanitiser, reserved names | **Change:** keep the sanitiser, drop route paths | #8 |
+| `ki_scan_categories` | 490 | Category routes, user subcategories, `MAIN_HINTS` keyword lists, Swiss pension templates | **Change:** becomes the category list for metadata (main/detail); no folder paths; keywords never decide | #6 |
+| `archive_routing` | 130 | Route validation, model returns route IDs not paths, `segment()` folder-name sanitiser, reserved names | **Change:** keep the sanitiser, drop route paths | #8 |
 | `ki_scan_naming` | 583 | Rule-based file names, short names, length budget, legal-form removal, payroll profile, vehicle part, free name with `_002` | **Reuse**; vocabulary and profiles configurable; per-sender naming pattern | #6, #8, #9 |
 
 ### 3.4 Archive, storage, journals
 
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
-| `ki_scan_archive` | 1744 | One change path for all corrections (`plan()`/`apply()` as journaled transactions), archive index, bulk correction, Explorer reconciliation, `write_check()` (refuses signed, encrypted, damaged PDFs), `write_pdf()`, post-OCR job, **search** | **Change:** keep the change path; remove search and post-OCR; sender-folder logic | #8, #9 |
+| `ki_scan_archive` | 1433 | One change path for all corrections (`plan()`/`apply()` as journaled transactions), archive index, bulk correction, Explorer reconciliation, `write_check()` (refuses signed, encrypted, damaged PDFs), `write_pdf()`, post-OCR job, **search** | **Change:** keep the change path; remove search and post-OCR; sender-folder logic | #8, #9 |
 | `ki_scan_base` | 1242 | Root path, settings with validation (`DEFAULTS`, `CHOICES`, `RANGES`), write lock, install lock, batch and correction journals | **Reuse** | #4 |
 | `ki_scan_db` | 737 | SQLite (WAL, `synchronous=FULL`, `busy_timeout`), schema version via `PRAGMA user_version` with backup before migration, backup rotation, **FTS5 full-text index** | **Reuse**; drop FTS5 and stored full text | #5, #11 |
 | `ki_scan_temp` | 133 | Job folders under `05_Temp`; deletes only what it created itself | **Reuse** | #4 |
@@ -159,7 +159,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
 | `ki_scan_gui` | 786 | Tkinter window: status, review, supplements, names, senders and folders, undo, settings | **Change:** review screen per #9, category confirmation list | #9 |
-| `ki_scan_gui_archive` | 1161 | Archive view **with search**, categories, settings forms | **Change:** remove search view; category list editing | #6, #9 |
+| `ki_scan_gui_archive` | 1160 | Archive view **with search**, categories, settings forms | **Change:** remove search view; category list editing | #6, #9 |
 | `ki_scan_gui_reanalysis` | 794 | Archive re-analysis, database maintenance | **Reuse** | #11, #15 |
 | `ki_scan_actions` | 879 | Correction transactions, review processing, undo with conflict detection | **Reuse** | #9 |
 
@@ -263,10 +263,13 @@ for vehicles, an object reference in the metadata.
 | `amt_korres` | `Behoerden/{entity}/Korrespondenz` | Behoerden | Korrespondenz | sender folder |
 | `amt_bescheid` | `Behoerden/{entity}/Bescheide` | Behoerden | Bescheide | sender folder |
 | `amt_sonst` | `Behoerden/{entity}/Sonstiges` | Behoerden | Sonstiges | sender folder |
-| `einkauf` | `Einkaeufe/{entity}` | Einkaeufe | – (proposal: Allgemein) | sender folder |
-| `sonst` | `Sonstiges` | Sonstiges | – (proposal: Allgemein) | – |
+| `einkauf` | `Einkaeufe/{entity}` | Einkaeufe | Allgemein | sender folder |
+| `sonst` | `Sonstiges` | Sonstiges | Allgemein | – |
+| `wohnen_sonst` | – (new) | Wohnen | Sonstiges | – |
+| `gesundheit_sonst` | – (new) | Gesundheit | Sonstiges | – |
 
-User subcategories in `Programm/kategorien_benutzer_v480.json` are mapped the same way during migration (#15).
+Implemented (#6). `kategorien.json` and user subcategories in `Programm/kategorien_benutzer_v480.json` of an earlier
+version are mapped the same way when they are read.
 
 ## 7. What V5 can build on
 

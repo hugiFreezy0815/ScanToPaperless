@@ -1,54 +1,49 @@
 {
+  "version": 2,
   "routes": {
     "bank": {
       "path": [
         "Finanzen",
-        "Bank",
-        "{entity}"
+        "Bank"
       ],
       "description": "Konten, Kontoauszüge, Bankkorrespondenz",
-      "entity": "provider"
+      "entity": null
     },
     "steuer": {
       "path": [
         "Finanzen",
-        "Steuern",
-        "{entity}"
+        "Steuern"
       ],
       "description": "Steuererklärung, Veranlagung, Steuerbescheid",
-      "entity": "provider"
+      "entity": null
     },
     "karte": {
       "path": [
         "Finanzen",
-        "Kreditkarten",
-        "{entity}"
+        "Kreditkarten"
       ],
       "description": "Kreditkartenabrechnung",
-      "entity": "provider"
+      "entity": null
     },
     "anlage": {
       "path": [
         "Finanzen",
-        "Anlagen",
-        "{entity}"
+        "Anlagen"
       ],
       "description": "Depot, Wertschriften, Anlageprodukte",
-      "entity": "provider"
+      "entity": null
     },
     "finanz_sonst": {
       "path": [
         "Finanzen",
-        "Sonstiges",
-        "{entity}"
+        "Sonstiges"
       ],
       "description": "Andere eindeutig finanzbezogene Unterlagen",
-      "entity": "provider"
+      "entity": null
     },
     "auto_kauf": {
       "path": [
         "Autos",
-        "{entity}",
         "Kauf"
       ],
       "description": "Kaufvertrag, Fahrzeugrechnung, Leasing; konkretes Auto muss erkennbar sein",
@@ -57,7 +52,6 @@
     "auto_versicherung": {
       "path": [
         "Autos",
-        "{entity}",
         "Versicherung"
       ],
       "description": "Police, Schaden, Prämien eines bestimmten Autos; konkretes Auto muss erkennbar sein",
@@ -66,7 +60,6 @@
     "auto_service": {
       "path": [
         "Autos",
-        "{entity}",
         "Service"
       ],
       "description": "Wartung, Reparatur, Reifen, Zubehör; konkretes Auto muss erkennbar sein",
@@ -75,7 +68,6 @@
     "auto_zulassung": {
       "path": [
         "Autos",
-        "{entity}",
         "Zulassung"
       ],
       "description": "Fahrzeugausweis, Verkehrsabgaben; konkretes Auto muss erkennbar sein",
@@ -84,7 +76,6 @@
     "auto_garantie": {
       "path": [
         "Autos",
-        "{entity}",
         "Garantie"
       ],
       "description": "Garantie, Rückruf; konkretes Auto muss erkennbar sein",
@@ -93,7 +84,6 @@
     "auto_sonst": {
       "path": [
         "Autos",
-        "{entity}",
         "Sonstiges"
       ],
       "description": "Andere eindeutig einem Auto zugehörige Unterlagen; konkretes Auto muss erkennbar sein",
@@ -102,214 +92,205 @@
     "vers_krank": {
       "path": [
         "Versicherungen",
-        "Krankenkasse",
-        "{entity}"
+        "Krankenkasse"
       ],
       "description": "Krankenkasse; nicht einem konkreten Auto zugeordnet",
-      "entity": "provider"
+      "entity": null
     },
     "vers_hausrat": {
       "path": [
         "Versicherungen",
-        "Hausrat",
-        "{entity}"
+        "Hausrat"
       ],
       "description": "Hausrat; nicht einem konkreten Auto zugeordnet",
-      "entity": "provider"
+      "entity": null
     },
     "vers_haftpflicht": {
       "path": [
         "Versicherungen",
-        "Haftpflicht",
-        "{entity}"
+        "Haftpflicht"
       ],
       "description": "Haftpflicht; nicht einem konkreten Auto zugeordnet",
-      "entity": "provider"
+      "entity": null
     },
     "vers_recht": {
       "path": [
         "Versicherungen",
-        "Rechtsschutz",
-        "{entity}"
+        "Rechtsschutz"
       ],
       "description": "Rechtsschutz; nicht einem konkreten Auto zugeordnet",
-      "entity": "provider"
+      "entity": null
     },
     "vers_leben": {
       "path": [
         "Versicherungen",
-        "Lebensversicherung",
-        "{entity}"
+        "Lebensversicherung"
       ],
       "description": "Lebensversicherung; nicht einem konkreten Auto zugeordnet",
-      "entity": "provider"
+      "entity": null
     },
     "vers_sonst": {
       "path": [
         "Versicherungen",
-        "Sonstiges",
-        "{entity}"
+        "Sonstiges"
       ],
       "description": "Sonstiges; nicht einem konkreten Auto zugeordnet",
-      "entity": "provider"
+      "entity": null
     },
     "wohnen_energie": {
       "path": [
         "Wohnen",
-        "Energie",
-        "{entity}"
+        "Energie"
       ],
       "description": "Energie im Wohnbereich",
-      "entity": "provider"
+      "entity": null
     },
     "wohnen_miete": {
       "path": [
         "Wohnen",
-        "Miete",
-        "{entity}"
+        "Miete"
       ],
       "description": "Miete im Wohnbereich",
-      "entity": "provider"
+      "entity": null
     },
     "wohnen_neben": {
       "path": [
         "Wohnen",
-        "Nebenkosten",
-        "{entity}"
+        "Nebenkosten"
       ],
       "description": "Nebenkosten im Wohnbereich",
-      "entity": "provider"
+      "entity": null
     },
     "wohnen_eigentum": {
       "path": [
         "Wohnen",
-        "Eigentum",
-        "{entity}"
+        "Eigentum"
       ],
       "description": "Eigentum im Wohnbereich",
-      "entity": "provider"
+      "entity": null
     },
     "wohnen_telekom": {
       "path": [
         "Wohnen",
-        "Telekommunikation",
-        "{entity}"
+        "Telekommunikation"
       ],
       "description": "Telekommunikation im Wohnbereich",
-      "entity": "provider"
+      "entity": null
+    },
+    "wohnen_sonst": {
+      "path": [
+        "Wohnen",
+        "Sonstiges"
+      ],
+      "description": "Andere eindeutig das Wohnen betreffende Unterlagen",
+      "entity": null
     },
     "gesund_arzt": {
       "path": [
         "Gesundheit",
-        "Aerzte",
-        "{entity}"
+        "Aerzte"
       ],
       "description": "Aerzte im Gesundheitsbereich",
-      "entity": "provider"
+      "entity": null
     },
     "gesund_rechnung": {
       "path": [
         "Gesundheit",
-        "Rechnungen",
-        "{entity}"
+        "Rechnungen"
       ],
       "description": "Rechnungen im Gesundheitsbereich",
-      "entity": "provider"
+      "entity": null
     },
     "gesund_bericht": {
       "path": [
         "Gesundheit",
-        "Berichte",
-        "{entity}"
+        "Berichte"
       ],
       "description": "Berichte im Gesundheitsbereich",
-      "entity": "provider"
+      "entity": null
+    },
+    "gesundheit_sonst": {
+      "path": [
+        "Gesundheit",
+        "Sonstiges"
+      ],
+      "description": "Andere eindeutig die Gesundheit betreffende Unterlagen",
+      "entity": null
     },
     "arbeit_vertrag": {
       "path": [
         "Arbeit",
-        "{entity}",
         "Vertraege"
       ],
       "description": "Vertraege im Arbeitsverhältnis",
-      "entity": "provider"
+      "entity": null
     },
     "arbeit_lohn": {
       "path": [
         "Arbeit",
-        "{entity}",
         "Lohnabrechnungen"
       ],
       "description": "Lohnabrechnungen im Arbeitsverhältnis",
-      "entity": "provider"
+      "entity": null
     },
     "arbeit_zeugnis": {
       "path": [
         "Arbeit",
-        "{entity}",
         "Zeugnisse"
       ],
       "description": "Zeugnisse im Arbeitsverhältnis",
-      "entity": "provider"
+      "entity": null
     },
     "arbeit_sonst": {
       "path": [
         "Arbeit",
-        "{entity}",
         "Sonstiges"
       ],
       "description": "Sonstiges im Arbeitsverhältnis",
-      "entity": "provider"
+      "entity": null
     },
     "amt_korres": {
       "path": [
         "Behoerden",
-        "{entity}",
         "Korrespondenz"
       ],
       "description": "Korrespondenz einer Behörde; Steuern und Autozulassung separat",
-      "entity": "provider"
+      "entity": null
     },
     "amt_bescheid": {
       "path": [
         "Behoerden",
-        "{entity}",
         "Bescheide"
       ],
       "description": "Bescheide einer Behörde; Steuern und Autozulassung separat",
-      "entity": "provider"
+      "entity": null
     },
     "amt_sonst": {
       "path": [
         "Behoerden",
-        "{entity}",
         "Sonstiges"
       ],
       "description": "Sonstiges einer Behörde; Steuern und Autozulassung separat",
-      "entity": "provider"
+      "entity": null
     },
     "einkauf": {
       "path": [
         "Einkaeufe",
-        "{entity}"
+        "Allgemein"
       ],
       "description": "Allgemeine private Einkäufe und Rechnungen ohne spezifischere Kategorie",
-      "entity": "provider"
+      "entity": null
     },
     "sonst": {
       "path": [
-        "Sonstiges"
+        "Sonstiges",
+        "Allgemein"
       ],
       "description": "Eindeutig keiner anderen Kategorie zugehörig; nicht bei Unsicherheit",
       "entity": null
     }
   },
   "aliases": {
-    "bank": {
-      "UBS Switzerland AG": "UBS",
-      "Raiffeisen Schweiz": "Raiffeisen",
-      "PostFinance AG": "PostFinance"
-    },
     "auto_kauf": {},
     "auto_versicherung": {},
     "auto_service": {},

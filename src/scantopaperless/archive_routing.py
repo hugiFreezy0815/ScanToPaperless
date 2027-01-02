@@ -1,9 +1,11 @@
-"""Validated local archive routing. Model returns IDs and evidence, never paths."""
+"""The list of categories. Each has a main and a detail category (#6); the model returns IDs and evidence, never names."""
 import copy
 import json
 import re
 import stat
 import unicodedata
+
+import jsonschema
 
 
 class ArchiveError(ValueError):
@@ -13,6 +15,22 @@ class ArchiveError(ValueError):
 RESERVED = {'CON', 'PRN', 'AUX', 'NUL', *(f'COM{i}' for i in range(1,10)), *(f'LPT{i}' for i in range(1,10))}
 SEG = re.compile(r'[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\Z')
 ID = re.compile(r'[a-z][a-z0-9_]{0,40}\Z')
+SENDER = '{entity}'         # up to version 1, categories were folders with a place for the sender or the vehicle
+NO_DETAIL = 'Allgemein'
+FALLBACK = 'Sonstiges'
+_ALIASES = {'type': 'object', 'additionalProperties': {'type': 'string'}}
+SCHEMA = {
+    'type': 'object', 'required': ['routes', 'aliases', 'shared_auto_aliases'],
+    'properties': {
+        'version': {'enum': [1, 2]},
+        'routes': {'type': 'object', 'minProperties': 1, 'maxProperties': 60, 'additionalProperties': {
+            'type': 'object', 'additionalProperties': False, 'required': ['path', 'description', 'entity'],
+            'properties': {
+                'path': {'type': 'array', 'minItems': 1, 'maxItems': 3, 'items': {'type': 'string'}},
+                'description': {'type': 'string', 'minLength': 1, 'maxLength': 200},
+                'entity': {'enum': [None, 'provider', 'text']}}}},      # 'text': a vehicle; 'provider' only in version 1
+        'aliases': {'type': 'object', 'additionalProperties': _ALIASES}, 'shared_auto_aliases': _ALIASES},
+}
 
 
 def normalize(value):
@@ -33,28 +51,37 @@ def segment(value):
     return value
 
 
+def two_levels(path):
+    """Main and detail category, also of an earlier folder template such as Finanzen/Bank/{entity}."""
+    main, *rest = [name for name in path if name != SENDER]
+    if any(segment(name) != name for name in (main, *rest)):
+        raise ArchiveError('Invalid category name')
+    return [main, '-'.join(rest) or NO_DETAIL]
+
+
 def load(path):
     try:
         cfg = json.loads(path.read_text(encoding='utf-8-sig'))
-        routes = cfg['routes']; aliases = cfg['aliases']; shared = cfg['shared_auto_aliases']
-        if not isinstance(routes,dict) or not 1<=len(routes)<=60 or not isinstance(aliases,dict) or not isinstance(shared,dict):
-            raise ValueError()
-        for key,r in routes.items():
-            if not ID.fullmatch(key) or set(r) != {'path','description','entity'}: raise ValueError()
-            p=r['path']; mode=r['entity']
-            if not isinstance(p,list) or not 1<=len(p)<=3 or p[0]=='{entity}' or mode not in (None,'provider','text'): raise ValueError()
-            if p.count('{entity}') != (0 if mode is None else 1): raise ValueError()
-            if any(segment(x)!=x for x in p if x!='{entity}'): raise ValueError()
-            if not isinstance(r['description'],str) or not 1<=len(r['description'])<=200: raise ValueError()
-        for key, mapping in aliases.items():
-            if key not in routes or not isinstance(mapping,dict): raise ValueError()
-        for mapping in [shared,*aliases.values()]:
-            seen=set()
-            for k,v in mapping.items():
-                if not isinstance(k,str) or not normalize(k) or len(k)>100 or normalize(k) in seen: raise ValueError()
-                seen.add(normalize(k)); segment(v)
+        jsonschema.validate(cfg, SCHEMA)
+        for key, route in cfg['routes'].items():
+            if not ID.fullmatch(key) or route['path'][0] == SENDER:
+                raise ValueError('route')
+            found = {'path': two_levels(route['path']), 'entity': 'text' if route['entity'] == 'text' else None}
+            if cfg.get('version') == 2 and not found.items() <= route.items():
+                raise ValueError('not two levels')
+            route.update(found)
+        if cfg.get('version') == 2 and len({tuple(r['path']) for r in cfg['routes'].values()}) != len(cfg['routes']):
+            raise ValueError('same category twice')
+        if not set(cfg['aliases']) <= set(cfg['routes']):
+            raise ValueError('aliases')
+        for mapping in (cfg['shared_auto_aliases'], *cfg['aliases'].values()):
+            known = [normalize(name) for name in mapping]
+            if not all(known) or len(set(known)) != len(known) or any(len(name) > 100 for name in mapping):
+                raise ValueError('aliases')
+            for folder in mapping.values():
+                segment(folder)
         return cfg
-    except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+    except (OSError, ValueError, jsonschema.ValidationError) as exc:
         raise ArchiveError('Invalid kategorien.json; check configuration') from exc
 
 
@@ -74,22 +101,25 @@ def instructions(cfg):
     return '\n'.join(lines)
 
 
-def selection(obj,text,cfg):
-    key=obj.get('route')
+def selection(obj, text, cfg):
+    """The category and, for a vehicle category, the confirmed name of the vehicle that the text contains."""
+    key = obj.get('route')
     if key not in cfg['routes']:
         raise ArchiveError('Archive category uncertain')
-    r=cfg['routes'][key]; mode=r['entity']
-    raw=obj.get('entity') if mode=='text' else obj['absender'] if mode=='provider' else None
-    if mode=='text':
-        if not isinstance(raw,str) or not normalize(raw) or normalize(raw) not in normalize(text):
-            raise ArchiveError('Archive entity not verified in text')
-    if mode is None: return r, None
+    route = cfg['routes'][key]
+    if route['entity'] != 'text':
+        return route, None
+    raw = obj.get('entity')
+    if not isinstance(raw, str) or not normalize(raw) or normalize(raw) not in normalize(text):
+        raise ArchiveError('Archive entity not verified in text')
     segment(raw)
-    aliases={}
-    if r['path'][0]=='Autos': aliases.update(cfg['shared_auto_aliases'])
-    aliases.update(cfg['aliases'].get(key,{}))
-    canonical={normalize(k):v for k,v in aliases.items()}.get(normalize(raw),raw)
-    return r, segment(canonical)
+    aliases = {**(cfg['shared_auto_aliases'] if route['path'][0] == 'Autos' else {}), **cfg['aliases'].get(key, {})}
+    return route, segment({normalize(k): v for k, v in aliases.items()}.get(normalize(raw), raw))
+
+
+def label(route, vehicle=''):
+    """The category as the user reads it."""
+    return '/'.join(route['path']) + (f' ({vehicle})' if route['entity'] == 'text' and vehicle else '')
 
 
 def plain_dir(path):
