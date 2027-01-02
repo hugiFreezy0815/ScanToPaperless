@@ -1,0 +1,17 @@
+# Security analysis of the program, the installer and the tools (#14). In contrast to the rules in pyproject.toml it
+# covers every file, also the code from before the refactoring. Run it from the repository root:
+#
+#     ruff check --config ci/security_rules.toml src/scantopaperless installer ci tools
+#
+# A finding that is no problem gets a `noqa` with the reason in its line.
+line-length = 120
+target-version = "py312"
+
+[lint]
+select = ["S"]
+ignore = [
+    "S101",     # assert: only in self-tests, measurements and the helpers of the full Windows test
+    "S314",     # XML from a PDF: the parser of Python opens no other files and stops entities that grow without end,
+                # see tests/unit/test_foreign_metadata.py
+    "S603",     # reports every start of a program; S602, S604 and S605 still report the use of a shell
+]

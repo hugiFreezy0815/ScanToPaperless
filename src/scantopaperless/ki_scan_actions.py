@@ -453,7 +453,7 @@ def supplement_list(root, include_unknown=False):
     for pdf in sorted(arc.fertig(root).rglob('*.pdf')):
         try:
             x = scan.read_xmp(pdf)
-        except Exception:
+        except Exception:  # noqa: S112 - an unreadable file is not listed
             continue
         if not x:
             continue

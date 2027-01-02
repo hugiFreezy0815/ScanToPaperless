@@ -72,7 +72,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
-| `ki_scan` | 1807 | Batch pipeline (section 2), group processing, re-analysis, evaluation | **Change:** extract the filing decision into one function; sender-folder destination; non-blocking category; no page rebuild for single-part PDFs | #4, #8, #13 |
+| `ki_scan` | 1808 | Batch pipeline (section 2), group processing, re-analysis, evaluation | **Change:** extract the filing decision into one function; sender-folder destination; non-blocking category; no page rebuild for single-part PDFs | #4, #8, #13 |
 | `ki_scan_v473` | 641 | V4.7.3 pipeline; its helpers moved to `ki_scan` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_v46` | 210 | V4.6 pipeline; folder choice and `create_json()` moved to `ki_scan`, date and title helpers to `ki_scan_naming` | **Removed** (step 3b); folder choice superseded by #8 | K24-3, #8 |
 | `ki_scan_v45` | 269 | V4.5 pipeline; `publish()` (exclusive create, same-volume rename, never overwrite; Windows only) and the log moved to `ki_scan`, the XMP namespace to `ki_scan_base` | **Removed** (step 3b); reuse the `publish()` semantics in the V5 archive module | K24-3, #4 |
@@ -145,7 +145,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_learning` | 256 | Three learning states (observation, proposal, confirmed rule) stored in SQLite | **Reuse**; add rule types (naming pattern, date rule, category per sender and type) | #9 |
 | `ki_scan_categories` | 490 | Category routes, user subcategories, `MAIN_HINTS` keyword lists, Swiss pension templates | **Change:** becomes the category list for metadata (main/detail); no folder paths; keywords never decide | #6 |
 | `archive_routing` | 130 | Route validation, model returns route IDs not paths, `segment()` folder-name sanitiser, reserved names | **Change:** keep the sanitiser, drop route paths | #8 |
-| `ki_scan_naming` | 670 | Rule-based file names, short names, length budget, legal-form removal, payroll profile, vehicle part, free name with `_002` | **Reuse**; vocabulary and profiles configurable; per-sender naming pattern | #6, #8, #9 |
+| `ki_scan_naming` | 518 | Rule-based file names, short names, length budget, legal-form removal, payroll profile, vehicle part, free name with `_002` | **Reuse**; vocabulary and profiles configurable; per-sender naming pattern | #6, #8, #9 |
 
 ### 3.4 Archive, storage, journals
 
@@ -217,7 +217,7 @@ All removed in refactoring step 3a. Old installations are not updated (D-14).
 | Vehicle special case (register, base model in file name) | `ki_scan_rules`, `ki_scan_naming`, `ki_scan_core`, `ki_scan` (≈160 references) | Vehicle folders and name part | Object reference in metadata; name part is an open decision (D-07) |
 | Tesseract path `C:\Program Files\Tesseract-OCR\tesseract.exe`; Ghostscript `D:\Program Files\gs\gs10.08.0\bin` | `ki_scan_ocr.py`, `ki_scan_control.py` | Fixed tool paths | Configurable with a start check (#14) |
 | Root `H:\KI-Scan` | `KI-Scan.ps1` defaults | Default paths | Root is already derived from the program folder or `KI_SCAN_ROOT`; keep script defaults as parameters |
-| Organisation and place names (Steueramt Zürich, AXA, Mobiliar, Swisscom, UBS, Sanitas, Bern) | Built-in `selftest()` functions inside `ki_scan_naming`, `ki_scan_names`, `ki_scan_core` | Test fixtures only, **no effect on processing** | Move into the test package during K24-2 |
+| Organisation and place names (Steueramt Zürich, AXA, Mobiliar, Swisscom, UBS, Sanitas, Bern) | Built-in `selftest()` functions inside `ki_scan_names`, `ki_scan_core`; `tests/unit/test_naming.py` | Test fixtures only, **no effect on processing** | Move into the test package during K24-2 |
 
 No hard-coded sender list, month or layout drives processing logic.
 

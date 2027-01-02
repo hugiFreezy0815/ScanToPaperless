@@ -47,9 +47,9 @@ DIAGNOSE = PROGRAM / 'ki_scan_diagnose.py'
 
 def open_path(path):
     if os.name == 'nt':
-        os.startfile(str(path))
+        os.startfile(str(path))  # noqa: S606 - opens a file of the program for the user
     else:
-        subprocess.Popen(['xdg-open', str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen(['xdg-open', str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # noqa: S607 - the program of the system
 
 
 def run_control(*args, console=True):
@@ -245,7 +245,7 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
         self.startup_check()
         try:
             arc.index_retry(ROOT)   # K22-03 (nach der Datenbankpruefung)
-        except Exception:
+        except Exception:  # noqa: S110 - the window must open
             pass   # bleibt als 'Indexabgleich ausstehend' sichtbar   # K16: Datenbank pruefen, taeglich sichern, bei Befund Wiederherstellung anbieten
         bad = journal.incomplete()
         if bad:
@@ -362,7 +362,7 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
                                  f"{nb['status'].get('pausiert', 0)} pausiert, {nb['status'].get('ergebnis_bereit', 0)} Ergebnis(se) "
                                  f"zur Pruefung" + (f", Restzeit ca. {k16.fmt_duration(nb['restzeit_s'])} ({nb['basis']})"
                                                     if nb['offen'] else ''))
-            except Exception:
+            except Exception:  # noqa: S110 - the window must open
                 pass
             reviews = len(list((ROOT / '02_Pruefen').glob('*.pdf')))
             lines.append(f'Dokumente zur Pruefung: {reviews}')

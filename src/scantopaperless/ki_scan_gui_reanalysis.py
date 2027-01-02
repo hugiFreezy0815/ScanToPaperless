@@ -680,7 +680,7 @@ class K16Mixin:
             blocked = {rid: g for rid, g in r['ausgeschlossen'].items() if g not in ('keine_auswahl', 'kein_ergebnis')}
             try:
                 best.mark_blocked(self.ROOT, blocked)
-            except Exception:
+            except Exception:  # noqa: S110 - only marks for the next run
                 pass
             msg = f"{r['geaendert']} geaendert."
             if r['ohne_unterschied']:

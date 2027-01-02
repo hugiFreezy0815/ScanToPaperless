@@ -474,9 +474,10 @@ def embed(src, dest, a, fields, token, original_hash, part_hash, row, item_ocr, 
 def read_xmp(path):
     with pymupdf.open(path) as doc:
         xml = doc.get_xml_metadata()
-    if not xml:
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError:       # none, or broken: a file from elsewhere that stays unchanged in review
         return {}
-    root = ET.fromstring(xml)
     prefix = f'{{{base.NS}}}'
     return {el.tag[len(prefix):]: el.text or '' for el in root.iter() if el.tag.startswith(prefix)}
 
@@ -810,12 +811,12 @@ def analyse_date_only(items, rec, config, call, settings, reporter):
     item['analyse_s'] = round(time.monotonic() - started, 2)
 
 
-def analyse_items(items, config, call, registry, settings, progress_for, reporter=None, memory=None, token='bewertung'):
+def analyse_items(items, config, call, registry, settings, progress_for, reporter=None, memory=None, token='bewertung'):  # noqa: S107 - no password
     for _ in analyse_steps(items, config, call, registry, settings, progress_for, reporter, memory, token):
         pass
 
 
-def analyse_steps(items, config, call, registry, settings, progress_for, reporter=None, memory=None, token='bewertung'):
+def analyse_steps(items, config, call, registry, settings, progress_for, reporter=None, memory=None, token='bewertung'):  # noqa: S107 - no password
     """Wie analyse_items, haelt aber einmal zwischen Phase A (9b) und Phase B (27b) an (K23 F12: eine Gruppe von Dateien
     laeuft zuerst vollstaendig durch das 9b, dann durch das 27b)."""
     def safe(fn, item, *args, **kw):
@@ -985,7 +986,7 @@ def published_index(root):
                 continue
             try:
                 pid = read_xmp(pdf).get('sourcePartId') or (whole_file_id(pdf) if folder == review else None)
-            except Exception:
+            except Exception:  # noqa: S112 - an unreadable file is no stored part
                 continue
             if pid:
                 out.setdefault(pid, pdf)
@@ -1681,7 +1682,7 @@ def _laeuft_ende(root, rec):
             current = base.read_json(root / 'Programm' / actions.REQ_DIR / f"{rec['id']}.json", {}) or {}
             if current.get('status') == 'angefordert' and current.pop('laeuft_seit', None):
                 actions._save_request(root, current)
-    except Exception:
+    except Exception:  # noqa: S110 - see the comment
         pass   # der Vermerk verfaellt nach drei Stunden von selbst
 
 

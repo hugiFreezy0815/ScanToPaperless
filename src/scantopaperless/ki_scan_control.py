@@ -514,7 +514,7 @@ def main():
             if call is not None:
                 try:
                     call.finish()
-                except Exception:
+                except Exception:  # noqa: S110 - the end of the run matters more
                     pass
             if proc is not None and proc.poll() is None:
                 try:

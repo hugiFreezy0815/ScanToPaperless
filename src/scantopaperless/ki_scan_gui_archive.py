@@ -645,7 +645,7 @@ class K15Mixin:
         if getattr(self, '_reconcile_job', None):
             try:
                 self.after_cancel(self._reconcile_job)
-            except Exception:
+            except Exception:  # noqa: S110 - the timer has already ended
                 pass
         self._reconcile_job = self.after(int(self.settings.get('abgleich_intervall', 60)) * 1000, self.start_reconcile)
 

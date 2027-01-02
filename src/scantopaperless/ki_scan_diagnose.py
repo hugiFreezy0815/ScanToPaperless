@@ -981,7 +981,7 @@ def build(root, days):
                        'historische_pruefungen': all_results.get('pruefung', 0) + all_results.get('benannt_pruefung', 0),
                        'aktuelle_pruefdateien': len(reviews),
                        'kennzahlen': overall(batches),
-                       'steuerungsereignisse': sum(1 for e in events if e['token'] == 'steuerung'),
+                       'steuerungsereignisse': sum(1 for e in events if e['token'] == 'steuerung'),  # noqa: S105 - no password
                        'grundcodes': dict(Counter(r['grund_code'] for r in reviews)),
                        'identitaet_codes': dict(Counter(r['identitaet']['code'] for r in reviews if r.get('identitaet')))},
         'stapel': batches, 'pruefdokumente': reviews}
@@ -1099,7 +1099,7 @@ def main(argv=None):
     print(f'Diagnose erstellt: {target}')
     print('Bitte vor dem Teilen durchlesen.')
     if os.name == 'nt' and not a.nicht_oeffnen:
-        os.startfile(target)
+        os.startfile(target)  # noqa: S606 - opens a file of the program for the user
     return 0
 
 
