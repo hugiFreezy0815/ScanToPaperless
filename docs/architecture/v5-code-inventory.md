@@ -86,7 +86,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_ocr` | 967 | Page classification, Tesseract OCR, OCR conflict check, **writing a text layer** (`embed_text_layer`) | **Change:** keep recognition; remove or disable text-layer writing (out of scope) | #7 |
 | `ki_scan_ocr_v46` | 97 | OCR quality triage; the test for nearly blank pages moved to `ki_scan_ocr` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_ocr_repair_v46` | 122 | Targeted OCR for analysis only; unused since step 3b item 4 | **Removed** (step 3b) | K24-3 |
-| `ki_scan_rules` | 837 | Rule-based pre-analysis: register hits, headings, `DOC_TYPES` tuple, date candidates, vehicle codes | **Change:** document types from the configurable vocabulary; vehicle becomes an object reference | #6, #7 |
+| `ki_scan_rules` | 835 | Rule-based pre-analysis: register hits, headings, `DOC_TYPES` tuple, date candidates, vehicle codes | **Change:** document types from the configurable vocabulary; vehicle becomes an object reference | #6, #7 |
 | `ki_scan_rollen` | 195 | Document roles (letterhead, address field, salutation, signature); flags a "sender" that only appears as recipient | **Reuse** – matches #7 "sender from context" | #7 |
 | `ki_scan_model` | 265 | Ollama client on `127.0.0.1:11434`, proxy bypass, JSON schema output, timeouts, retries, prompt caching | **Reuse**; add model digest pinning and start check | #7, #14 |
 | `ki_scan_core` | 1768 | Analysis core: field escalation 9b → 27b, cross-check verdicts, date roles | **Reuse**; return explicit field statuses for #13 | #5, #13 |
@@ -119,11 +119,11 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `date_rule` | 161 | Date taken from behind a label that the user confirmed, by sender and document type | **Reuse** | #9 |
 | `date_rule_gui` | 52 | Its dialogs, opened from the review and the list of rules | **Reuse** | #9 |
 | `rule_scope` | 39 | Which documents a rule is for, also after a rename | **Reuse** | #9 |
-| `rule_dialogs` | 26 | Second confirmation, for all kinds of rules | **Reuse** | #9 |
+| `rule_dialogs` | 35 | Second confirmation, for all kinds of rules | **Reuse** | #9 |
 | `rule_changes` | 121 | Switches rules off and on, revokes and replaces them; each step with time and reason | **Reuse** | #9 |
 | `rule_list_gui` | 118 | The list of rules on the tab Kategorien | **Reuse** | #9 |
 | `review_fields` | 71 | What is open in a document in review, why, and where it stands in the PDF | **Reuse** | #9 |
-| `review_gui` | 492 | The review tab: name and folder first, then the open fields | **Reuse** | #9 |
+| `review_gui` | 496 | The review tab: name and folder first, then the open fields | **Reuse** | #9 |
 | `page_preview` | 114 | Page preview of all windows, marks a text | **Reuse** | #9 |
 | `sender_names` | 71 | What a decision about the name of a sender means for later documents | **Reuse** | #9 |
 | `sender_names_gui` | 201 | Tab for senders, short names, and the sender in the review | **Reuse** | #9 |
@@ -159,9 +159,9 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
 | `ki_scan_gui` | 786 | Tkinter window: status, review, supplements, names, senders and folders, undo, settings | **Change:** review screen per #9, category confirmation list | #9 |
-| `ki_scan_gui_archive` | 1161 | Archive view **with search**, categories, settings forms | **Change:** remove search view; category list editing | #6, #9 |
+| `ki_scan_gui_archive` | 1160 | Archive view **with search**, categories, settings forms | **Change:** remove search view; category list editing | #6, #9 |
 | `ki_scan_gui_reanalysis` | 794 | Archive re-analysis, database maintenance | **Reuse** | #11, #15 |
-| `ki_scan_actions` | 870 | Correction transactions, review processing, undo with conflict detection | **Reuse** | #9 |
+| `ki_scan_actions` | 879 | Correction transactions, review processing, undo with conflict detection | **Reuse** | #9 |
 
 ### 3.6 Diagnostics, measurement, tools
 

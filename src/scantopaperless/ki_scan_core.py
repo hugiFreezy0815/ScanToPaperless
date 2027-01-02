@@ -915,7 +915,7 @@ CATEGORY_CODES = {
     'ANTWORT_UNGUELTIG': 'ungueltige KI-Antwort',
     'FAHRZEUG_NICHT_ERKANNT': 'kein Fahrzeug im Dokument erkannt',
     'FAHRZEUG_NICHT_IM_TEXT': 'vorgeschlagenes Fahrzeug steht nicht im Dokument',
-    'FAHRZEUG_UNBEKANNT': 'Variante eines bekannten Fahrzeugs; einmal bestaetigen, danach gelernt',
+    'FAHRZEUG_UNBEKANNT': 'Variante eines bekannten Fahrzeugs; bitte bestaetigen, auf Wunsch wird sie gemerkt',
     'FAHRZEUG_OCR_WIDERSPRUCH': 'Fahrzeugbezeichnung nur in einer OCR-Lesart belegt',
     'FAHRZEUG_MEHRDEUTIG': 'mehrere Fahrzeuge/Modelle derselben Marke oder doppelte Fahrzeugfelder; keine automatische Freigabe',
     'KATEGORIE_GEGENBELEG': 'Kategorie ohne fachlichen Beleg (z.B. Pensionskasse ohne Vorsorgedokument)',
