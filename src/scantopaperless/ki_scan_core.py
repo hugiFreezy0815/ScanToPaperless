@@ -125,18 +125,36 @@ def checked_proposal(answer, source, subject_needed=True):
     """Keep the issuer only if the source contains it literally, and the subject only if it is specific.
 
     The subject is a summary, so the separate check has to confirm it. If the name does not need one (#6), the document
-    type stands in for a missing subject.
+    type stands in for a missing or general subject, and the block that contains its name for a missing block.
     """
     out = {}
     name = answer['absender'].strip()
-    found = next((key for key, text in source.items() if base.contains(name, text)), None)
+
+    def block_with(words):
+        return next((key for key, text in source.items() if base.contains(words, text)), None)
+    found = block_with(name)
     if found:   # the model may have named the wrong block
         out.update(absender=name, sender_ref=found)
-    if (base.norm(answer['dokumentart']) not in {'', 'dokument', 'unterlagen', 'sonstiges'}
-            and (base.norm(answer['betreff']) not in GENERIC or not subject_needed) and answer['subject_ref'] in source):
-        kind = answer['dokumentart'].strip()
-        out.update(dokumentart=kind, betreff=answer['betreff'].strip() or kind, subject_ref=answer['subject_ref'])
+    kind, subject, block = answer['dokumentart'].strip(), answer['betreff'].strip(), answer['subject_ref']
+    if not subject_needed:
+        subject = kind if base.norm(subject) in GENERIC else subject
+        block = block or block_with(kind)
+    if (base.norm(kind) not in {'', 'dokument', 'unterlagen', 'sonstiges'}
+            and (base.norm(subject) not in GENERIC or not subject_needed) and block in source):
+        out.update(dokumentart=kind, betreff=subject, subject_ref=block)
     return out
+
+
+def without_stand_ins(subjects, types, pages):
+    """Leave out a proposal with only the document type if another one gives a subject for the same type (#6)."""
+    def type_of(proposal):
+        return (types.match(proposal['dokumentart']) or {}).get('name')
+
+    def only_type(proposal):
+        return base.norm(proposal['betreff']) == base.norm(proposal['dokumentart'])
+    named = {type_of(s) for s in subjects if not only_type(s)}
+    return [s for s in subjects if not only_type(s) or type_of(s) not in named
+            or 'betreff' not in types.not_needed(s['dokumentart'], pages)]
 
 
 def identity_pass(pages, model, call, progress, focus='', partial=None, correction=True, objection='', trace=None, ctx=None,
@@ -177,6 +195,8 @@ def identity_pass(pages, model, call, progress, focus='', partial=None, correcti
             if not any(base.norm(x['betreff']) == base.norm(item['betreff']) and base.norm(x['dokumentart']) == base.norm(item['dokumentart']) for x in subjects):
                 subjects.append(item)
         progress(model=model, phase='identity_extract', window=n, total=len(extract_chunks))
+    if types:
+        subjects = without_stand_ins(subjects, types, pages)
     if not senders or not subjects:
         _note(trace, ctx, schritt='ergebnis', code='KEIN_VORSCHLAG',
               teilergebnis={k: x[k] for x in senders[:1] + subjects[:1] for k in x if k in ('absender', 'dokumentart', 'betreff')})
