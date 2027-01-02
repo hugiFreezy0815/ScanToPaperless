@@ -209,6 +209,7 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
         self.build_errors()
         nb.bind('<<NotebookTabChanged>>', lambda e: self.refresh_tab(nb.tab(nb.select(), 'text')))
         self.after(500, self.poll_status)
+        self.after(500, self.poll_run)
         self.after(200, self.startup_recover)
         self.after(3000, self.start_reconcile)   # A08: Explorer-Abgleich bei offener Oberflaeche (nachholen beim Start)
 
@@ -309,6 +310,22 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
         self.recover_reset.pack(side='right', padx=3)
         self.recover_label.pack(side='left')              # nach den Schaltflaechen: diese bleiben immer sichtbar
 
+    def poll_run(self):
+        self.after(2000, self.poll_run)     # first, so that the open message does not stop it
+        self.show_stop_reason()
+
+    def show_stop_reason(self):
+        """Once after a run that was started here has ended by itself."""
+        if self.watcher is None or self.watcher.poll() is None:
+            return
+        ended, self.watcher = self.watcher, None
+        reason = PROGRAM / base.STOP_REASON
+        if reason.exists():
+            messagebox.showwarning('KI-Scan wurde beendet', reason.read_text(encoding='utf-8').strip())
+        elif ended.returncode:
+            messagebox.showwarning('KI-Scan wurde beendet', 'KI-Scan wurde unerwartet beendet. Die Scans bleiben erhalten. '
+                                                            'Einzelheiten stehen im Tagesprotokoll (04_Protokolle).')
+
     def poll_status(self):
         try:
             data = base.read_json(PROGRAM / base.STATUS_FILE, {}) or {}
@@ -363,8 +380,14 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
     def start(self):
         if base.install_locked(ROOT):
             return self.error('Installation laeuft')
+        if self.watcher_active():
+            return self.error('KI-Scan laeuft bereits.')
         if self.models_confirmed():
-            self.watcher = run_control()
+            self.launch()
+
+    def launch(self, *args):
+        (PROGRAM / base.STOP_REASON).unlink(missing_ok=True)
+        self.watcher = run_control(*args)
 
     def models_confirmed(self):
         """Ask once after an AI model was replaced (#7). False: do not start."""
@@ -433,7 +456,7 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
                 messagebox.showinfo('KI-Scan', 'Der Zustand hat sich geaendert; es wurde nichts gestartet.')
                 return
             if arg != '--fortsetzen' or self.models_confirmed():
-                self.watcher = run_control(arg)
+                self.launch(arg)
 
     def diagnose(self):
         days = simpledialog.askinteger('Diagnose', 'Zeitraum in Tagen (1-366):', minvalue=1, maxvalue=366, initialvalue=7, parent=self)

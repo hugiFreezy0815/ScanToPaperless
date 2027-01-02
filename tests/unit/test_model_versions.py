@@ -100,7 +100,7 @@ class ModelVersionsTest(unittest.TestCase):
         return output.getvalue()
 
     def test_start_stops_but_the_comparison_runs(self) -> None:
-        self.assertRegex(self.start(), r'\nready to start\n$')
+        self.assertRegex(self.start(), r'\nready to start\n')
         self.versions.remember(self.root, self.settings)
         self.install(SMALL, 'second')
         found = self.start()
