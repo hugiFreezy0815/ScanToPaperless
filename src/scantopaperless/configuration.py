@@ -16,6 +16,7 @@ import document_types
 import ki_scan_base as base
 import ki_scan_categories as categories
 import ki_scan_naming as naming
+import model_versions
 import name_template
 import sender_folders
 
@@ -40,6 +41,8 @@ SCHEMAS = {
     naming.SHORT_FILE: {'type': 'object', 'properties': {'eintraege': TEXTS}},
     naming.ABBREV_FILE: {'type': 'object', 'properties': {
         'eintraege': TEXTS, 'freigegeben': {'type': 'object', 'additionalProperties': {'type': 'boolean'}}}},
+    model_versions.FILE: {'type': 'object', 'properties': {'version': {'const': 1}, 'models': TEXTS},
+                          'required': ['version', 'models']},
 }
 
 

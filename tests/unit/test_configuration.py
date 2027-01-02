@@ -21,7 +21,7 @@ import test_partial_dates as pipeline  # noqa: E402 - found through the path add
 configuration = importlib.import_module('configuration')
 history = importlib.import_module('history')
 name_template = importlib.import_module('name_template')
-USER, PROFILE, SHORT, ABBREVIATIONS = configuration.SCHEMAS
+USER, PROFILE, SHORT, ABBREVIATIONS, _MODELS = configuration.SCHEMAS
 CASE = pipeline.DATED
 
 

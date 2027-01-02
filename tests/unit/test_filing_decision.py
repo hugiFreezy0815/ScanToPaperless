@@ -56,6 +56,13 @@ class RulesTest(unittest.TestCase):
                 decision = filing_decision.decide(dataclasses.replace(CLEAR, **change))
                 self.assertEqual((decision.reasons, decision.notes, decision.file), (reasons, notes, not reasons))
 
+    def test_every_reason_code_keeps_the_document_in_review(self) -> None:
+        scan = folders.reference_run.engine._import_product()['scan']
+        for code in {*scan.REASON_CODES.values()}:
+            self.assertEqual(filing_decision.decide(dataclasses.replace(CLEAR, problem=code)).reasons, (code,))
+        for code in scan.FOLDER_PROBLEMS:
+            self.assertEqual(filing_decision.decide(dataclasses.replace(CLEAR, folder_problem=code)).reasons, (code,))
+
     def test_nothing_is_filed_without_facts(self) -> None:
         decision = filing_decision.decide(filing_decision.Facts())
         self.assertFalse(decision.file)
