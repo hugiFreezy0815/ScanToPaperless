@@ -224,9 +224,9 @@ class PartialDatesTest(PipelineCase):
         pdf = self.process(MONTH_ONLY)
         old = pdf.with_name(pdf.name.replace('2026-03_', '2026-03-00_'))
         pdf.rename(old)
-        self.assertEqual(self.duplicates.find(old, pdf.stem, [old]), old)
-        self.assertTrue(self.duplicates._same_name(pdf.stem, old.with_name(old.stem + '_002.pdf')))
-        self.assertFalse(self.duplicates._same_name(pdf.stem, old.with_name(old.stem + '-A.pdf')))
+        self.assertEqual(self.duplicates.find(old, pdf.stem, [(old, old.stem)]), old)
+        self.assertTrue(self.duplicates._same_name(pdf.stem, old.stem + '_002'))
+        self.assertFalse(self.duplicates._same_name(pdf.stem, old.stem + '-A'))
 
     # ------------------------------------------------------------ period in front (D-08)
     def assert_consistent(self, pdf: Path) -> None:

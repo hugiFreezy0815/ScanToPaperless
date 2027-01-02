@@ -100,7 +100,6 @@ TYPES = {'sender': 'sender', 'document_type': 'choice', 'date': 'date', 'period'
 VALUES_HOLD = (
     'IDENTITY_VALID',
     'IDENTITY_VALID_DATE_PENDING',
-    'REVIEW_DUPLICATE',
     'REVIEW_SIGNATURE',
     'REVIEW_TECHNICAL',
     'REVIEW_DOCUMENT_TYPE',

@@ -128,6 +128,7 @@ class PipelineTest(PdfTest):
         self.assertEqual(item['pdf'].read_bytes(), content)
         self.assertEqual(item['daten']['grund_code'], 'PDF_SIGNATUR_SPERRT')
         self.assertIn('Signatur', item['grund'])
+        self.assertTrue(item['daten']['decision']['facts']['signature_locked'])
         self.assertEqual(self.archive.write_check(item['pdf']), 'signiert')
         # The same file again makes no second review, although the first one carries no part ID.
         again = self.root / '00_Eingang' / 'again.pdf'
