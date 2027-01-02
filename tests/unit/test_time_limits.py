@@ -269,7 +269,7 @@ class PipelineTest(Base):
         for path, count in zip(paths, (4, 1), strict=True):
             reference_run.write_pdf(path, CASE['pages'][:1] * count)
         engine = ocr.OcrEngine({'ocr_parallel': 1, 'ocr_strategie': 'immer_neu'}, runner=slow)
-        with patch.object(ocr, 'classify', return_value='scan'), \
+        with patch.object(ocr, 'classify', return_value='scan'), patch.object(ocr, 'tesseract_exe', return_value=''), \
                 patch.object(ocr, 'time', SimpleNamespace(monotonic=lambda: clock[0])):
             long, other = engine.run(paths)
         self.assertEqual([p.error for p in long.pages][1:], ['OCR_ZEITLIMIT'] * 3)
