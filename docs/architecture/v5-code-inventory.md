@@ -119,7 +119,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `date_rule` | 157 | Date taken from behind a label that the user confirmed, by sender and document type | **Reuse** | #9 |
 | `date_checks` | 66 | Checks that a date has to pass: future, other meaning by its label, year with two digits | **Reuse** | #6 |
 | `configuration` | 170 | Checks all configuration files before a run and names the version in use | **Reuse** | #6 |
-| `model_versions` | 63 | Notices that an AI model was replaced under the same name | **Reuse** | #7 |
+| `model_versions` | 64 | Notices that an AI model was replaced under the same name | **Reuse** | #7 |
 | `date_rule_gui` | 52 | Its dialogs, opened from the review and the list of rules | **Reuse** | #9 |
 | `rule_scope` | 39 | Which documents a rule is for, also after a rename | **Reuse** | #9 |
 | `rule_dialogs` | 35 | Second confirmation, for all kinds of rules | **Reuse** | #9 |
@@ -155,7 +155,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_ids` | 129 | Adds missing document IDs (inventory → preview → confirmation) | **Reuse** for #15 | #15 |
 | `ki_scan_betrieb` | 508 | Start checks: unreachable or unexpectedly empty archive never treated as empty; external moves detected | **Reuse** | #4 |
 | `ki_scan_bestand` | 761 | Legacy indexing, consistency check, controlled re-analysis | **Reuse** as input for #15 | #15 |
-| `ki_scan_bestandspruefung` | 234 | Read-only check that a migration loses nothing | **Reuse** for #15 | #15 |
+| `ki_scan_bestandspruefung` | 236 | Read-only check that a migration loses nothing | **Reuse** for #15 | #15 |
 
 ### 3.5 User interface and corrections
 

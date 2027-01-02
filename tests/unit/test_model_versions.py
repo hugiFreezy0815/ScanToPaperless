@@ -9,6 +9,7 @@ import contextlib
 import importlib
 import io
 import os
+import subprocess
 import sys
 import tempfile
 import types
@@ -61,6 +62,7 @@ class ModelVersionsTest(unittest.TestCase):
         self.versions.accept(self.root, self.settings)
         self.assertEqual(self.changed(), [])
         self.assertNotEqual(self.configuration.current(self.root).id, before)
+        self.assertEqual(self.base.CorrectionJournal(self.root).entries(), [])      # cannot be undone by mistake
 
     def test_model_added_later_is_remembered(self) -> None:
         (self.library / 'qwen3.5' / '27b').unlink()
@@ -82,6 +84,34 @@ class ModelVersionsTest(unittest.TestCase):
                 with self.assertRaises(self.configuration.ConfigurationError):
                     self.configuration.current(self.root)
                 self.assertEqual(self.file.read_text(encoding='utf-8'), content)
+
+    def run_processing(self, *args: str) -> None:
+        """Run the processing with a simulated Ollama and without any documents."""
+        with patch.dict(sys.modules, {} if os.name == 'nt' else {'msvcrt': types.ModuleType('msvcrt')}):
+            control = importlib.import_module('ki_scan_control')
+        process = SimpleNamespace(poll=lambda: None, send_signal=lambda _s: None, wait=lambda **_: 0)
+        fakes = SimpleNamespace(Popen=lambda *_, **__: process, STDOUT=None, CREATE_NEW_PROCESS_GROUP=0,
+                                TimeoutExpired=subprocess.TimeoutExpired)
+        program, ready = self.root / 'Programm', iter((False, True))
+        settings = {**self.mods['scan'].load_settings(self.root), **self.settings}
+        model = SimpleNamespace(api=lambda _path: {'models': [{'name': SMALL}, {'name': LARGE}]})
+        with (patch.multiple(control, ROOT=self.root, PROGRAM=program, STOP=program / 'stop.request',
+                             ABBRUCH=program / 'abort.request', PENDING=program / 'pending.json', acquire=object,
+                             release=lambda _lock: None, setup_logging=lambda *_: None,
+                             ollama_ready=lambda: next(ready), subprocess=fakes,
+                             LocalModel=lambda: model, watch=lambda _call: None,
+                             signal=SimpleNamespace(SIGINT=0, CTRL_BREAK_EVENT=0, signal=lambda *_: None)),
+              patch.multiple(control.scan, load_settings=lambda _root: settings, evaluate=lambda *_, **__: None,
+                             shared_model=lambda *_, **__: SimpleNamespace(finish=lambda: None)),
+              patch.object(tempfile, 'tempdir', tempfile.tempdir), patch.dict(os.environ),
+              patch.object(sys, 'argv', ['control', *args]), contextlib.redirect_stdout(io.StringIO())):
+            self.assertEqual(control.main(), 0)
+
+    def test_first_run_remembers_the_models_but_the_comparison_does_not(self) -> None:
+        self.run_processing('--vergleichstest', str(self.root))
+        self.assertFalse(self.file.exists())
+        self.run_processing()
+        self.assertEqual(set(self.base.read_json(self.file)['models']), {SMALL, LARGE})
 
     def start(self, *args: str) -> str:
         """Start the processing up to the point where it would start Ollama, and return its output."""
@@ -130,6 +160,21 @@ class ModelVersionsTest(unittest.TestCase):
             self.file.write_text('{', encoding='utf-8')
             self.assertFalse(gui.App.models_confirmed(window))
         self.assertEqual(len(errors), 1)
+
+    def test_window_asks_before_it_resumes(self) -> None:
+        try:
+            gui = importlib.import_module('ki_scan_gui')
+        except ImportError as exc:
+            self.skipTest(f'no tkinter: {exc}')
+        cases = ('--fortsetzen', False, 0), ('--fortsetzen', True, 1), ('--zuruecksetzen', False, 1)
+        for argument, confirmed, starts in cases:
+            window: Any = SimpleNamespace(recovery_state=lambda _running: ('', True, True),
+                                          watcher_active=lambda: False,
+                                          models_confirmed=lambda answer=confirmed: answer)
+            with self.subTest(argument, confirmed=confirmed), patch.object(gui, 'run_control') as run, \
+                    patch.object(gui.messagebox, 'askyesno', return_value=True):
+                gui.App.recover(window, argument)
+                self.assertEqual(run.call_count, starts)
 
 
 if __name__ == '__main__':
