@@ -87,9 +87,13 @@ class NewInstallation:
         for lock in ('installation.lock', 'installation.state.json', '.staging-v480', 'processing.pending.json'):
             assert not (self.program / lock).exists(), lock
         self.process('start-check', '-')
+        self.check_access(self.root, self.archive)
+
+    def check_access(self, *folders: Path) -> None:
+        """Other users of the computer cannot open these folders."""
         other_users = ('import sys; sys.path.insert(0, sys.argv[1]); import folder_access; '
                        'sys.exit(any(map(folder_access.is_open, sys.argv[2:])))')
-        self._run(['-c', other_users, str(self.program), str(self.root), str(self.archive)], '', 0)
+        self._run(['-c', other_users, str(self.program), *map(str, folders)], '', 0)
 
     def build(self) -> str:
         return installations.installed_build(self.root)
@@ -196,7 +200,9 @@ def update_and_roll_back(new: NewInstallation) -> None:
 def back_up(new: NewInstallation) -> None:
     target = new.root.parent / 'backup'
     new.installer('--vollsicherung', str(target))
-    output = new.installer('--sicherung-pruefen', str(next(target.iterdir())))
+    [backup] = target.iterdir()
+    new.check_access(backup)
+    output = new.installer('--sicherung-pruefen', str(backup))
     assert 'Rueckstellprobe bestanden' in output, output[-2000:]
     print('OK: full backup with the separate archive verified')
 
