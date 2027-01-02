@@ -181,6 +181,12 @@ class PartialDatesTest(PipelineCase):
         self.assertEqual((item['grund_code'], item['datum_vorschlag']['wert']), ('DATUM_OFFEN', '2026-01-31'))
         self.assertEqual(self.recorded_date(item['pdf']), ('uncertain', None, None, 'DATUM_JAHR_ZWEISTELLIG'))
 
+    def test_second_date_with_a_short_year_does_not_matter(self) -> None:
+        pdf = self.process(DATED, pages=[['Musterkasse Beispielstadt', 'Rechnungsdatum: 01.03.2026', 'Datum: 28.02.26',
+                                          'Musterkasse Beispielstadt, Anstalt']],
+                           date='2026-03-01', subject='Kontoauszug Girokonto')
+        self.assertTrue(pdf.name.startswith('2026-03-01_'), pdf.name)
+
     def test_period_that_ends_before_it_starts_goes_to_review(self) -> None:
         item = self.statement('Beispielstadt, 31.03.2026', 'Zeitraum 31.03.2026 - 01.03.2026', date='2026-03-31')
         self.assertEqual(item['grund_code'], 'DATUM_UNPLAUSIBEL')
