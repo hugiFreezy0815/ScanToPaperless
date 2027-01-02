@@ -44,8 +44,7 @@ contains fewer files. The original K23 R2 is commit `c85736f`.
 ## Running the tests
 
 Requirements: Python 3.15, Tesseract 5 with the `deu` language model,
-`pip install pymupdf==1.28.2 pillow zxing-cpp jsonschema qrcode`, and for the reference tests also
-`pip install pyhanko==0.38.2` (signed test PDFs).
+`pip install --require-hashes -r requirements/tests.txt`. The installed program only needs `requirements/program.txt`.
 
 ```text
 python -B tools/assemble_package.py build/k24                     # flat program folder; delete build/k24 before repeating
@@ -65,12 +64,24 @@ not executed, so the result is not releasable.
 
 | Level | Workflow | Runs | Content |
 |---|---|---|---|
-| 1 Quick | `checks` | every pull request, every push to `main` | Lint, unit tests, golden results on Linux and Windows, reference report |
-| 2 Regression | `windows-regression` | pull requests that change `src/`, `tests/regression/`, `tools/`, `installer/` or `ci/` | A new installation with documents, update and rollback; regression suite once on Windows |
+| 1 Quick | `checks` | every pull request, every push to `main` | Lint, unit tests, golden results on Linux and Windows, reference report; search for secrets, personal data and packages with known vulnerabilities (also every Monday) |
+| 2 Regression | `windows-regression` | pull requests that change `src/`, `tests/regression/`, `tools/`, `installer/`, `ci/` or `requirements/` | A new installation with documents, update and rollback; regression suite once on Windows |
 | 3 Full | `windows-acceptance` | by hand, and for every version tag (`v…`) | Full technical check, new installation, update, rollback and aborted installations with the control script (about 70 minutes) |
 
 Level 3 is **required** before a new version, at the end of each refactoring step, and before merging a change to
 `installer/` or `ci/`. Start it under *Actions → windows-acceptance → Run workflow* and select the branch.
+
+### Pinned downloads
+
+The tests only download fixed versions with a known checksum: Python packages (`requirements/*.txt`), GitHub Actions
+(commit), Tesseract and its language files (`ci/install_tesseract.ps1`). To update the packages, change `requirements/*.in` if
+needed and run this in `requirements/`, `program` first:
+
+```text
+uv pip compile program.in --universal --python-version 3.15 --generate-hashes --only-binary :all: --emit-build-options --upgrade -o program.txt
+uv pip compile tests.in --universal --python-version 3.15 --generate-hashes --only-binary :all: --emit-build-options --upgrade -o tests.txt
+uv pip compile audit.in --universal --python-version 3.15 --generate-hashes --only-binary :all: --emit-build-options --upgrade -o audit.txt
+```
 
 ## Language
 

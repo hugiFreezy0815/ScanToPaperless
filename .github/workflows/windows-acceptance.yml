@@ -20,26 +20,19 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.15'
           allow-prereleases: true
       - name: Tesseract and language models
         shell: powershell
-        run: |
-          choco install tesseract -y --no-progress
-          $data = 'C:\Program Files\Tesseract-OCR\tessdata'
-          foreach ($language in 'deu', 'eng', 'fra', 'ita', 'osd') {
-            Invoke-WebRequest "https://github.com/tesseract-ocr/tessdata_fast/raw/main/$language.traineddata" -OutFile "$data\$language.traineddata"
-          }
-          & 'C:\Program Files\Tesseract-OCR\tesseract.exe' --version
-          & 'C:\Program Files\Tesseract-OCR\tesseract.exe' --list-langs
+        run: ci\install_tesseract.ps1
       - name: Python environment
         shell: powershell
         run: |
           python -m venv C:\kitest\venv
-          C:\kitest\venv\Scripts\python.exe -m pip install -q pymupdf==1.28.2 pillow zxing-cpp jsonschema qrcode pyhanko==0.38.2
+          C:\kitest\venv\Scripts\python.exe -m pip install -q --require-hashes -r requirements\tests.txt
           C:\kitest\venv\Scripts\python.exe -c "import sys, pymupdf, tkinter; print(sys.version)"
       - name: Golden results of the K23 pipeline (real Windows publishing)
         shell: powershell
@@ -62,7 +55,7 @@ jobs:
           }
       - name: Upload reports and logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: acceptance-reports
           path: |
