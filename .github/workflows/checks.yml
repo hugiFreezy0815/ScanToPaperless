@@ -69,7 +69,7 @@ jobs:
         run: python -B tests/characterisation/k23_golden.py --check
       # Ending a hanging worker and publishing files work differently on Windows.
       - name: Unit tests of the worker isolation, of unreadable files, of the local environment, of the access to folders and of the backup
-        run: python -B -m unittest tests.unit.test_reference_robustness tests.unit.test_unreadable_files tests.unit.test_local_environment tests.unit.test_folder_access tests.unit.test_backup
+        run: python -B -m unittest tests.unit.test_reference_robustness tests.unit.test_unreadable_files tests.unit.test_local_environment tests.unit.test_folder_access tests.unit.test_backup tests.unit.test_backup_plan
       # Path attacks (..\, C:\, reserved names) only work as such on Windows.
       - name: Reference tests against the V5 expected values (Windows paths)
         run: >-

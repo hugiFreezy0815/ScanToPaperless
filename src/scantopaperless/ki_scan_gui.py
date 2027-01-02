@@ -12,6 +12,7 @@ import sys
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
+from backup_gui import BackupBox
 from category_review_gui import CategoryReviewWindow
 from document_types_gui import DocumentTypesTab
 from sender_folders_gui import SenderFoldersBox
@@ -164,7 +165,7 @@ def scroll_x(widget):
             widget.column(c, stretch=False)
 
 
-class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow, SenderFoldersBox, SetAsideButtons,
+class App(BackupBox, DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow, SenderFoldersBox, SetAsideButtons,
           CategoryReviewWindow, ReviewTab, RuleList, SenderNames, k16.K16Mixin, k15.K15Mixin, tk.Tk):
     ROOT, PROGRAM = ROOT, PROGRAM
     PagePreviewClass = PagePreview
@@ -213,6 +214,7 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
         self.after(500, self.poll_status)
         self.after(500, self.poll_run)
         self.after(200, self.startup_recover)
+        self.after(5000, self.poll_backup)
         self.after(3000, self.start_reconcile)   # A08: Explorer-Abgleich bei offener Oberflaeche (nachholen beim Start)
 
     def startup_check(self):
@@ -301,6 +303,7 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
                           ('Eingang oeffnen', lambda: open_path(ROOT / '00_Eingang')), ('Archiv oeffnen', lambda: open_path(archive_location.folder(ROOT))),
                           ('Protokolle oeffnen', lambda: open_path(ROOT / '04_Protokolle')), ('Diagnose erstellen', self.diagnose)):
             ttk.Button(bar, text=text, command=cmd).pack(side='left', padx=3)
+        self.build_backup(f)
         self.status_text = tk.Text(f, height=16, wrap='word', font=('Consolas', 10))
         self.status_text.pack(fill='both', expand=True, pady=8)
         rec = ttk.LabelFrame(f, text='Unterbrochene Verarbeitung (F36)', padding=6)

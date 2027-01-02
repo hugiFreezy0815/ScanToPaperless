@@ -31,6 +31,7 @@ import time
 import urllib.request
 from ctypes import wintypes
 from pathlib import Path
+import backup_plan
 import configuration
 import ki_scan as scan
 import ki_scan_model as model
@@ -167,7 +168,11 @@ def watch(call):
         scan.event('steuerung', 'Datenbankpruefung fehlgeschlagen', fehler=type(exc).__name__)
     if base.CorrectionJournal(ROOT).incomplete():
         scan.event('steuerung', 'Rueckstellung unvollstaendig', anzahl=len(base.CorrectionJournal(ROOT).incomplete()))
+    next_backup = 0
     while not STOP.exists():
+        if time.monotonic() >= next_backup:
+            backup_plan.launch(ROOT)
+            next_backup = time.monotonic() + backup_plan.INTERVAL_S
         if base.install_locked(ROOT):
             scan.event('steuerung', 'Installationssperre erkannt', aktion='beendet')
             return

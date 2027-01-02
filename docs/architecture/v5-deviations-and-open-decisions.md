@@ -400,9 +400,25 @@ and of the archive folder to a backup on another drive:
 - Other users of the computer cannot open the folder, if the drive knows access rights (NTFS).
 - The folder can be read without the program; `LIESMICH.txt` in it explains how.
 
-Still open: targets in a configuration file with an automatic backup, a warning when one is missing, removing old states,
-the regular check of all files, and replacing the older full backup (`--vollsicherung`). Until then nothing is deleted
-from a backup.
+The drives are in `Programm\backup_targets.json`, which the box "Sicherung" in the window edits (`max_age_days`: after how
+many days to warn, `off_site`: kept outside the home):
+
+```json
+{"version": 1, "targets": [
+  {"name": "Disk A", "folder": "E:\\Sicherung-A", "max_age_days": 2, "off_site": false},
+  {"name": "Disk B", "folder": "E:\\Sicherung-B", "max_age_days": 30, "off_site": true}]}
+```
+
+- While the window is open or documents are processed, each connected drive gets one backup a day, in a process of its
+  own. A failed one is tried again after an hour. The window shows the last backup and the reason of a failure, and
+  warns if a backup is too old.
+- Two disks can get the same drive letter. So each target needs a folder of its own, which tells the disks apart.
+- All states of the last 30 days are kept, and the last one of each month before. Contents that no state needs are
+  removed. Nothing is removed if a state is damaged, or if 10 % of the documents (at least 20) changed since the last
+  backup. That can be an encryption by malware, so the window tells it, and the old states stay until the user confirms.
+- The installer and a backup exclude each other.
+
+Still open: the regular check of all files, a readable export, and replacing the older full backup (`--vollsicherung`).
 
 **Access to the folders, implemented (#14).** A new installation takes the access to its folder and to the archive folder
 from all groups of users, before the first document is there. The user who installs, Windows and administrators keep it,

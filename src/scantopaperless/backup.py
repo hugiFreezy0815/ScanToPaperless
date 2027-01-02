@@ -1,11 +1,12 @@
-"""Backup of the installation and the filed documents with all earlier states, and the way back (#11).
+"""Backup of the installation and the filed documents with earlier states, and the way back (#11).
 
 Folder on the backup drive:
     Dateien/ab/abcdef….pdf      every content once, named after its SHA-256
     Staende/2027-01-31_180000.json      one file per backup: which path had which content
 
-A backup only adds files. A document that was damaged or encrypted on the computer therefore gets a new content, and the
-earlier states stay as they were. Everything can be read without this program.
+A document that was damaged or encrypted on the computer gets a new content, and the earlier states stay as they were.
+All states of the last days are kept, and of the time before that one per month. Everything can be read without this
+program.
 """
 
 import datetime as dt
@@ -14,8 +15,8 @@ import json
 import os
 import shutil
 import subprocess
-import tempfile
 from pathlib import Path, PurePosixPath
+from typing import NamedTuple
 
 import archive_location
 import folder_access
@@ -25,6 +26,11 @@ import ki_scan_db as database
 
 VERSION = 1
 FOLDER, CONTENTS, STATES, README = 'ScanToPaperless-Sicherung', 'Dateien', 'Staende', 'LIESMICH.txt'
+TEMPORARY = 'In-Arbeit'             # unfinished copies, emptied by each backup
+LOCK = 'backup.lock'                # one backup at a time; the installer takes it too
+KEEP_DAYS = 30
+UNUSUAL_COUNT, UNUSUAL_SHARE = 20, 0.1
+DOCUMENTS = (f'{archive_location.DEFAULT}/', '03_Originale/')
 LOCK_S = 600
 BLOCK = 1024 * 1024
 LOCATION = f'Programm/{archive_location.FILE}'
@@ -43,10 +49,35 @@ class BackupError(RuntimeError):
     """The text is for the user."""
 
 
+class BackupRunningError(BackupError):
+    """Another process is making a backup."""
+
+
+class Result(NamedTuple):
+    """`note` is a text for the user if the backup is complete, but something needs attention."""
+
+    path: Path
+    note: str
+
+
 # ---------------------------------------------------------------- backup
-def run(root, drive, progress=lambda done, total: None):
-    """Add the present state to the backup on `drive` and return its file. The program can be in use meanwhile."""
-    root, store = Path(root).resolve(), Path(drive) / FOLDER
+def run(root, drive, progress=lambda done, total: None, keep_all=False):
+    """Add the present state to the backup on `drive`. The program can be in use meanwhile.
+
+    Old states are removed afterwards, but not with `keep_all` or when unusually many documents changed.
+    """
+    root = Path(root).resolve()
+    lock = base._sperre_versuchen(root / 'Programm' / LOCK, anlegen=True)
+    if lock is None:
+        raise BackupRunningError('Es laeuft bereits eine Sicherung oder Installation.')
+    try:
+        return _run(root, drive, progress, keep_all)
+    finally:
+        base._sperre_loesen(lock)
+
+
+def _run(root, drive, progress, keep_all):
+    store = Path(drive) / FOLDER
     if text := target_problem(root, drive):
         raise BackupError(text)
     check = operation.startpruefung(root, abweichungen=False)
@@ -55,14 +86,16 @@ def run(root, drive, progress=lambda done, total: None):
         raise BackupError('Keine Sicherung: ' + '; '.join(reasons))
     last = newest(store)
     if last and last['installation'] != str(root):
-        raise BackupError(f'In {store} liegt die Sicherung einer anderen Installation ({last["installation"]}).')
+        raise BackupError(f'In {store} liegt die Sicherung einer anderen Installation ({last["installation"]}). '
+                          'Bitte einen anderen Ordner waehlen.')
     if not store.exists():
         store.mkdir()
         try:
             folder_access.restrict(store)       # before the first document is there
         except (OSError, subprocess.SubprocessError):
             pass        # for example a disk without access rights; the installer tells it
-    for name in (CONTENTS, STATES):
+    shutil.rmtree(store / TEMPORARY, ignore_errors=True)
+    for name in (CONTENTS, STATES, TEMPORARY):
         (store / name).mkdir(exist_ok=True)
     (store / README).write_text(README_TEXT, encoding='utf-8')
     known = last['files'] if last else {}
@@ -73,8 +106,46 @@ def run(root, drive, progress=lambda done, total: None):
         if database.path(root).is_file():
             files[f'Programm/{database.path(root).name}'] = _store_database(root, store)
         time = dt.datetime.now().astimezone().isoformat(timespec='seconds')
-        return _write_state(store, {'version': VERSION, 'build': base.BUILD, 'time': time, 'installation': str(root),
+        path = _write_state(store, {'version': VERSION, 'build': base.BUILD, 'time': time, 'installation': str(root),
                                     'archive': str(archive_location.folder(root)), 'files': files})
+    note = unusual_changes(last['files'], files) if last else ''
+    if not note and not keep_all:
+        try:
+            prune(store)
+        except (BackupError, OSError) as exc:
+            note = f'Die Sicherung ist vollstaendig, aber alte Staende wurden nicht aufgeraeumt: {exc}'
+    return Result(path, note)
+
+
+def unusual_changes(before, now):
+    """A text if many documents of the last backup are gone or have another content, as after an encryption."""
+    present = {entry['sha256'] for entry in now.values()}
+    documents = [entry for name, entry in before.items()
+                 if name.startswith(DOCUMENTS) and name.lower().endswith('.pdf')]
+    gone = sum(entry['sha256'] not in present for entry in documents)
+    if gone < UNUSUAL_COUNT or gone < UNUSUAL_SHARE * len(documents):
+        return ''
+    return (f'{gone} von {len(documents)} Dokumenten sind seit der letzten Sicherung geaendert oder verschwunden. '
+            'Falls das nicht beabsichtigt war, den PC nicht weiter benutzen. '
+            'Die frueheren Staende sind noch in der Sicherung.')
+
+
+def prune(store):
+    """Remove old states and the contents that no other state needs. Never after finding a state that is damaged."""
+    kept, needed, months = [], set(), set()
+    limit = (dt.datetime.now() - dt.timedelta(days=KEEP_DAYS)).strftime('%Y-%m-%d')
+    found = states(store)
+    for path in found:
+        if path.name >= limit or path.name[:7] not in months:
+            kept.append(path)
+            needed |= {_content(store, name, entry['sha256']) for name, entry in read_state(path)['files'].items()}
+        months.add(path.name[:7])
+    for path in found:
+        if path not in kept:
+            path.unlink()
+    for path in (store / CONTENTS).glob('*/*'):
+        if path not in needed:
+            path.unlink()
 
 
 def target_problem(root, drive):
@@ -131,8 +202,7 @@ def _is_stored(store, name, entry):
 
 def _store(path, store, name):
     """Copy one file into the store, if its content is new. The copy is read again before it counts."""
-    handle, temporary = tempfile.mkstemp(dir=store / CONTENTS, suffix='.tmp')
-    os.close(handle)
+    temporary = store / TEMPORARY / 'copy'
     try:
         sha, size = _copy(path, temporary)
         entry = {'sha256': sha, 'size': size}
@@ -144,7 +214,7 @@ def _store(path, store, name):
             os.replace(temporary, target)
         return entry
     finally:
-        Path(temporary).unlink(missing_ok=True)
+        temporary.unlink(missing_ok=True)
 
 
 def _copy(source, target):
@@ -161,9 +231,10 @@ def _copy(source, target):
 
 
 def _store_database(root, store):
-    with tempfile.TemporaryDirectory(dir=store) as folder:
-        copy = database.backup(root, 'sicherung', dest=folder)
-        return {**_store(copy, store, copy.name), 'time_ns': copy.stat().st_mtime_ns}
+    copy = database.backup(root, 'sicherung', dest=store / TEMPORARY)
+    entry = {**_store(copy, store, copy.name), 'time_ns': copy.stat().st_mtime_ns}
+    copy.unlink()
+    return entry
 
 
 # ---------------------------------------------------------------- states

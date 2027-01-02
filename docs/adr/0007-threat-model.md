@@ -30,7 +30,7 @@ Inputs: own scans and PDFs downloaded from portals (bank, insurer, authorities).
 | T6 | Malicious or oversized PDF (crash, hang, memory) | Timeouts on AI calls | Review above 200 MB, 500 pages or 100 megapixels and after 60 s per page or 2 h of text recognition and analysis; a separate process tries out every PDF first. Open (#14): the program still opens the PDF itself afterwards |
 | T7 | JavaScript, launch actions, embedded files | Not executed by PyMuPDF | Explicitly ignored and never extracted (#4) |
 | T8 | Signature lost or document altered | Original secured; corrections refuse signed PDFs | Byte copy plus incremental metadata (ADR-0003) |
-| T9 | Disk failure, theft, fire | Daily database backup with rotation; backup of everything with all earlier states on another drive, by hand so far (`backup.py`) | 3-2-1 backup, off-site copy, BitLocker on H: and backups (#11) |
+| T9 | Disk failure, theft, fire | Daily database backup with rotation; daily backup of everything with earlier states on each connected backup drive, and a warning if one is missing (`backup.py`, `backup_plan.py`) | 3-2-1 backup, off-site copy, BitLocker on H: and backups (#11) |
 | T10 | Ransomware encrypts archive and backup | – | Versioned backups, one copy not permanently connected (#11) |
 | T11 | Compromised dependency, language file, model or installer | `pymupdf` pinned | Hash-pinned dependencies, verified downloads, Actions pinned by SHA, model digest, signed hash manifest for packages (#14) |
 | T12 | Other local process uses the unauthenticated Ollama API | Loopback only | Accepted risk for a single-user PC; documented |

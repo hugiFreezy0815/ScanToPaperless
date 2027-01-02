@@ -76,7 +76,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_v473` | 641 | V4.7.3 pipeline; its helpers moved to `ki_scan` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_v46` | 210 | V4.6 pipeline; folder choice and `create_json()` moved to `ki_scan`, date and title helpers to `ki_scan_naming` | **Removed** (step 3b); folder choice superseded by #8 | K24-3, #8 |
 | `ki_scan_v45` | 269 | V4.5 pipeline; `publish()` (exclusive create, same-volume rename, never overwrite; Windows only) and the log moved to `ki_scan`, the XMP namespace to `ki_scan_base` | **Removed** (step 3b); reuse the `publish()` semantics in the V5 archive module | K24-3, #4 |
-| `ki_scan_control` | 539 | Manual Windows starter: watcher, stop, status, resume, reset | **Reuse** | – |
+| `ki_scan_control` | 544 | Manual Windows starter: watcher, stop, status, resume, reset | **Reuse** | – |
 | `ki_scan_progress` | 175 | Progress display, AI call measurement | **Reuse** | #3 |
 
 ### 3.2 Recognition
@@ -123,7 +123,9 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `local_environment` | 59 | Checks the drive of the documents, and that only this PC can reach the local AI | **Reuse** | #14 |
 | `log_files` | 50 | Log of each day, with a limit for its size and age | **Reuse** | #14 |
 | `folder_access` | 78 | Who can open the folders with the documents; used by the installer | **Reuse** | #14 |
-| `backup` | 271 | Backup with all earlier states on another drive, and the way back into empty folders | **Reuse**; the older full backup in `ki_scan_betrieb` goes | #11 |
+| `backup` | 342 | Backup with all earlier states on another drive, and the way back into empty folders | **Reuse**; the older full backup in `ki_scan_betrieb` goes | #11 |
+| `backup_plan` | 193 | Backup drives from a configuration file, daily backup in a process of its own, warnings | **Reuse** | #11 |
+| `backup_gui` | 145 | State of the backups and the window for their drives | **Reuse** | #11 |
 | `date_rule_gui` | 52 | Its dialogs, opened from the review and the list of rules | **Reuse** | #9 |
 | `rule_scope` | 39 | Which documents a rule is for, also after a rename | **Reuse** | #9 |
 | `rule_dialogs` | 35 | Second confirmation, for all kinds of rules | **Reuse** | #9 |
@@ -165,7 +167,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
-| `ki_scan_gui` | 835 | Tkinter window: status, review, supplements, names, senders and folders, undo, settings | **Change:** review screen per #9, category confirmation list | #9 |
+| `ki_scan_gui` | 838 | Tkinter window: status, review, supplements, names, senders and folders, undo, settings | **Change:** review screen per #9, category confirmation list | #9 |
 | `ki_scan_gui_archive` | 1161 | Archive view **with search**, categories, settings forms | **Change:** remove search view; category list editing | #6, #9 |
 | `ki_scan_gui_reanalysis` | 794 | Archive re-analysis, database maintenance | **Reuse** | #11, #15 |
 | `ki_scan_actions` | 880 | Correction transactions, review processing, undo with conflict detection | **Reuse** | #9 |

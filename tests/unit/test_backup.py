@@ -6,6 +6,7 @@ Usage (from the repository root): python -B -m unittest discover -s tests/unit
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import hashlib
 import importlib
 import io
@@ -88,7 +89,7 @@ class BackupTest(location_tests.Base):
 
     def test_earlier_state_survives_damage_on_the_computer(self) -> None:
         pdf = self.document('a.pdf', b'good')
-        first = self.backup.run(self.root, self.drive)
+        first = self.backup.run(self.root, self.drive).path
         before = {path: path.read_bytes() for path in self.contents()}
         pdf.write_bytes(b'encrypted by someone')
         self.document('b.pdf', b'new')
@@ -130,7 +131,7 @@ class BackupTest(location_tests.Base):
 
     def test_readable_without_the_program(self) -> None:
         self.document('a.pdf', b'one')
-        state = json.loads(self.backup.run(self.root, self.drive).read_text(encoding='utf-8'))
+        state = json.loads(self.backup.run(self.root, self.drive).path.read_text(encoding='utf-8'))
         sha = state['files']['01_Fertig/Muster AG/a.pdf']['sha256']
         self.assertEqual(sha, hashlib.sha256(b'one').hexdigest())
         self.assertEqual((self.store / 'Dateien' / sha[:2] / f'{sha}.pdf').read_bytes(), b'one')
@@ -153,7 +154,7 @@ class BackupTest(location_tests.Base):
     # ------------------------------------------------------------ problems of the backup
     def test_interrupted_backup_leaves_the_last_state(self) -> None:
         self.document('a.pdf', b'one')
-        first = self.backup.run(self.root, self.drive)
+        first = self.backup.run(self.root, self.drive).path
         self.document('b.pdf', b'two')
         with patch.object(self.backup, '_write_state', side_effect=OSError), self.assertRaises(OSError):
             self.backup.run(self.root, self.drive)
@@ -161,7 +162,7 @@ class BackupTest(location_tests.Base):
             self.document('c.pdf', b'three')
             self.backup.run(self.root, self.drive)
         self.assertEqual(self.backup.states(self.store), [first])
-        self.assertEqual([path for path in self.contents() if path.suffix == '.tmp'], [])
+        self.assertEqual(list((self.store / self.backup.TEMPORARY).iterdir()), [])
 
     def test_faulty_copy_does_not_count(self) -> None:
         self.document('a.pdf', b'one')
@@ -179,7 +180,7 @@ class BackupTest(location_tests.Base):
                 pdf.rename(pdf.with_name('b.pdf'))
             return real(path, *rest)
         with patch.object(self.backup, '_store', move):
-            state = self.backup.read_state(self.backup.run(self.root, self.drive))
+            state = self.backup.read_state(self.backup.run(self.root, self.drive).path)
         found = [name for name in state['files'] if name.startswith('01_Fertig/Muster')]
         self.assertEqual(found, ['01_Fertig/Muster AG/b.pdf'])
 
@@ -200,12 +201,80 @@ class BackupTest(location_tests.Base):
         self.assertEqual(self.backup.states(self.store), [])
 
     def test_backup_of_another_installation_is_not_mixed(self) -> None:
-        path = self.backup.run(self.root, self.drive)
+        path = self.backup.run(self.root, self.drive).path
         state = self.backup.read_state(path)
         path.unlink()
         self.backup._write_state(self.store, {**state, 'installation': 'H:\\other'})
         with self.assertRaisesRegex(self.backup.BackupError, 'anderen Installation'):
             self.backup.run(self.root, self.drive)
+
+    def test_only_one_backup_at_a_time(self) -> None:
+        def second(*_: Any) -> None:
+            with self.assertRaises(self.backup.BackupRunningError):
+                self.backup.run(self.root, self.drive)
+            with self.assertRaisesRegex(self.installer.InstallError, 'Sicherung laeuft'), \
+                    self.installer.Guard(self.root / 'Programm', 'test'):
+                self.fail('the installer must not replace files now')
+        self.document('a.pdf', b'one')
+        self.backup.run(self.root, self.drive, second)
+        with self.installer.Guard(self.root / 'Programm', 'test'), \
+                self.assertRaises(self.backup.BackupRunningError):
+            self.backup.run(self.root, self.drive)
+        self.assertEqual(len(self.backup.states(self.store)), 1)
+
+    # ------------------------------------------------------------ old states
+    def state(self, day: str, *contents: bytes) -> Path:
+        """A backup of an earlier day with these documents."""
+        for path in self.documents.rglob('*.pdf'):
+            path.unlink()
+        for content in contents:
+            self.document(f'{content.decode()}.pdf', content)
+        path = self.backup.run(self.root, self.drive, keep_all=True).path
+        return path.rename(path.with_name(f'{day}_120000_000000.json'))
+
+    def stored(self) -> set[bytes]:
+        return {path.read_bytes() for path in self.contents() if path.suffix == '.pdf'}
+
+    def test_old_states_are_thinned_out(self) -> None:
+        today = dt.date.today()
+        days = ['2020-01-05', '2020-01-20', '2020-02-03', *(str(today - dt.timedelta(days=n)) for n in (20, 2, 1))]
+        for number, day in enumerate(days):
+            self.state(day, b'always', b'only%d' % number)
+        self.backup.run(self.root, self.drive)
+        self.assertEqual([path.name[:10] for path in self.backup.states(self.store)],
+                         [str(today), *reversed(days[1:])])     # of January 2020 only the last one
+        self.assertEqual(self.stored(), {b'always', *(b'only%d' % number for number in range(1, len(days)))})
+        _, archive, problems = self.restored('2020-01-20_120000_000000')
+        self.assertEqual((problems, {p.read_bytes() for p in archive.rglob('*.pdf')}), ([], {b'always', b'only1'}))
+
+    def test_nothing_is_removed_if_a_state_is_damaged(self) -> None:
+        self.state('2020-01-05', b'a')
+        self.state('2020-01-20', b'b').write_text('{', encoding='utf-8')
+        self.state('2020-02-20', b'c')
+        self.assertIn('nicht aufgeraeumt', self.backup.run(self.root, self.drive).note)
+        self.assertEqual(len(self.backup.states(self.store)), 4)
+        self.assertEqual(self.stored(), {b'a', b'b', b'c'})
+
+    def test_many_changed_documents_are_reported_and_nothing_is_removed(self) -> None:
+        names = [b'd%d' % number for number in range(40)]
+        self.state('2020-01-05', *names)
+        self.state('2020-01-20', *names)
+        for path in sorted(self.documents.rglob('*.pdf'))[:20]:
+            path.write_bytes(path.read_bytes() + b' encrypted')
+        self.assertIn('20 von 40 Dokumenten', self.backup.run(self.root, self.drive).note)
+        self.assertEqual(len(self.backup.states(self.store)), 3)
+
+    def test_moved_and_few_changed_documents_are_normal(self) -> None:
+        before = {f'01_Fertig/{number}.pdf': {'sha256': str(number)} for number in range(300)}
+        moved = {f'01_Fertig/new/{number}.pdf': {'sha256': str(number)} for number in range(300)}
+        self.assertEqual(self.backup.unusual_changes(before, moved), '')
+        few = dict(list(before.items())[29:])
+        self.assertEqual(self.backup.unusual_changes(before, few), '')
+        self.assertIn('30 von 300', self.backup.unusual_changes(before, dict(list(before.items())[30:])))
+        small = dict(list(before.items())[:19])
+        self.assertEqual(self.backup.unusual_changes(small, {}), '')
+        other = {f'Programm/{number}.pdf': {'sha256': str(number)} for number in range(99)}
+        self.assertEqual(self.backup.unusual_changes(other, {}), '')
 
     # ------------------------------------------------------------ problems of the way back
     def test_missing_and_damaged_files_are_reported(self) -> None:
@@ -250,7 +319,7 @@ class BackupTest(location_tests.Base):
 
     def test_damaged_state_is_refused_and_an_older_one_used_for_the_next_backup(self) -> None:
         self.document('a.pdf', b'one')
-        first, second = (self.backup.run(self.root, self.drive) for _ in range(2))
+        first, second = (self.backup.run(self.root, self.drive).path for _ in range(2))
         text = second.read_text(encoding='utf-8')
         for damaged, message in (('{', 'nicht lesbar'), ('[]', 'nicht lesbar'),
                                  (text.replace('a.pdf', 'z.pdf'), 'beschaedigt'),

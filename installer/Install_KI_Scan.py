@@ -72,7 +72,8 @@ NEW_FILES = ['ki_scan_base.py', 'ki_scan_ocr.py', 'ki_scan_model.py', 'ki_scan_r
              'filing_decision.py', 'hidden_text.py', 'set_aside.py',
              'set_aside_gui.py', 'category_review.py', 'category_review_gui.py', 'archive_routing.py', 'ki_scan_date.py',
              'name_pattern.py', 'name_pattern_gui.py', 'rule_scope.py', 'rule_dialogs.py', 'date_rule.py', 'date_rule_gui.py', 'date_checks.py',
-             'configuration.py', 'model_versions.py', 'local_environment.py', 'log_files.py', 'folder_access.py', 'backup.py',
+             'configuration.py', 'model_versions.py', 'local_environment.py', 'log_files.py', 'folder_access.py', 'backup.py', 'backup_plan.py',
+             'backup_gui.py',
              'rule_changes.py', 'rule_list_gui.py', 'review_fields.py', 'review_gui.py', 'page_preview.py',
              'sender_names.py', 'sender_names_gui.py']
 # Shipped by an earlier build of V5, no longer needed. An update removes them, a rollback brings them back.
@@ -706,7 +707,7 @@ class Guard:
     - liegt installation.lock (V4.8.0-Programme pruefen sie unter der Schreibsperre und schreiben nicht),
     - liegt processing.pending.json mit Installationsvermerk (V4.7.3 verweigert den Start auch nach hartem Abbruch).
     Nach hartem Abbruch bleiben Sperrdatei, Vermerk und Zustandsdatei bestehen, bis --zuruecksetzen laeuft."""
-    LOCKS = ('watcher.lock', 'schreiben.lock')
+    LOCKS = ('watcher.lock', 'backup.lock', 'schreiben.lock')
 
     def __init__(self, prog, purpose, existed=None):
         self.prog, self.purpose, self.handles = prog, purpose, {}
@@ -718,6 +719,11 @@ class Guard:
             self._cleanup()
             raise InstallError('KI-Scan laeuft (Watcher-Sperre belegt). Zuerst beenden.')
         self.handles['watcher.lock'] = w
+        b = _lock_file(self.prog / 'backup.lock', 0)      # it reads the files that are replaced now
+        if b is None:
+            self._release()
+            raise InstallError('Eine Sicherung laeuft. Bitte warten, bis sie fertig ist, und erneut starten.')
+        self.handles['backup.lock'] = b
         s = _lock_file(self.prog / 'schreiben.lock', WRITE_WAIT_S)
         if s is None:
             self._release()
@@ -1261,12 +1267,13 @@ def back_up(root, drive):
     refuse_older(root)
     location()                  # makes the modules below known
     import backup
+    import backup_plan
     try:
-        path = backup.run(root, drive, _progress)
+        path, warning = backup_plan.back_up(root, drive, _progress)
     except (OSError, RuntimeError) as exc:
         raise InstallError(str(exc)) from exc
     print(f'Sicherung erstellt und geprueft: {path}')
-    for note in access_notes((drive / backup.FOLDER,)):
+    for note in ([warning] if warning else []) + access_notes((drive / backup.FOLDER,)):
         print('Hinweis:', note)
     return 0
 
