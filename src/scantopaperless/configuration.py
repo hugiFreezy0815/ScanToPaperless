@@ -36,11 +36,13 @@ SCHEMAS = {
         'routen': _objects({**CATEGORY, 'pfad': {'type': 'array', 'minItems': 1, 'items': TEXT}}, ['pfad']),
         'anpassungen': _objects({**CATEGORY, 'ordner': TEXT})}},
     naming.PROFILE_FILE: {'type': 'object', 'properties': {
-        'lohnabrechnung': {'type': 'boolean'}, name_template.KEY: TEXT, name_template.LIMIT_KEY: {'type': 'integer'}}},
+        'lohnabrechnung': {'type': 'boolean'}, name_template.KEY: TEXT}},
     naming.SHORT_FILE: {'type': 'object', 'properties': {'eintraege': TEXTS}},
     naming.ABBREV_FILE: {'type': 'object', 'properties': {
         'eintraege': TEXTS, 'freigegeben': {'type': 'object', 'additionalProperties': {'type': 'boolean'}}}},
 }
+# Read again for each file name, so a change during a run already applies to the next document.
+FOR_NAMES = (naming.PROFILE_FILE, naming.SHORT_FILE, naming.ABBREV_FILE)
 
 
 class ConfigurationError(ValueError):
@@ -58,14 +60,43 @@ class Version:
 def current(root):
     """The version in use. Raises an error that names the file if one of them is not valid."""
     root = Path(root)
-    files = {name: _read(root, name) for name in SCHEMAS if (root / 'Programm' / name).exists()}
-    content = json.dumps({
-        'year_folder': sender_folders.year_folder(root),
-        'settings': base.load_settings(root),
-        'categories': archive_routing.load(root / 'Programm' / 'kategorien.json'),
-        'document_types': document_types.read(root).data,
-        **files}, ensure_ascii=False, sort_keys=True)
+    parts = {
+        'settings': _checked(base.SETTINGS_FILE, base.load_settings, root),
+        'categories': _checked('kategorien.json', archive_routing.load, root / 'Programm' / 'kategorien.json'),
+        'document_types': _checked(document_types.FILE, document_types.read, root).data,
+        **_files(root, [categories.USER_FILE])}
+    _checked(categories.USER_FILE, _check_merged, root, parts['categories'])
+    return _version({**parts, **_name_parts(root)})
+
+
+def for_names(root, used):
+    """The version for a file name that is made now, if the analysis used the version `used`."""
+    parts = {key: part for key, part in json.loads(used.content).items() if key not in FOR_NAMES}
+    return _version({**parts, **_name_parts(Path(root))})
+
+
+def _version(parts):
+    content = json.dumps(parts, ensure_ascii=False, sort_keys=True)
     return Version(hashlib.sha256(content.encode()).hexdigest()[:12], content)
+
+
+def _name_parts(root):
+    return {'year_folder': _checked(sender_folders.FILE, sender_folders.year_folder, root), **_files(root, FOR_NAMES)}
+
+
+def _files(root, names):
+    return {name: _read(root, name) for name in names if (root / 'Programm' / name).exists()}
+
+
+def _checked(name, function, *args):
+    try:
+        return function(*args)
+    except document_types.DocumentTypesError as exc:     # names the file and the way to repair it
+        raise ConfigurationError(str(exc)) from exc
+    except (OSError, ValueError, RuntimeError) as exc:
+        cause = exc.__cause__ if isinstance(exc, archive_routing.ArchiveError) else None
+        detail = _place(cause) if isinstance(cause, jsonschema.ValidationError) else str(cause or exc)[:200]
+        raise _error(name, detail) from exc
 
 
 def _read(root, name):
@@ -76,12 +107,17 @@ def _read(root, name):
             _check_categories(data)
         if name == naming.PROFILE_FILE:
             _check_names(data)
+        if name == naming.SHORT_FILE:
+            _check_short_names(data)
     except jsonschema.ValidationError as exc:
-        where = '/'.join(str(part) for part in exc.absolute_path) or 'Aufbau'
-        raise _error(name, f'{where}: {exc.message[:200]}') from exc
+        raise _error(name, _place(exc)) from exc
     except (OSError, ValueError) as exc:
         raise _error(name, str(exc)[:200]) from exc
     return data
+
+
+def _place(exc):
+    return f"{'/'.join(str(part) for part in exc.absolute_path) or 'Aufbau'}: {exc.message[:200]}"
 
 
 def _check_categories(data):
@@ -92,13 +128,37 @@ def _check_categories(data):
             archive_routing.two_levels(entry['pfad'])
         except ValueError as exc:
             raise ValueError(f'Kategorie "{key}" hat eine ungueltige ID oder einen ungueltigen Namen') from exc
+    for key, entry in data.get('anpassungen', {}).items():
+        try:
+            if name := entry.get('ordner'):
+                archive_routing.two_levels([name])
+        except ValueError as exc:
+            raise ValueError(f'Der neue Name der Kategorie "{key}" ist ungueltig') from exc
+
+
+def _check_merged(root, standard):
+    """A category that was merged needs an existing one in its place, or its documents would have none."""
+    config = categories.effective_config(root, standard)
+    for key, target in config['_ersetzt'].items():
+        if target not in config['routes']:
+            raise ValueError(f'Kategorie "{key}" ist mit der unbekannten Kategorie "{target}" zusammengefuehrt')
+
+
+def _check_short_names(data):
+    """Two senders with the same short name are allowed here: their documents go to review."""
+    for sender, short in data.get('eintraege', {}).items():
+        try:
+            naming.clean(short, 10_000)
+        except ValueError as exc:
+            raise ValueError(f'Kurzname leer: {sender}') from exc
 
 
 def _check_names(data):
     if text := name_template.problem(data.get(name_template.KEY, name_template.DEFAULT)):
         raise ValueError(f'{name_template.KEY}: {text}')
     shortest, longest = name_template.SHORTEST_LIMIT, name_template.LONGEST_LIMIT
-    if not shortest <= data.get(name_template.LIMIT_KEY, longest) <= longest:
+    limit = data.get(name_template.LIMIT_KEY, longest)
+    if type(limit) is not int or not shortest <= limit <= longest:
         raise ValueError(f'{name_template.LIMIT_KEY}: {shortest} bis {longest}')
 
 

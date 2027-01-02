@@ -23,6 +23,7 @@ from rule_list_gui import RuleList
 from name_template_gui import NameTemplateRow
 from page_preview import PagePreview
 from review_gui import ReviewTab
+import configuration
 import name_template
 import archive_location
 import ki_scan_actions as actions
@@ -362,6 +363,10 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
     def start(self):
         if base.install_locked(ROOT):
             return self.error('Installation laeuft')
+        try:
+            configuration.current(ROOT)     # the console window would close before the reason can be read
+        except configuration.ConfigurationError as exc:
+            return self.error(exc)
         self.watcher = run_control()
 
     def stop(self):
