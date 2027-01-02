@@ -307,6 +307,9 @@ def identity_large(pages, call, progress, partial, trace=None, ocr='normal', kno
 
 
 # ---------------------------------------------------------------- Datum
+FIRST_YEAR = 1950       # earlier years are not the date of a document
+
+
 def year_ok(y, lowest=1900):
     return lowest <= y <= dt.date.today().year + 1
 
@@ -415,7 +418,7 @@ def full_date(rest):
                 d = dt.date(int(g['y']), mon, int(g['d']))
             except ValueError:
                 return None
-            return d.isoformat() if year_ok(d.year, 1950) and d <= dt.date.today() else None
+            return d.isoformat() if year_ok(d.year, FIRST_YEAR) else None
     return None
 
 
@@ -424,9 +427,11 @@ def full_date(rest):
 ROLE_HINTS = (
     ('ausstellung', LABELS + ('verfugt am', 'erstellt fur', 'ausgestellt am')),
     ('zahlungsfrist', ('zahlbar bis', 'zahlbar innert', 'zahlungsfrist', 'faellig', 'fallig', 'falligkeit', 'spatestens', 'verfall',
-                       'due date', 'echeance', 'scadenza', 'bitte bis')),
-    ('beginn', ('vertragsbeginn', 'versicherungsbeginn', 'mietbeginn', 'gultig ab', 'gueltig ab', 'in kraft ab')),
-    ('ablauf', ('gultig bis', 'gueltig bis', 'ablauf', 'vertragsende', 'laufzeit bis', 'endet am', 'ablaufdatum')),
+                       'due date', 'echeance', 'scadenza', 'bitte bis', 'zu bezahlen bis', 'bezahlen bis', 'zu zahlen bis', 'einzahlung bis')),
+    ('beginn', ('vertragsbeginn', 'versicherungsbeginn', 'mietbeginn', 'gultig ab', 'gueltig ab', 'in kraft ab',
+                'gultig vom', 'gueltig vom', 'vertragsdauer', 'vertragslaufzeit', 'versicherungsdauer', 'mietdauer')),
+    ('ablauf', ('gultig bis', 'gueltig bis', 'ablauf', 'vertragsende', 'laufzeit bis', 'endet am', 'ablaufdatum',
+                'kundigungstermin', 'kuendigungstermin')),
     ('periode', ('steuerjahr', 'steuerperiode', 'veranlagungsjahr', 'periode', 'zeitraum', 'abrechnungsperiode')),
     ('druck', ('druckdatum', 'gedruckt am', 'ausgedruckt')),
     ('beilage', ('beilage', 'anhang', 'kopie vom')),
@@ -446,6 +451,8 @@ DATE_CODES = {
     'DATUM_INVENTAR_ZU_GROSS': 'zu viele Datumsangaben fuer eine sichere Auswahl',
     'DATUM_REGEL_UNKLAR': 'hinter der Beschriftung der Datumsregel steht kein eindeutiges Datum',
     'DATUM_IN_ZUKUNFT': 'gewaehltes Datum liegt in der Zukunft',
+    'DATUM_JAHR_ZWEISTELLIG': 'das Jahr des Dokumentdatums hat nur zwei Ziffern',
+    'DATUM_ANDERE_BEDEUTUNG': 'gewaehltes Datum ist laut Beschriftung eine Frist, ein Geburtsdatum oder ein Vertragsbeginn',
     'DATUM_ANTWORT_UNGUELTIG': 'ungueltige Antwort des Modells',
     'DATUM_TECHNISCHER_FEHLER': 'technischer Fehler bei der Datumssuche',
     'DATUM_KEINE_NEUE_INFORMATION': '27b nicht befragt: gleiche Kandidaten, kein neuer Beleg',
@@ -555,7 +562,7 @@ def _ort_datum(line):
     return m
 
 
-def _labelled_dates(text):
+def labelled_dates(text):
     """Beschriftete Ausstellungsdaten einer Seite: (Wert, Zeile, Beleg, Art). Gleiche Zeile, Beschriftung auf der
     direkt vorangehenden nicht leeren Zeile oder gleiche Tabellenspalte; dazu 'Ort, Datum'-Zeilen.
     R19: zwischen Beschriftung und Wert hoechstens LABEL_MAX_GAP Leerzeilen; mehrdeutige Beschriftung -> Wert None."""
@@ -633,7 +640,7 @@ def rule_date(pages, options, progress=quiet, alt_pages=None):
     uebernommen (confirm_rule_date). K5-01: weicht die andere OCR-Lesart bei derselben Beschriftung ab, kein Kandidat
     (Grund DATUM_OCR_KONFLIKT)."""
     for page in range(1, min(2, len(pages)) + 1):
-        found = _labelled_dates(pages[page - 1])
+        found = labelled_dates(pages[page - 1])
         values = {v for v, *_ in found}
         if None in values or len(values) > 1:  # R19: mehrdeutige Beschriftung oder mehrere Werte -> keine Regel
             progress(phase='date_rule_ambiguous', page=page, candidates=len(values))
@@ -641,7 +648,7 @@ def rule_date(pages, options, progress=quiet, alt_pages=None):
         if values:
             value = values.pop()
             if alt_pages and page <= len(alt_pages) and alt_pages[page - 1].strip():
-                other = {v for v, *_ in _labelled_dates(alt_pages[page - 1])} - {None}
+                other = {v for v, *_ in labelled_dates(alt_pages[page - 1])} - {None}
                 if other and value not in other:
                     # K7: kein Regeltreffer, aber auch kein Abbruch: Auswahl wie V4.7.3 durch das Modell; die
                     # abweichende Lesart sperrt danach die automatische Ablage (R02, ocr_gate)
@@ -726,7 +733,7 @@ def date_corroboration(chosen, options, pages, role):
     attach = {p: attachment_page(pages[p - 1]) for p in range(1, len(pages) + 1)}
     if attach.get(chosen['page']):
         return False, codes + ['datum_in_beilage']
-    labelled = {p: {v for v, *_ in _labelled_dates(pages[p - 1])} - {None} for p in range(1, len(pages) + 1)}
+    labelled = {p: {v for v, *_ in labelled_dates(pages[p - 1])} - {None} for p in range(1, len(pages) + 1)}
     others = [o for o in options if o['precision'] == 'day' and o['value'] != chosen['value']]
     issue_like = lambda o: o.get('hinweis') == 'ausstellung' or o['value'] in labelled.get(o['page'], set())
     main_other = [o for o in others if not attach.get(o['page'])]
@@ -757,9 +764,6 @@ def date_pass(pages, index, model, call, progress, options, focus=False, all_opt
         if not answer['selection'] or answer['role'] not in ROLES:
             return pending('DATUM_ROLLE_MEHRDEUTIG', datum_abgelehnt={'grund': 'KEINE_AUSWAHL', 'modell': model})
         chosen = next(x for x in pool if x['id'] == answer['selection'])
-        y, m, d = map(int, chosen['value'].split('-'))
-        if dt.date(y, m or 1, d or 1) > dt.date.today():
-            return pending('DATUM_IN_ZUKUNFT', datum_abgelehnt={'wert': chosen['value'], 'grund': 'IN_ZUKUNFT', 'modell': model})
         check = base.invoke(call, model, DATE_RULES + ' Kritische Gegenpruefung: Ist das ausgewaehlte Datum wirklich die '
                             'genannte Rolle des Hauptdokuments und hat es Vorrang vor Alternativen?',
                             {'index': ident, 'choice': answer, 'options': _model_options(options, focus)},
@@ -879,9 +883,6 @@ def date_search(pages, index, model, call, progress, use_rule=True, alt_pages=No
     if len({(x['value'], x['role']) for x in best}) != 1:
         return pending('DATUM_ROLLE_MEHRDEUTIG')
     chosen = best[0]
-    y, m, d = map(int, chosen['value'].split('-'))
-    if dt.date(y, m or 1, d or 1) > dt.date.today():
-        return pending('DATUM_IN_ZUKUNFT')
     try:
         for start in range(0, len(options), 20):
             a = base.invoke(call, model, DATE_RULES + ' Pruefe den belegten Kandidaten gegen dieses Teilinventar. neutral wenn keine '
@@ -1319,19 +1320,21 @@ def finish_identity(item, idx, used, scope, visual, registry, call, progress):
                                  '); einmalig bestaetigen: gleich oder getrennt')
 
 
-NO_NEW_INFO = ('DATUM_KEINE_KANDIDATEN', 'DATUM_NUR_ZWEITE_LESART', 'DATUM_OCR_KONFLIKT', 'DATUM_REGEL_UNKLAR')
+NO_NEW_INFO = ('DATUM_KEINE_KANDIDATEN', 'DATUM_NUR_ZWEITE_LESART', 'DATUM_OCR_KONFLIKT', 'DATUM_REGEL_UNKLAR',
+               'DATUM_JAHR_ZWEISTELLIG')
 # Datumsgruende ohne Eskalation auf das 27b: am unveraenderten Material kann ein groesseres Modell nichts belegen
 # (keine Kandidaten, nur andere Lesart, Lesarten-Konflikt), ein technischer Fehler ist keine Modellfrage.
 # Das Dokument wird mit offenem Datum abgelegt; die Ergaenzungsliste fragt gezielt nach.
 NO_DATE_ESCALATION = NO_NEW_INFO + ('DATUM_TECHNISCHER_FEHLER',)
 
 
-def run_date(item, model, call, progress, use_rule, limited=True, confirmed=None):
+def run_date(item, model, call, progress, use_rule, limited=True, confirmed=None, check=None):
     """K5-01: strukturierte Grundcodes statt pauschalem DATE_PENDING. Das 27b wird nicht mit unveraendertem Material
     befragt, wenn das 9b ohne Modellentscheidung scheiterte (keine Kandidaten, nur zweite Lesart, OCR-Konflikt):
     dort kann ein groesseres Modell nichts belegen; die Entscheidung gehoert dem Benutzer (Ergaenzungsliste).
     `confirmed` (#9): the date rules of the user. If one is for this document, its date counts and the AI is not asked.
-    If the rule gives no clear date, the date of the AI is only a proposal."""
+    If the rule gives no clear date, the date of the AI is only a proposal.
+    `check` (#6): takes the result and the pages, and returns the result or why the date stays open."""
     idx = item['row']['index']
     if model == LARGE and idx.get('date_grund') in NO_DATE_ESCALATION and idx.get('date_status') != 'DATE_VALID' \
             and item.get('date_material') == _material(item):
@@ -1340,10 +1343,14 @@ def run_date(item, model, call, progress, use_rule, limited=True, confirmed=None
     search = date_search_limited if limited else date_search
     try:
         by_rule = confirmed(idx, item['pages'], item.get('alt_pages')) if confirmed else None
+        if by_rule and check:
+            by_rule = check(by_rule, item['pages'])
         if by_rule and by_rule['date_status'] == 'DATE_VALID':
             date = by_rule
         else:
             date = search(item['pages'], idx, model, call, progress, use_rule, alt_pages=item.get('alt_pages'), focus=(model == LARGE))
+            if check:
+                date = check(date, item['pages'])
         if by_rule and by_rule['date_status'] != 'DATE_VALID':
             proposal = {'datum_vorschlag': {'wert': date['datum'], 'seite': date['date_page'], 'zeile': date.get('date_line'),
                                             'lesart': ''}} if date['date_status'] == 'DATE_VALID' else \
@@ -1641,7 +1648,7 @@ def stage_small(item, config, call, registry, progress, settings=None, memory=No
         refresh_status(item)
         return
     run_date(item, SMALL, call, progress, True, limited=settings.get('datum_27b_versuche', 'unbegrenzt') != 'unbegrenzt',
-             confirmed=config.get('_date_rules'))
+             confirmed=config.get('_date_rules'), check=config.get('_date_check'))
     if item['row']['index']['date_status'] != 'DATE_VALID':
         grund = item['row']['index'].get('date_grund')
         if grund in NO_DATE_ESCALATION:  # R-Datum: keine 27b-Runde ohne neue Information bzw. bei technischem Fehler
@@ -1703,11 +1710,11 @@ def stage_large(item, path, config, call, registry, progress, settings=None, mem
             item['todo'] = set()
             refresh_status(item)
             return
-        run_date(item, LARGE, call, progress, True, limited=limited, confirmed=config.get('_date_rules'))
+        run_date(item, LARGE, call, progress, True, limited=limited, confirmed=config.get('_date_rules'), check=config.get('_date_check'))
         run_category(item, config, LARGE, call, progress, memory)
     else:
         if 'date' in todo:
-            run_date(item, LARGE, call, progress, True, limited=limited, confirmed=config.get('_date_rules'))
+            run_date(item, LARGE, call, progress, True, limited=limited, confirmed=config.get('_date_rules'), check=config.get('_date_check'))
         if 'category' in todo:
             run_category(item, config, LARGE, call, progress, memory)
     item['todo'] = set()

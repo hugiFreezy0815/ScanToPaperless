@@ -63,6 +63,7 @@ DEFAULTS = {
     'ollama_ordner': '',
     # K22 (W23): Frist je KI-Anfrage in Sekunden und begrenzte Wiederholungen
     'ki_frist_s': 1800, 'ki_wiederholungen': 1,
+    'datum_zukunft_tage': 0,     # days that the date of a document may lie in the future (#6)
     # K11: Laenge des GANZEN Dateinamens inkl. '.pdf' (betreff_ziellaenge bleibt nur zur Kompatibilitaet, ohne Wirkung)
     'dateiname_ziellaenge': 60, 'dateiname_obergrenze': 80, 'rechtsform_entfernen': True,
     # K12: Fahrzeug im Dateinamen nur als Marke + Basismodell (Variante nur im XMP) oder vollstaendig
@@ -82,7 +83,7 @@ CHOICES = {
 }
 RANGES = {'cpu_threads': (1, 64), 'ocr_parallel': (1, 8), 'betreff_ziellaenge': (30, 120), 'dateiname_ziellaenge': (40, 120),
           'dateiname_obergrenze': (50, 160), 'ki_kandidaten_max': (20, 200), 'abgleich_intervall': (15, 3600),
-          'ki_frist_s': (60, 14400), 'ki_wiederholungen': (0, 3)}
+          'ki_frist_s': (60, 14400), 'ki_wiederholungen': (0, 3), 'datum_zukunft_tage': (0, 92)}
 
 
 class SettingsError(ValueError):

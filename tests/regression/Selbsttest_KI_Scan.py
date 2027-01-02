@@ -1895,7 +1895,7 @@ def k8_tests(base, core, rules, scan, args):
                  'Rechnungsdatum   30.11.2026   Lieferdatum   28.11.2026'):
         r = core.rule_date([text], core.calendar_options([text]))
         assert r and r['datum'] == '2026-11-30', (text, r)
-        found = core._labelled_dates(text)
+        found = core.labelled_dates(text)
         assert len([f for f in found if f[0] == '2026-11-30']) == 1, found   # dedupliziert
     for text in ('Rechnungsdatum   30.11.2026   Datum   01.12.2026',      # zwei Ausstellungsbeschriftungen -> mehrdeutig
                  'Datum 30.11.2026 bis 31.12.2026', 'Kundennummer   2079525   Lieferdatum   30.11.2026'):

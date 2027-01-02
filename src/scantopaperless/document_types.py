@@ -145,6 +145,8 @@ class DocumentTypes:
         entry = self.match(name)
         if entry is None or entry['period'] == 'none':
             return None
+        if reversed_range := naming.reversed_period(pages):
+            return {'status': 'ungueltig', 'zeitraum': reversed_range, 'regel': entry['name']}
         periods = naming.document_periods(pages, [entry['name'], *entry['synonyms']])
         replaces, in_front = entry['period'] == 'replace_subject', entry.get('period_in_front', False)
         found = [f'{naming.MONTH_NAMES[month - 1]} {year}' for year, month in periods]

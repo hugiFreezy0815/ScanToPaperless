@@ -32,6 +32,7 @@ import zxingcpp
 from PIL import Image
 import archive_location
 import archive_routing as archive
+import date_checks
 import date_rule
 import filing_decision
 import hidden_text
@@ -204,6 +205,7 @@ def runtime_config(root, settings):
     config['_rule_scope'] = Scope.load(root)
     config['_name_patterns'] = name_pattern.rules(learned)
     config['_date_rules'] = functools.partial(date_rule.find, date_rule.rules(learned), config['_rule_scope'])
+    config['_date_check'] = functools.partial(date_checks.check, settings['datum_zukunft_tage'])
     config['_fahrzeugvarianten'] = settings.get('fahrzeugvarianten', 'pruefen')
     return config
 
@@ -589,6 +591,8 @@ def apply_payroll_profile(item, types=None):
         row['index']['abrechnungsperiode'] = result['periode']
         if result.get('in_front'):
             row['index']['name_date'] = result['periode']
+    elif result['status'] == 'ungueltig':
+        row.update(status='REVIEW_DATE_IMPLAUSIBLE', reason=f"Der Zeitraum {result['zeitraum']} endet vor seinem Beginn - bitte pruefen")
     elif result['status'] == 'widerspruch':
         row['status'] = 'REVIEW'
         row['reason'] = ('Das Dokument nennt verschiedene Abrechnungsmonate (' + ', '.join(result['perioden'])
@@ -740,13 +744,15 @@ def analyse_date_only(items, rec, config, call, settings, reporter):
     model_id = core.LARGE if strategy == 'nur_27b' else core.SMALL
     if isinstance(call, model.Model):
         call.begin_document(teil=item['n'], phase='A', grund='NUR_DATUM')
-    core.run_date(item, model_id, call, reporter.event, True, limited=limited, confirmed=config['_date_rules'])
+    core.run_date(item, model_id, call, reporter.event, True, limited=limited, confirmed=config['_date_rules'],
+                  check=config['_date_check'])
     if strategy == '9b_dann_27b' and index.get('date_status') != 'DATE_VALID' \
             and index.get('date_grund') not in core.NO_DATE_ESCALATION:
         stages.append('27b')
         if isinstance(call, model.Model):
             call.begin_document(teil=item['n'], phase='B', grund='DATUM_OFFEN')
-        core.run_date(item, core.LARGE, call, reporter.event, True, limited=limited, confirmed=config['_date_rules'])
+        core.run_date(item, core.LARGE, call, reporter.event, True, limited=limited, confirmed=config['_date_rules'],
+                      check=config['_date_check'])
     reporter.finish_doc()
     valid = index.get('date_status') == 'DATE_VALID'
     item['row'].update(status='IDENTITY_VALID' if valid else 'IDENTITY_VALID_DATE_PENDING',

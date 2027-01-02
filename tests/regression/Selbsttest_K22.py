@@ -1,5 +1,6 @@
 """K22-Regressionstests (Entwicklungsauftrag K22, W01-W28, soweit automatisierbar). Nur synthetische Daten in eigenen
 Temp-Ordnern. Wird von Selbsttest_KI_Scan.py aufgerufen; Isolationswache und Windows-Namenswache gelten."""
+import gc
 import hashlib
 import json
 import os
@@ -2221,6 +2222,7 @@ def run(base, fx):
         w01_bis_w04(base, fx)
         w19_oberflaeche(base, fx)
         w05_oberflaeche(base, fx)
+        gc.collect()    # in this thread: Tk aborts if a worker thread of the next tests removes the closed windows
     else:
         fx.ok('K22-W01-W03', 'NICHT GEPRUEFT - ohne Anzeige bzw. tkinter; mit Anzeige erneut ausfuehren')
         fx.ok('K22-W05-GUI', 'NICHT GEPRUEFT - ohne Anzeige bzw. tkinter; mit Anzeige erneut ausfuehren')

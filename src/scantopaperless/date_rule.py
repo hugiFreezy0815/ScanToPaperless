@@ -4,7 +4,6 @@ The user confirms a label such as "Abrechnung per". If exactly one date stands b
 of the document, without asking the AI. Otherwise the date stays open, and what the AI finds is only a proposal.
 """
 
-import datetime as dt
 import re
 
 import ki_scan_core as core
@@ -78,9 +77,6 @@ def find(stored, scope, index, pages, alt_pages=None):
     other = {v for r in own.values() for v in values(r['beschriftung'], alt_pages or [])}
     if other and other != {value}:
         return core.pending('DATUM_OCR_KONFLIKT')
-    year, month, day = map(int, value.split('-'))
-    if dt.date(year, month or 1, day or 1) > dt.date.today():
-        return core.pending('DATUM_IN_ZUKUNFT')
     return {'datum': value, 'precision': hit['precision'], 'date_role': 'issue', 'date_status': 'DATE_VALID',
             'date_page': hit['page'], 'date_line': hit['zeile'], 'date_context': hit['context'],
             'date_source': 'regel', 'date_rule': rid}
