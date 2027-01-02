@@ -426,7 +426,7 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
     REQ_STATES = {'angefordert': 'wartet auf Analyse', 'ergebnis_bereit': 'Ergebnis bereit', 'uebernommen': 'uebernommen',
                   'verworfen': 'verworfen', 'quelle_geaendert': 'Dokument inzwischen veraendert'}
     REQ_FIELDS = (('absender', 'Aussteller'), ('dokumentart', 'Dokumentart'), ('betreff', 'Betreff'), ('datum', 'Datum'),
-                  ('route', 'Kategorie'), ('entity', 'Unterordner'), ('archivpfad', 'Archivpfad'), ('dateiname', 'Dateiname'),
+                  ('route', 'Kategorie'), ('entity', 'Fahrzeug'), ('archivpfad', 'Archivpfad'), ('dateiname', 'Dateiname'),
                   ('grund_code', 'Grund'))
 
     def build_reanalysis(self):

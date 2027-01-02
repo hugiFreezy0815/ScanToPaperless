@@ -137,8 +137,8 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 |---|---:|---|---|---|
 | `ki_scan_names` | 735 | Sender register: confirmed vs. automatic variants; legal forms and location suffixes never merged | **Reuse** – core of #9 | #9 |
 | `ki_scan_learning` | 251 | Three learning states (observation, proposal, confirmed rule) stored in SQLite | **Reuse**; add rule types (naming pattern, date rule, category per sender and type) | #9 |
-| `ki_scan_categories` | 468 | Category routes, user subcategories, `MAIN_HINTS` keyword lists, Swiss pension templates | **Change:** becomes the category list for metadata (main/detail); no folder paths; keywords never decide | #6 |
-| `archive_routing` | 124 | Route validation, model returns route IDs not paths, `segment()` folder-name sanitiser, reserved names | **Change:** keep the sanitiser, drop route paths | #8 |
+| `ki_scan_categories` | 490 | Category routes, user subcategories, `MAIN_HINTS` keyword lists, Swiss pension templates | **Change:** becomes the category list for metadata (main/detail); no folder paths; keywords never decide | #6 |
+| `archive_routing` | 130 | Route validation, model returns route IDs not paths, `segment()` folder-name sanitiser, reserved names | **Change:** keep the sanitiser, drop route paths | #8 |
 | `ki_scan_naming` | 583 | Rule-based file names, short names, length budget, legal-form removal, payroll profile, vehicle part, free name with `_002` | **Reuse**; vocabulary and profiles configurable; per-sender naming pattern | #6, #8, #9 |
 
 ### 3.4 Archive, storage, journals
@@ -266,7 +266,7 @@ for vehicles, an object reference in the metadata.
 | `einkauf` | `Einkaeufe/{entity}` | Einkaeufe | Allgemein | sender folder |
 | `sonst` | `Sonstiges` | Sonstiges | Allgemein | – |
 | `wohnen_sonst` | – (new) | Wohnen | Sonstiges | – |
-| `gesund_sonst` | – (new) | Gesundheit | Sonstiges | – |
+| `gesundheit_sonst` | – (new) | Gesundheit | Sonstiges | – |
 
 Implemented (#6). `kategorien.json` and user subcategories in `Programm/kategorien_benutzer_v480.json` of an earlier
 version are mapped the same way when they are read.
