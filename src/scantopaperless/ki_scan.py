@@ -212,6 +212,14 @@ def runtime_config(root, settings):
     return config
 
 
+def use_configuration(root, config):
+    """Check the files that a file name depends on once more, and keep the version for the history (#6)."""
+    version = configuration.for_names(root, config['_version'])
+    if version.id != config.get('_noted'):
+        history.note_configuration(root, version)
+    config['_version'], config['_noted'] = version, version.id
+
+
 # ---------------------------------------------------------------- Trennung
 def is_marker(page):
     def found(pix):
@@ -1201,7 +1209,7 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
     base.assert_writable(root)
     settings = load_settings(root)
     config = runtime_config(root, settings)
-    history.note_configuration(root, config['_version'])
+    use_configuration(root, config)
     base.ensure_dirs(root)
     persistent = names.Registry.load(root / 'Programm' / NAMES_FILE)
     registry = persistent.copy()
@@ -1359,12 +1367,12 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                         persistent.add_question(row['index']['absender'], row['sender_question'])
                     persistent.save(backup=True)
                     saved_once = True
-            profiles = naming.load_profiles(root)
             for item in items:
                 with base.write_lock(root, PIPE_LOCK_S):  # R13.1: Ablage, Journal, Register je Teil unter der Schreibsperre
                     n, row, best = item['n'], item['row'], item['best']
                     try:
-                        check_document_type(item, config['_document_types'], profiles['lohnabrechnung'])
+                        use_configuration(root, config)
+                        check_document_type(item, config['_document_types'], naming.load_profiles(root)['lohnabrechnung'])
                         apply_name_pattern(item, config)
                         if row['status'] not in core.VALID:
                             raise core.Review('Identity or OCR requires review')
@@ -1395,6 +1403,8 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                         if row.get('status') in core.VALID and 'Path budget' in str(exc):
                             # R12: kein verlustbehaftetes Kuerzen - Pruefung mit Grund PFAD_ZU_LANG
                             row['freigabe'] = {'code': 'PFAD_ZU_LANG', 'text': 'Dateiname ohne Informationsverlust zu lang fuer den Pfad'}
+                        elif row.get('status') in core.VALID and isinstance(exc, configuration.ConfigurationError):
+                            row.update(status='REVIEW_TECHNICAL', reason=str(exc))
                         elif row.get('status') in core.VALID and isinstance(exc, pdf_update.SignatureLockedError):
                             row.update(status='REVIEW_SIGNATURE', reason=str(exc))
                         elif row.get('status') in core.VALID:
@@ -1520,7 +1530,7 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
         return 0
     settings0 = load_settings(root)
     config = runtime_config(root, settings0)
-    history.note_configuration(root, config['_version'])
+    use_configuration(root, config)
     confirmed_rules = learning.Context(root, settings0, config) if settings0.get('kategorie_wiederverwenden') else None
     done = 0
     for rec in pending:
@@ -1570,6 +1580,7 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
             filed_under = (rec.get('alt') or {}).get('absender', '') if rec.get('bereich') == 'archiv' else ''
             if filed_under and names.fold(a.get('absender', '')) == names.fold(filed_under):
                 row['sender_confirmed'] = True      # the document is filed under this sender already, so it is not a new one
+            use_configuration(root, config)
             auto, rel, stem = proposed(root, row, config, settings)
             c = row.get('classified') or {}
             prop = row.get('category_proposal') or {}
