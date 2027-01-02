@@ -375,6 +375,12 @@ in the window; the comparison (`--vergleichstest`) is possible before. This is n
 configuration, so the history shows which model an analysis used. The program starts its own Ollama with the folder that
 it checks, and refuses to start if another one is running.
 
+**Local environment, implemented (#14).** The start check and the installer accept only an archive folder on a built-in NTFS
+drive, the same one as the installation. Windows reports an external hard disk as built-in, so this is not noticed. The
+program starts its own Ollama for this PC only, and ends if Ollama can be reached through an address of the PC in the
+network. If a firewall blocks such connections, they fail for the check, too. The reason why a run does not start or ends
+by itself is now shown in the window; before, it only stood in the console, which closes with the run.
+
 ## D-13 · Filing decision (decided)
 
 **Finding.** #13 wants one function that decides between filing and review, and the first document of a new sender

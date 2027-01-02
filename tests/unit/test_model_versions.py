@@ -130,7 +130,7 @@ class ModelVersionsTest(unittest.TestCase):
         return output.getvalue()
 
     def test_start_stops_but_the_comparison_runs(self) -> None:
-        self.assertRegex(self.start(), r'\nready to start\n$')
+        self.assertRegex(self.start(), r'\nready to start\n')
         self.versions.remember(self.root, self.settings)
         self.install(SMALL, 'second')
         found = self.start()
@@ -172,7 +172,9 @@ class ModelVersionsTest(unittest.TestCase):
                                           watcher_active=lambda: False,
                                           models_confirmed=lambda answer=confirmed: answer)
             with self.subTest(argument, confirmed=confirmed), patch.object(gui, 'run_control') as run, \
+                    patch.object(gui, 'PROGRAM', self.root / 'Programm'), \
                     patch.object(gui.messagebox, 'askyesno', return_value=True):
+                window.launch = lambda *args, window=window: gui.App.launch(window, *args)
                 gui.App.recover(window, argument)
                 self.assertEqual(run.call_count, starts)
 
