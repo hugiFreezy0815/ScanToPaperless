@@ -34,6 +34,19 @@ class Case(folders.Pipeline):
     def rels(self) -> list[str]:
         return [e['rel'] for e in self.review.unconfirmed(self.root)]
 
+    def add_rules(self, **routes: str) -> None:
+        """Rules for all documents of a sender. A second spelling stands for a sender that was merged later."""
+        learning, names = (importlib.import_module(name) for name in ('ki_scan_learning', 'ki_scan_names'))
+        path = self.root / 'Programm' / self.base.NAMES_FILE
+        registry = names.Registry.load(path)
+        with self.base.CorrectionJournal(self.root).transaction('test', 'x') as tx:
+            for spelling, route in routes.items():
+                name = folders.SENDER if spelling == 'own' else spelling.replace('_', ' ')
+                if name != folders.SENDER:
+                    registry.senders[folders.SENDER]['varianten'][name] = names.CONFIRMED
+                learning.create_rule(tx, learning.GENERAL, name, '', route)
+        registry.save()
+
     def confirm(self, choices: dict[str, tuple[str, str]]) -> tuple[Any, ...]:
         return self.review.confirm(self.root, choices, *self.options)
 
@@ -125,6 +138,33 @@ class ConfirmTest(Case):
         self.assertEqual(self.rels(), [])
 
 
+class ConflictTest(Case):
+
+    def conflict(self, sender: str = folders.SENDER) -> str:
+        return self.review.RuleConflicts(self.root, self.options[0]).text(sender, 'Kontoauszug')
+
+    def test_contradicting_rules_are_named(self) -> None:
+        self.unconfirmed()
+        self.add_rules(own=ROUTE)
+        self.assertEqual(self.conflict(), '')
+        self.add_rules(Alte_Kasse=ROUTE)
+        self.assertEqual(self.conflict(), '')
+        self.add_rules(Neue_Kasse='vers_hausrat')
+        categories = importlib.import_module('ki_scan_categories')
+        for route in (ROUTE, 'vers_hausrat'):
+            self.assertEqual(self.conflict().count(categories.label(self.options[0], route)), 1)
+        self.assertEqual(self.conflict('Ganz Anders'), '')
+
+    def test_conflict_ends_with_one_of_the_rules(self) -> None:
+        self.unconfirmed()
+        self.add_rules(own=ROUTE, Alte_Kasse='vers_hausrat')
+        self.assertIn('widersprechen', self.conflict())
+        learning = importlib.import_module('ki_scan_learning')
+        rid = next(iter(learning.load(self.root)['regeln']))
+        importlib.import_module('rule_changes').switch_off(self.root, rid, 'Test')
+        self.assertEqual(self.conflict(), '')
+
+
 class WindowTest(Case):
 
     def setUp(self) -> None:
@@ -177,6 +217,17 @@ class WindowTest(Case):
         window.confirm_proposals()
         self.assertEqual((window.category_tree.get_children(), self.errors), ((), []))
         self.assertIn('1 Dokument(e) bestaetigt. Korrektur', window.category_note.cget('text'))
+
+    def test_conflict_of_rules_is_shown(self) -> None:
+        self.unconfirmed()
+        window = self.window()
+        window.open_category_review()
+        [rel] = window.category_tree.get_children()
+        self.assertEqual(window.category_tree.set(rel, 'conflict'), '')
+        self.add_rules(own=ROUTE, Alte_Kasse='vers_hausrat')
+        window.load_unconfirmed()
+        self.assertIn('widersprechen', window.category_tree.set(rel, 'conflict'))
+        self.assertEqual(self.errors, [])
 
     def test_window_opens_only_once(self) -> None:
         window = self.window()
