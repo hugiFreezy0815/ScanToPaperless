@@ -21,6 +21,21 @@ def unconfirmed(root):
     return sorted(found, key=lambda e: e['rel'].casefold())
 
 
+class RuleConflicts:
+    """Finds confirmed category rules that contradict each other now, whatever the analysis of a document found."""
+
+    def __init__(self, root, config):
+        self.config, self.data, self.scope = config, learning.load(root), learning.Scope.load(root)
+
+    def text(self, sender, kind):
+        """The conflict for documents of this sender and type, or ''."""
+        found = learning.rules_for(self.data, sender, kind, self.scope)
+        if not learning.disagree(self.config, found):
+            return ''
+        names = dict.fromkeys(categories.label(self.config, rule['route']) for _, rule in found)
+        return f'Regeln widersprechen sich: {" oder ".join(names)}. Bitte im Tab Kategorien eine ausschalten.'
+
+
 def confirm(root, choices, config, settings):
     """Set the category of each document in `choices`, {path in the archive: (route, vehicle)}, as confirmed.
 

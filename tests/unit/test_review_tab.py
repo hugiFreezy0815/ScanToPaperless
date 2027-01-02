@@ -247,6 +247,18 @@ class TabTest(TabCase):
         self.assertIn('Netz weg', self.app.name_hint.cget('text'))
         self.assertEqual(self.app.name_var.get(), '2026-03-31_Kasse_Eigener')
 
+    def test_conflict_of_category_rules_is_shown(self) -> None:
+        self.assertNotIn('widersprechen', self.app.reason.cget('text'))
+        learning = date_rules.learning
+        with self.base.CorrectionJournal(self.root).transaction('test', 'x') as tx:
+            rid = learning.create_rule(tx, learning.GENERAL, SENDER, '', 'vers_hausrat')
+        rule = learning.load(self.root)['regeln'][rid]
+        with self.base.CorrectionJournal(self.root).transaction('test', 'x') as tx:     # as after merging two senders
+            tx.db_set('regeln', 'r_old', {**rule, 'route': 'bank'})
+        self.app.select_review()
+        self.assertIn('Regeln widersprechen sich', self.app.reason.cget('text'))
+        self.assertEqual(self.errors, [])
+
     def test_next_document_starts_afresh(self) -> None:
         self.app.review_learn.set(date_rules.learning.GENERAL)
         for choice in (self.app.review_pattern, self.app.review_date, self.app.unknown_date, self.app.all_fields):
