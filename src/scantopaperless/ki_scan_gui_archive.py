@@ -54,7 +54,7 @@ SETTING_META = {
     'abkuerzungen': ('dateinamen', 'Abkuerzungen verwenden', 'Abkuerzungsregister fuer Betreffwoerter.', '',
                      {True: 'Ja', False: 'Nein'}),
     # Kategorien (Reiter Kategorien)
-    'kategorie_wiederverwenden': ('kategorien', 'Lernen verwenden', 'Bestaetigte Regeln und Hinweise vor der KI pruefen.', '',
+    'kategorie_wiederverwenden': ('kategorien', 'Lernen verwenden', 'Bestaetigte Regeln vor der KI pruefen.', '',
                                   {True: 'Ja', False: 'Nein'}),
     'regeln_direkt': ('kategorien', 'Freigegebene Regeln direkt anwenden',
                       'Aus = Schattenbetrieb: Regel wird vom 9b gegengeprueft, Entscheidung nur protokolliert.', '',

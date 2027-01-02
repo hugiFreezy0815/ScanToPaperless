@@ -1603,8 +1603,6 @@ def w14_kategorien(base, fx):
         a, b, c = neu[2], neu[3], neu[4]
         for doc in ('d1', 'd2'):
             learning.observe(root, doc, 'Delta AG', 'Abrechnung', a, None, 'automatisch')
-        data = learning.load(root)
-        assert learning.hint(data, cats.load_config(root), 'Delta AG', 'Abrechnung') is None, 'Automatik darf nichts lernen'
         learning.observe(root, 'd3', 'Delta AG', 'Abrechnung', b, None, 'manuell')
         learning.observe(root, 'd3', 'Delta AG', 'Abrechnung', b, None, 'manuell')      # Neustart/Wiederholung zaehlt nicht doppelt
         obs = learning.load(root)['beobachtungen'][learning.key('Delta AG', 'Abrechnung')]

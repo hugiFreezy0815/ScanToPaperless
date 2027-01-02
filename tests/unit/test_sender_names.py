@@ -115,20 +115,6 @@ class EffectTest(NamesCase):
                 with self.base.CorrectionJournal(self.root).transaction('test', 'x') as tx:
                     learning.create_rule(tx, learning.GENERAL, SENDER, '', 'vers_hausrat')
 
-    def test_analysis_again_ignores_decisions_about_single_documents(self) -> None:
-        self.process({**STATEMENT, 'setup': {}})
-        pdf, _ = self.finish()
-        self.assertTrue(learning.load(self.root)['beobachtungen'])
-        analyse = importlib.import_module('ki_scan_bestand')
-        analyse.request(self.root, [self.archive.rel_of(self.root, pdf)], schutz=False)
-        decide = learning.decide
-        with patch.object(learning, 'decide', side_effect=decide) as asked:
-            self.scan.reanalyse_pending(self.root, review_tab.date_rules.patterns.folders.reference_run.simulated_model(
-                self.mods, STATEMENT['model']))
-        asked.assert_called()
-        for call in asked.call_args_list:
-            self.assertEqual((call.args[2]['beobachtungen'], call.args[2]['altbestand']), ({}, {}))
-
 
 class WindowTest(review_tab.TabCase, NamesCase):
 
