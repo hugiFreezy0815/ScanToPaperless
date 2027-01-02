@@ -5,13 +5,16 @@ Usage (from the repository root): python -B -m unittest discover -s tests/unit
 
 from __future__ import annotations
 
+import sys
 import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import pymupdf
-import test_unreadable_files as files
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_unreadable_files as files  # noqa: E402 - found through the path added above
 
 LEVELS = 12
 ENTITIES = '<!ENTITY e0 "xxxxxxxxxx">' + ''.join(f'<!ENTITY e{n} "{f"&e{n - 1};" * 10}">' for n in range(1, LEVELS))
