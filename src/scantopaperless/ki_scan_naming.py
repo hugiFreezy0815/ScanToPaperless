@@ -190,10 +190,11 @@ def document_periods(pages, types=()):
 
 def reversed_period(pages):
     """A stated period that ends before it starts ('Zeitraum 31.03.2026 - 01.03.2026'), or ''."""
-    day = r'(\d{1,2})\.\s*(\d{1,2})\.\s*' + _Y
+    day = r'(\d{1,2})\.\s*(?:(\d{1,2})\.|' + _M + r')\s*(20\d\d|\d\d)'
     for page in pages[:2]:
-        for m in re.finditer(r'\b' + _LABEL + r'\b\s*:?\s*(?:vom )?(' + day + r'\s*(?:-|–|bis)\s*' + day + r')\b', page.lower()):
-            start, end = ([int(part) for part in reversed(m.groups()[at:at + 3])] for at in (1, 4))
+        for m in re.finditer(r'\b' + _LABEL + r'\b\s*:?\s*(?:vom )?(' + day + r'\s*(?:-|–|bis(?: zum)?)\s*' + day + r')\b', page.lower()):
+            start, end = ((int(y) % 100, int(month or MONTH_NUMBERS[name]), int(d))
+                          for d, month, name, y in (m.groups()[1:5], m.groups()[5:9]))
             if start > end:
                 return ' '.join(m.group(1).split())
     return ''

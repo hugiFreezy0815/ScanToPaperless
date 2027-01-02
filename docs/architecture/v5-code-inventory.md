@@ -89,7 +89,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_rules` | 835 | Rule-based pre-analysis: register hits, headings, `DOC_TYPES` tuple, date candidates, vehicle codes | **Change:** document types from the configurable vocabulary; vehicle becomes an object reference | #6, #7 |
 | `ki_scan_rollen` | 195 | Document roles (letterhead, address field, salutation, signature); flags a "sender" that only appears as recipient | **Reuse** – matches #7 "sender from context" | #7 |
 | `ki_scan_model` | 265 | Ollama client on `127.0.0.1:11434`, proxy bypass, JSON schema output, timeouts, retries, prompt caching | **Reuse**; add model digest pinning and start check | #7, #14 |
-| `ki_scan_core` | 1780 | Analysis core: field escalation 9b → 27b, cross-check verdicts, date roles | **Reuse**; return explicit field statuses for #13 | #5, #13 |
+| `ki_scan_core` | 1785 | Analysis core: field escalation 9b → 27b, cross-check verdicts, date roles | **Reuse**; return explicit field statuses for #13 | #5, #13 |
 | `ki_scan_core_v473` | 715 | V4.7.3 analysis core, last used by `ki_scan_ursache` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_identity_v46_r26` | 342 | V4.6 identity-first analysis; prompts and proposal check moved to `ki_scan_core`, bounded requests to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_final_v46` | 180 | V4.6 analysis; the original date text moved to `ki_scan_core` | **Removed** (step 3b) | K24-3 |
@@ -117,7 +117,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `name_pattern` | 191 | Patterns for the subject by sender and document type, confirmed by the user | **Reuse** | #9 |
 | `name_pattern_gui` | 48 | Its dialogs, opened from the review and the list of rules | **Reuse** | #9 |
 | `date_rule` | 157 | Date taken from behind a label that the user confirmed, by sender and document type | **Reuse** | #9 |
-| `date_checks` | 63 | Checks that a date has to pass: future, other meaning by its label, year with two digits | **Reuse** | #6 |
+| `date_checks` | 66 | Checks that a date has to pass: future, other meaning by its label, year with two digits | **Reuse** | #6 |
 | `date_rule_gui` | 52 | Its dialogs, opened from the review and the list of rules | **Reuse** | #9 |
 | `rule_scope` | 39 | Which documents a rule is for, also after a rename | **Reuse** | #9 |
 | `rule_dialogs` | 35 | Second confirmation, for all kinds of rules | **Reuse** | #9 |
@@ -140,7 +140,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_learning` | 256 | Three learning states (observation, proposal, confirmed rule) stored in SQLite | **Reuse**; add rule types (naming pattern, date rule, category per sender and type) | #9 |
 | `ki_scan_categories` | 490 | Category routes, user subcategories, `MAIN_HINTS` keyword lists, Swiss pension templates | **Change:** becomes the category list for metadata (main/detail); no folder paths; keywords never decide | #6 |
 | `archive_routing` | 130 | Route validation, model returns route IDs not paths, `segment()` folder-name sanitiser, reserved names | **Change:** keep the sanitiser, drop route paths | #8 |
-| `ki_scan_naming` | 669 | Rule-based file names, short names, length budget, legal-form removal, payroll profile, vehicle part, free name with `_002` | **Reuse**; vocabulary and profiles configurable; per-sender naming pattern | #6, #8, #9 |
+| `ki_scan_naming` | 670 | Rule-based file names, short names, length budget, legal-form removal, payroll profile, vehicle part, free name with `_002` | **Reuse**; vocabulary and profiles configurable; per-sender naming pattern | #6, #8, #9 |
 
 ### 3.4 Archive, storage, journals
 

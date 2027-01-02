@@ -18,7 +18,8 @@ def check(tolerance, date, pages):
     applies to its date."""
     valid = date['date_status'] == 'DATE_VALID'
     latest = dt.date.today() + dt.timedelta(days=tolerance)
-    if date.get('date_source') != 'regel' and (valid or date.get('date_grund') in NOT_CERTAIN):
+    named = valid and date['datum'] in _labelled(pages)     # a label and the full year: clear, whatever else is there
+    if date.get('date_source') != 'regel' and not named and (valid or date.get('date_grund') in NOT_CERTAIN):
         short = _short_years(pages, latest)
         if short:
             [(value, page), *others] = short.items()
@@ -30,7 +31,7 @@ def check(tolerance, date, pages):
     if dt.date(year, month or 1, day or 1) > latest:
         return _open('DATUM_IN_ZUKUNFT', date)
     roles = {found['hinweis'] for found in core.date_candidates(pages) if found['value'] == date['datum']}
-    if date['date_source'] != 'regel' and roles and roles <= set(OTHER_ROLES) and date['datum'] not in _labelled(pages):
+    if date['date_source'] != 'regel' and roles and roles <= set(OTHER_ROLES) and not named:
         return _open('DATUM_ANDERE_BEDEUTUNG', date)
     return date
 
@@ -49,7 +50,9 @@ def _short_years(pages, latest):
             date = dt.date(2000 + int(match['y']), int(match['m']), int(match['d']))
         except ValueError:
             return match.group()
-        return f"{match['d']}.{match['m']}.{date.year - (100 if date > latest else 0)}"
+        before = date.year - 100
+        year = before if date > latest and core.year_ok(before, core.FIRST_YEAR) else date.year
+        return f"{match['d']}.{match['m']}.{year}"
 
     completed = [SHORT_YEAR.sub(full, page) for page in pages]
     in_full = {option['value'] for option in core.date_candidates(pages)}
