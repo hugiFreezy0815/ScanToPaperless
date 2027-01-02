@@ -11,7 +11,8 @@ Optionen: --ziel PFAD (Standard H:\\KI-Scan; fuer die Testinstallation z.B. H:\\
 
 Neue Installation, zum Beispiel:
   python Install_KI_Scan.py --installieren --ziel H:\ScanToPaperless --archiv H:\DigitalDocuments --ollama H:\KI-Scan\Ollama
-Der Archivordner steht danach in Programm\archive_location.json.
+Der Archivordner steht danach in Programm\archive_location.json. Beide Ordner sind danach nur fuer das angemeldete
+Benutzerkonto, Windows und Administratoren zugaenglich.
 Aeltere Versionen (V4.6 bis K23) werden nicht aktualisiert und nicht veraendert (D-14).
 
 Ablauf --installieren:
@@ -71,7 +72,7 @@ NEW_FILES = ['ki_scan_base.py', 'ki_scan_ocr.py', 'ki_scan_model.py', 'ki_scan_r
              'filing_decision.py', 'hidden_text.py', 'set_aside.py',
              'set_aside_gui.py', 'category_review.py', 'category_review_gui.py', 'archive_routing.py', 'ki_scan_date.py',
              'name_pattern.py', 'name_pattern_gui.py', 'rule_scope.py', 'rule_dialogs.py', 'date_rule.py', 'date_rule_gui.py', 'date_checks.py',
-             'configuration.py', 'model_versions.py', 'local_environment.py', 'log_files.py',
+             'configuration.py', 'model_versions.py', 'local_environment.py', 'log_files.py', 'folder_access.py',
              'rule_changes.py', 'rule_list_gui.py', 'review_fields.py', 'review_gui.py', 'page_preview.py',
              'sender_names.py', 'sender_names_gui.py']
 # Shipped by an earlier build of V5, no longer needed. An update removes them, a rollback brings them back.
@@ -183,6 +184,35 @@ def location():
         sys.path.insert(0, str(HERE))
     import archive_location
     return archive_location
+
+
+def restrict_access(folders, log):
+    """Only for a new installation, whose folders are still empty. A problem does not stop it."""
+    location()                  # makes the module below known
+    import folder_access
+    done = []
+    for folder in folders:
+        try:
+            folder_access.restrict(folder)
+            done.append(str(folder))
+        except (OSError, subprocess.SubprocessError):
+            log('Hinweis: ' + folder_access.HINT.format(folder))
+    if done:
+        log('Zugriff nur fuer dieses Benutzerkonto, Windows und Administratoren: ' + ' und '.join(done))
+
+
+def access_notes(folders):
+    """What to tell before an update. It changes nothing, because the access may be wanted."""
+    location()
+    import folder_access
+    notes = []
+    for folder in folders:
+        try:
+            if folder_access.is_open(folder):
+                notes.append(folder_access.HINT.format(folder))
+        except (OSError, subprocess.SubprocessError):
+            notes.append(f'{folder}: nicht pruefbar, welche Benutzer Zugriff haben.')
+    return notes
 
 
 def archive_list(root):
@@ -372,6 +402,7 @@ def preflight(root, require_models=True, archive=None, ollama=None):
         errors.append(text)
     elif v != 'neu':
         info['archiv_pdfs'] = len(archive_pdfs(root))
+        notes += access_notes((root, location().folder(root)))
     return errors, notes, info
 
 
@@ -1078,6 +1109,7 @@ def _install(root, log, require_models, fail_after_switch, run_selftests, archiv
         if not (prog / 'kategorien.json').exists():
             shutil.copy2(HERE / 'kategorien.json', prog / 'kategorien.json')
         location().write(root, archive)
+        restrict_access((root, archive), log)
         import document_types       # found through the path that location() added
         types = document_types.read(root).data
         write_json(prog / document_types.FILE, {**types, 'enabled': True})
