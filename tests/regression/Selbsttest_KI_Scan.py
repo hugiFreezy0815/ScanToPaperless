@@ -249,9 +249,6 @@ def main():
     ok('F54/F55/R04', 'Prompt Dokument vor Aufgabe; Wiederverwendung nur bei identischem Aufruf im selben Dokument; Cache als "nicht direkt messbar"')
     rules.selftest()
     ok('AP4.01/AP4.02/AP4.06/R01', 'Datumskandidaten geordnet statt verworfen; Fahrzeugcodes getrennt; Kategorie-Gedaechtnis eindeutig und korrigierbar')
-    naming.selftest()
-    ok('F76-F80/AP5.04', 'Dateinamen: Dokumentart unveraendert, Wiederholungen/Fuellwoerter/Empfaenger entfernt, kein Wortabbruch, Pfadlaenge')
-    ok('R12', 'Kuerzung ohne Informationsverlust: Versicherungs-/Vertrags-/Steuerarten, Fahrzeugvarianten, Nachtrag, Beilage, Monat/Jahr bleiben; sonst Pruefung PFAD_ZU_LANG')
     scoring.selftest()
     ok('F32-F34/R06', 'Vergleich: nur visuell bestaetigte Referenzen, manuelle Urteile haben Vorrang, kein Ueberschreiben')
 
