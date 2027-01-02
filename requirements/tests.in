@@ -1,0 +1,6 @@
+# The program and what its tests need: QR codes, signed PDFs, lint.
+-r program.in
+-c program.txt
+qrcode
+pyhanko==0.38.2
+ruff==0.17.8

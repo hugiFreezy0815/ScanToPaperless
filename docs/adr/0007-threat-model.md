@@ -23,7 +23,7 @@ Inputs: own scans and PDFs downloaded from portals (bank, insurer, authorities).
 | # | Threat | Existing control (K23) | V5 control |
 |---|---|---|---|
 | T1 | Document data leaves the PC | Model on `127.0.0.1`, proxy bypassed (`ki_scan_model_v480`); diagnostic export by positive list | Start check that Ollama listens only on loopback; cloud features off; network-blocked test (#7) |
-| T2 | Personal data committed to GitHub or in CI artifacts | Synthetic test data; isolation guard in self-tests | Secret and PII scans in CI; only synthetic data in artifacts (#14) |
+| T2 | Personal data committed to GitHub or in CI artifacts | Synthetic test data; isolation guard in self-tests | Secret and PII scans in CI (`checks`, job `security`); only synthetic data in artifacts (#14) |
 | T3 | Prompt injection changes a value (sender, date, name) | Text passed as data; schema output; sender must appear in text; document roles | Attack tests (#3); text-layer vs. render check (#7); `decide_filing()` (#13) |
 | T4 | Hidden or extra text in a portal PDF | – | Compare text layer with OCR of the rendered page (#7) |
 | T5 | Path injection through recognised values | `segment()` sanitiser, model returns IDs not paths | Full sanitising rules and inside-root check (#8) |
@@ -32,7 +32,7 @@ Inputs: own scans and PDFs downloaded from portals (bank, insurer, authorities).
 | T8 | Signature lost or document altered | Original secured; corrections refuse signed PDFs | Byte copy plus incremental metadata (ADR-0003) |
 | T9 | Disk failure, theft, fire | Daily database backup with rotation | 3-2-1 backup, off-site copy, BitLocker on H: and backups (#11) |
 | T10 | Ransomware encrypts archive and backup | – | Versioned backups, one copy not permanently connected (#11) |
-| T11 | Compromised dependency, language file, model or installer | `pymupdf` pinned | Hash-pinned dependencies, verified downloads, Actions pinned by SHA, model digest, signed hash manifest for packages (#14) |
+| T11 | Compromised dependency, language file, model or installer | Python packages, Actions, Tesseract and language files pinned by version and checksum in the tests; weekly search for known vulnerabilities | Open (#14): model digest (#7), signed hash manifest for packages, packages on the PC of the user are not checked |
 | T12 | Other local process uses the unauthenticated Ollama API | Loopback only | Accepted risk for a single-user PC; documented |
 | T13 | Logs or database reveal content | No document text in logs; diagnostic positive list | Remove stored full text with the search (D-05); log review in #14 |
 

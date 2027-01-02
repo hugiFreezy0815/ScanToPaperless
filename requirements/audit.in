@@ -1,0 +1,2 @@
+# Search for known vulnerabilities in the packages above (workflow "checks").
+pip-audit

@@ -13,8 +13,7 @@ python -B tests/characterisation/k23_golden.py --show C05_payslip_may_subject
 python -B tests/characterisation/k23_golden.py --record    # rewrite the golden file
 ```
 
-Requirements: the same Python packages as the regression tests (`pymupdf==1.28.2`, `pillow`, `zxing-cpp`, `jsonschema`,
-`qrcode`). No local model and no Tesseract are needed: the model is simulated and the PDFs carry a text layer. A full
+Requirements: the Python packages in `requirements/tests.txt`. No local model and no Tesseract are needed: the model is simulated and the PDFs carry a text layer. A full
 run takes a few seconds.
 
 CI runs the check on Linux (`.github/workflows/checks.yml`) and on Windows with the real publishing

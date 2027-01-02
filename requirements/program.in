@@ -1,0 +1,5 @@
+# Packages that the installed program needs. After a change, run the commands in README.md, "Pinned downloads".
+pymupdf==1.28.2
+pillow
+zxing-cpp
+jsonschema

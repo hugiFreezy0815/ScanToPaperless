@@ -6,6 +6,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: '23 4 * * 1'      # a vulnerability can become known without a change here
 
 concurrency:
   group: checks-${{ github.ref }}
@@ -15,17 +17,48 @@ permissions:
   contents: read
 
 jobs:
+  # Security (#14): no secrets in the whole history, no personal data, no package with a known vulnerability.
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS: '8.30.1'
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.15'
+          allow-prereleases: true
+      - name: Personal data
+        run: python -B ci/check_repository.py
+      - name: Secrets
+        if: ${{ !cancelled() }}
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tar.gz" "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS/gitleaks_${GITLEAKS}_linux_x64.tar.gz"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --no-banner --redact .
+      - name: Known vulnerabilities of the packages
+        if: ${{ !cancelled() }}
+        run: |
+          python -m pip install -q --require-hashes -r requirements/audit.txt
+          pip-audit --require-hashes --disable-pip -r requirements/tests.txt
+
   lint-and-golden:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.15'
           allow-prereleases: true
       - name: Python environment
-        run: python -m pip install -q pymupdf==1.28.2 pillow zxing-cpp jsonschema qrcode pyhanko==0.38.2 ruff==0.17.8
+        run: python -m pip install -q --require-hashes -r requirements/tests.txt
       - name: Lint (new code; files from before the refactoring are excluded one by one in pyproject.toml)
         run: ruff check .
       - name: Unit tests
@@ -45,7 +78,7 @@ jobs:
         run: if [ -f build/reference-report/report.md ]; then cat build/reference-report/report.md >> "$GITHUB_STEP_SUMMARY"; fi
       - name: Keep the reference report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: reference-report
           path: build/reference-report/
@@ -53,16 +86,17 @@ jobs:
           retention-days: 30
 
   golden-windows:
+    if: github.event_name != 'schedule'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.15'
           allow-prereleases: true
       - name: Python environment
-        run: python -m pip install -q pymupdf==1.28.2 pillow zxing-cpp jsonschema qrcode pyhanko==0.38.2
+        run: python -m pip install -q --require-hashes -r requirements/tests.txt
       - name: Golden results of the K23 pipeline (real Windows publishing)
         run: python -B tests/characterisation/k23_golden.py --check
       # Ending a hanging worker and publishing files work differently on Windows.
