@@ -5,7 +5,6 @@ Usage (from the repository root): python -B -m unittest discover -s tests/unit
 
 from __future__ import annotations
 
-import datetime as dt
 import importlib
 import sys
 import unittest
@@ -88,13 +87,11 @@ class FindTest(unittest.TestCase):
         self.assertEqual(found, {**found, **expected})
 
     def test_unclear_dates_stay_open(self) -> None:
-        tomorrow = dt.date.today() + dt.timedelta(days=1)
         for pages, alt, reason in ((['Datum 31.03.2026'], None, 'DATUM_REGEL_UNKLAR'),
                                    (['Saldo per 31.03.2026', 'Saldo per 30.04.2026'], None, 'DATUM_REGEL_UNKLAR'),
                                    (['Saldo per 31.03.2026'], ['Saldo per 21.03.2026'], 'DATUM_OCR_KONFLIKT'),
                                    (['Saldo per 31.03.26'], None, 'DATUM_REGEL_UNKLAR'),
-                                   (['Saldo per 31.03.2026'], ['Saldo per 31.03.26'], 'DATUM_OCR_KONFLIKT'),
-                                   ([f'Saldo per {tomorrow:%d.%m.%Y}'], None, 'DATUM_IN_ZUKUNFT')):
+                                   (['Saldo per 31.03.2026'], ['Saldo per 31.03.26'], 'DATUM_OCR_KONFLIKT')):
             with self.subTest(pages, alt=alt):
                 found = self.find(pages, alt)
                 self.assertEqual((found['date_status'], found['date_grund']), ('DATE_PENDING', reason))

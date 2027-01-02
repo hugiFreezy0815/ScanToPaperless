@@ -6,6 +6,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
+import archive_routing
 import ki_scan_archive as arc
 import ki_scan_base as base
 import ki_scan_categories as cats
@@ -45,6 +46,7 @@ SETTING_META = {
                        {True: 'Ein', False: 'Aus'}),
     'abgleich_intervall': ('system', 'Abgleich alle', 'Pruefabstand bei offener Oberflaeche.', 'Sekunden', None),
     # Dateinamen (Reiter Dateinamen)
+    'datum_zukunft_tage': ('dateinamen', 'Datum in der Zukunft', 'So weit darf ein Dokumentdatum hoechstens voraus liegen.', 'Tage', None),
     'dateiname_ziellaenge': ('dateinamen', 'Ziellaenge Dateiname', 'Ganzer Name inklusive .pdf.', 'Zeichen', None),
     'dateiname_obergrenze': ('dateinamen', 'Obergrenze Dateiname', 'Darueber entfallen Betreffwoerter nach Regel.', 'Zeichen', None),
     'rechtsform_entfernen': ('dateinamen', 'Rechtsform weglassen', 'AG, GmbH, SA ... am Ende des Ausstellers.', '',
@@ -78,7 +80,7 @@ JOURNAL_HELP = {'ruecknahme_unvollstaendig': 'Betroffene Datei unter "Details" p
                 'laufend': 'Wird beim naechsten Start automatisch zurueckgesetzt.'}
 REASONS = {'keine_passende_route': 'keine bestehende Kategorie passt', 'synonym_oder_name': 'Name oder Synonym stimmt ueberein',
            'dokumentart_als_ueberschrift_belegt': 'Dokumentart als Ueberschrift belegt', 'hauptkategorie_offen': 'Hauptkategorie offen',
-           'name_ungueltig': 'Name als Ordner ungueltig', 'automatisch_angelegt': 'automatisch angelegt (ruecknehmbar unter Korrekturen)'}
+           'name_ungueltig': 'Name ungueltig', 'automatisch_angelegt': 'automatisch angelegt (ruecknehmbar unter Korrekturen)'}
 
 
 def reasons(p):
@@ -221,7 +223,7 @@ class K15Mixin:
         self.arc_edit = {k: tk.StringVar() for k in ('absender', 'dokumentart', 'datum', 'betreff', 'kategorie', 'entity',
                                                       'dateiname', 'tags')}
         labels = (('absender', 'Aussteller'), ('dokumentart', 'Dokumentart'), ('datum', 'Datum'), ('betreff', 'Betreff'),
-                  ('kategorie', 'Kategorie'), ('entity', 'Unterordner'), ('dateiname', 'Dateiname'), ('tags', 'Schlagwoerter'))
+                  ('kategorie', 'Kategorie'), ('entity', 'Fahrzeug'), ('dateiname', 'Dateiname'), ('tags', 'Schlagwoerter'))
         for i, (k, lab) in enumerate(labels):
             ttk.Label(edit, text=lab).grid(row=i // 4 * 2, column=i % 4, sticky='w')
             if k == 'kategorie':
@@ -829,7 +831,7 @@ class K15Mixin:
         self.cat_tree = ttk.Treeview(left, columns=('ordner', 'status', 'quelle', 'id'), show='tree headings', height=12)
         self.cat_tree.heading('#0', text='Kategorie')
         self.cat_tree.column('#0', width=170)
-        for c, w, t in (('ordner', 250, 'Zielordner'), ('status', 70, 'Status'), ('quelle', 75, 'Herkunft'), ('id', 90, 'ID')):
+        for c, w, t in (('ordner', 250, 'Name in den Metadaten'), ('status', 70, 'Status'), ('quelle', 75, 'Herkunft'), ('id', 90, 'ID')):
             self.cat_tree.heading(c, text=t)
             self.cat_tree.column(c, width=w)
         tpl = ttk.Frame(left)
@@ -856,7 +858,7 @@ class K15Mixin:
         rules.grid(row=1, column=0, sticky='nswe')
         ttk.Label(proposals, text='Vorschlaege aus der Analyse (offene Pruefdokumente)').pack(anchor='w')
         self.prop_tree = ttk.Treeview(proposals, columns=('art', 'haupt', 'name', 'ziel', 'aehnlich', 'anzahl'), show='headings', height=5)
-        for c, w, t in (('art', 80, 'Art'), ('haupt', 100, 'Hauptkategorie'), ('name', 170, 'Name'), ('ziel', 220, 'Zielpfad'),
+        for c, w, t in (('art', 80, 'Art'), ('haupt', 100, 'Hauptkategorie'), ('name', 170, 'Name'), ('ziel', 220, 'Metadaten'),
                         ('aehnlich', 170, 'Aehnliche'), ('anzahl', 60, 'Anzahl')):
             self.prop_tree.heading(c, text=t)
             self.prop_tree.column(c, width=w)
@@ -895,8 +897,7 @@ class K15Mixin:
                 if rid in cfg['_ersetzt']:
                     status = '-> ' + cfg['_meta'].get(cfg['_ersetzt'][rid], {}).get('name', cfg['_ersetzt'][rid])
                 t.insert(node, 'end', iid='route:' + rid, text=m['name'],
-                         values=('/'.join(m['pfad']).replace('{entity}', '<Aussteller>' if cfg['routes'][rid]['entity'] == 'provider'
-                                                            else '<Fahrzeug>'), status, m['quelle'], rid))
+                         values=(archive_routing.label(cfg['routes'][rid]), status, m['quelle'], rid))
         self.load_proposals()
         self.load_rules()
 
@@ -1035,8 +1036,8 @@ class K15Mixin:
 
 class CategoryChooser(tk.Toplevel):
     """K17: Durchsuchbare Auswahl ALLER aktiven Kategorien, gegliedert nach Hauptkategorie (Baum). Die Suche filtert
-    nach Haupt-/Unterkategorie, Ordner und Synonymen (Gross-/Kleinschreibung und Umlaute egal). mode='route' waehlt eine
-    Unterkategorie, mode='haupt' eine Hauptkategorie, mode='beide' liefert 'haupt:<Name>' oder 'route:<ID>'. Fuer Fahrzeug-/Unterordner-Kategorien optional Unterordnerfeld.
+    nach Haupt-/Unterkategorie und Synonymen (Gross-/Kleinschreibung und Umlaute egal). mode='route' waehlt eine
+    Unterkategorie, mode='haupt' eine Hauptkategorie, mode='beide' liefert 'haupt:<Name>' oder 'route:<ID>'. Fuer Fahrzeugkategorien optional das Fahrzeug.
     Ergebnis in .result (Route-ID bzw. Hauptkategorie) und .entity; None bei Abbruch."""
 
     def __init__(self, parent, cfg, title='Kategorie waehlen', mode='route', exclude=(), with_entity=False, initial=None):
@@ -1059,7 +1060,7 @@ class CategoryChooser(tk.Toplevel):
         self.tree.configure(yscrollcommand=sb.set)
         sb.pack(side='right', fill='y')
         self.tree.heading('#0', text='Kategorie')
-        self.tree.heading('ordner', text='Zielordner')
+        self.tree.heading('ordner', text='Name in den Metadaten')
         self.tree.heading('id', text='ID')
         self.tree.column('#0', width=260)
         self.tree.column('ordner', width=320)
@@ -1073,7 +1074,7 @@ class CategoryChooser(tk.Toplevel):
         if with_entity:
             ef = ttk.Frame(self, padding=6)
             ef.pack(fill='x')
-            ttk.Label(ef, text='Fahrzeug/Unterordner (nur Fahrzeugkategorien; leer = aus Aussteller):').pack(side='left')
+            ttk.Label(ef, text='Fahrzeug (nur Fahrzeugkategorien):').pack(side='left')
             ttk.Entry(ef, textvariable=self.ent_var, width=30).pack(side='left', padx=4)
         bar = ttk.Frame(self, padding=6)
         bar.pack(fill='x')
@@ -1097,8 +1098,7 @@ class CategoryChooser(tk.Toplevel):
             if rid in self.exclude:
                 continue
             m = meta.get(rid) or {}
-            path = '/'.join(cfg['routes'][rid]['path']).replace('{entity}', '<Fahrzeug>' if cfg['routes'][rid].get('entity') == 'text'
-                                                                 else '<Aussteller>')
+            path = archive_routing.label(cfg['routes'][rid])
             hay = cats.fold(' '.join([m.get('haupt', ''), m.get('name', rid), path, rid, *m.get('synonyme', [])]))
             yield rid, m.get('haupt', cfg['routes'][rid]['path'][0]), m.get('name', rid), path, hay
 

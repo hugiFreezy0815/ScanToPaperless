@@ -123,7 +123,7 @@ class AnalysisTest(HistoryCase):
         index = {'absender': 'Muster AG', 'dokumentart': 'Rechnung', 'betreff': 'Strom', 'datum': '2026-03-25',
                  'date_status': 'DATE_VALID', 'precision': 'day'}
         for change, expected in (({'status': 'IDENTITY_VALID'}, 'confirmed'),
-                                 ({'status': 'REVIEW_DUPLICATE'}, 'confirmed'),
+                                 ({'status': 'REVIEW_SIGNATURE'}, 'confirmed'),
                                  ({'status': 'REVIEW_TIME_LIMIT'}, 'uncertain'),
                                  ({'status': 'IDENTITY_VALID', 'identity_verified': False}, 'uncertain'),
                                  ({'status': 'REVIEW_SENDER', 'sender_question': ['Muster GmbH']}, 'conflicting'),

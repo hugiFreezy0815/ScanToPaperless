@@ -121,24 +121,44 @@ def proposal_schema(ids):
                     betreff=base.string(180), subject_ref=base.string(80, [''] + ids))
 
 
-def checked_proposal(answer, source):
+def checked_proposal(answer, source, subject_needed=True):
     """Keep the issuer only if the source contains it literally, and the subject only if it is specific.
 
-    The subject is a summary, so the separate check has to confirm it.
+    The subject is a summary, so the separate check has to confirm it. If the name does not need one (#6), the document
+    type stands in for a missing or general subject, and the block that contains its name for a missing block.
     """
     out = {}
     name = answer['absender'].strip()
-    found = next((key for key, text in source.items() if base.contains(name, text)), None)
+
+    def block_with(words):
+        return next((key for key, text in source.items() if base.contains(words, text)), None)
+    found = block_with(name)
     if found:   # the model may have named the wrong block
         out.update(absender=name, sender_ref=found)
-    if (base.norm(answer['dokumentart']) not in {'', 'dokument', 'unterlagen', 'sonstiges'}
-            and base.norm(answer['betreff']) not in GENERIC and answer['subject_ref'] in source):
-        out.update(dokumentart=answer['dokumentart'].strip(), betreff=answer['betreff'].strip(), subject_ref=answer['subject_ref'])
+    kind, subject, block = answer['dokumentart'].strip(), answer['betreff'].strip(), answer['subject_ref']
+    if not subject_needed:
+        subject = kind if base.norm(subject) in GENERIC else subject
+        block = block or block_with(kind)
+    if (base.norm(kind) not in {'', 'dokument', 'unterlagen', 'sonstiges'}
+            and (base.norm(subject) not in GENERIC or not subject_needed) and block in source):
+        out.update(dokumentart=kind, betreff=subject, subject_ref=block)
     return out
 
 
+def without_stand_ins(subjects, types, pages):
+    """Leave out a proposal with only the document type if another one gives a subject for the same type (#6)."""
+    def type_of(proposal):
+        return (types.match(proposal['dokumentart']) or {}).get('name')
+
+    def only_type(proposal):
+        return base.norm(proposal['betreff']) == base.norm(proposal['dokumentart'])
+    named = {type_of(s) for s in subjects if not only_type(s)}
+    return [s for s in subjects if not only_type(s) or type_of(s) not in named
+            or 'betreff' not in types.not_needed(s['dokumentart'], pages)]
+
+
 def identity_pass(pages, model, call, progress, focus='', partial=None, correction=True, objection='', trace=None, ctx=None,
-                  known=None, extract_pages=None):
+                  known=None, extract_pages=None, types=None):
     known = known or {}
     ctx = dict(ctx or {}, modell=model, seiten=len(pages), fokussiert=bool(focus), selbstkorrektur=bool(objection),
                **({'uebernommen': sorted(known)} if known else {}))
@@ -157,7 +177,7 @@ def identity_pass(pages, model, call, progress, focus='', partial=None, correcti
                                 'sender_ref und subject_ref sind jeweils eine vorhandene Block-ID, keine Zitate. '
                                 'Wenn in diesem Ausschnitt kein Beleg vorhanden, entsprechende Felder leer lassen.' + objection,
                                 g, proposal_schema(list(g)))
-                got = checked_proposal(a, g)
+                got = checked_proposal(a, g, not types or 'betreff' not in types.not_needed(a['dokumentart'], pages))
                 if got:
                     break
             except (ValueError, jsonschema.ValidationError):
@@ -175,6 +195,8 @@ def identity_pass(pages, model, call, progress, focus='', partial=None, correcti
             if not any(base.norm(x['betreff']) == base.norm(item['betreff']) and base.norm(x['dokumentart']) == base.norm(item['dokumentart']) for x in subjects):
                 subjects.append(item)
         progress(model=model, phase='identity_extract', window=n, total=len(extract_chunks))
+    if types:
+        subjects = without_stand_ins(subjects, types, pages)
     if not senders or not subjects:
         _note(trace, ctx, schritt='ergebnis', code='KEIN_VORSCHLAG',
               teilergebnis={k: x[k] for x in senders[:1] + subjects[:1] for k in x if k in ('absender', 'dokumentart', 'betreff')})
@@ -256,7 +278,7 @@ def identity_pass(pages, model, call, progress, focus='', partial=None, correcti
                 '. Ermittle Dokumentart und Betreff des Hauptdokuments erneut; Beilagen sind nicht das Hauptdokument.')
         keep = {k: v for k, v in known.items() if k == 'issuer'}
         return identity_pass(pages, model, call, progress, focus, partial, correction=False, objection=hint, trace=trace, ctx=ctx,
-                             known=keep, extract_pages=extract_pages)
+                             known=keep, extract_pages=extract_pages, types=types)
     if blocked or verified != {'issuer', 'subject'}:
         code = ('WIDERSPRUCH_BELEGT' if any(b.endswith(':contradiction') for b in blocked) else
                 'UNSICHER' if any(b.endswith(':uncertain') for b in blocked) else
@@ -272,23 +294,25 @@ def identity_pass(pages, model, call, progress, focus='', partial=None, correcti
     return candidate
 
 
-def identity_small(pages, call, progress, trace=None, first_page=False):
+def identity_small(pages, call, progress, trace=None, first_page=False, types=None):
     """Phase A: nur Kopfseiten, nur kleines Modell. Fehler => Phase B.
     first_page: Erkennung nur auf Seite 1 (F48); die Gegenpruefung umfasst weiterhin die Seiten 1-2."""
     header = pages[:2]
     extract = pages[:1] if first_page and len(pages) > 1 else None
     if extract is None:
-        return identity_pass(header, SMALL, call, progress, trace=trace, ctx={'ocr': 'normal'}), SMALL, len(header)
+        return identity_pass(header, SMALL, call, progress, trace=trace, ctx={'ocr': 'normal'}, types=types), SMALL, len(header)
     try:
-        return identity_pass(header, SMALL, call, progress, trace=trace, ctx={'ocr': 'normal'}, extract_pages=extract), SMALL, len(header)
+        return identity_pass(header, SMALL, call, progress, trace=trace, ctx={'ocr': 'normal'}, extract_pages=extract,
+                             types=types), SMALL, len(header)
     except (ValueError, jsonschema.ValidationError) as exc:
         # K5-05: Seite 1 war Startpunkt; fehlende oder widerspruechliche Felder auf den Folgeseiten suchen (Seiten 1-2),
         # bevor zum 27b eskaliert wird. Ein Antwortfehler (OSError) wird nicht wiederholt.
         progress(model=SMALL, phase='identity_extend_pages', reason=type(exc).__name__)
-        return identity_pass(header, SMALL, call, progress, trace=trace, ctx={'ocr': 'normal', 'erweitert': True}), SMALL, len(header)
+        return identity_pass(header, SMALL, call, progress, trace=trace, ctx={'ocr': 'normal', 'erweitert': True},
+                             types=types), SMALL, len(header)
 
 
-def identity_large(pages, call, progress, partial, trace=None, ocr='normal', known=None):
+def identity_large(pages, call, progress, partial, trace=None, ocr='normal', known=None, types=None):
     """Phase B: Kopfseiten, alle Seiten, fokussierte Pruefung - nur grosses Modell."""
     header = pages[:2]
     attempts = [(header, '')]
@@ -300,13 +324,17 @@ def identity_large(pages, call, progress, partial, trace=None, ocr='normal', kno
     for subset, focus in attempts:
         try:
             progress(model=LARGE, phase='identity_attempt', pages=len(subset), focused=bool(focus))
-            return identity_pass(subset, LARGE, call, progress, focus, partial, trace=trace, ctx={'ocr': ocr}, known=known), LARGE, len(subset)
+            return identity_pass(subset, LARGE, call, progress, focus, partial, trace=trace, ctx={'ocr': ocr}, known=known,
+                                 types=types), LARGE, len(subset)
         except (ValueError, jsonschema.ValidationError) as exc:
             last = exc
     raise PartialReview('Identity unresolved after focused verification: ' + (str(last) if isinstance(last, Review) else 'invalid response'), partial)
 
 
 # ---------------------------------------------------------------- Datum
+FIRST_YEAR = 1950       # earlier years are not the date of a document
+
+
 def year_ok(y, lowest=1900):
     return lowest <= y <= dt.date.today().year + 1
 
@@ -415,7 +443,7 @@ def full_date(rest):
                 d = dt.date(int(g['y']), mon, int(g['d']))
             except ValueError:
                 return None
-            return d.isoformat() if year_ok(d.year, 1950) and d <= dt.date.today() else None
+            return d.isoformat() if year_ok(d.year, FIRST_YEAR) else None
     return None
 
 
@@ -424,9 +452,11 @@ def full_date(rest):
 ROLE_HINTS = (
     ('ausstellung', LABELS + ('verfugt am', 'erstellt fur', 'ausgestellt am')),
     ('zahlungsfrist', ('zahlbar bis', 'zahlbar innert', 'zahlungsfrist', 'faellig', 'fallig', 'falligkeit', 'spatestens', 'verfall',
-                       'due date', 'echeance', 'scadenza', 'bitte bis')),
-    ('beginn', ('vertragsbeginn', 'versicherungsbeginn', 'mietbeginn', 'gultig ab', 'gueltig ab', 'in kraft ab')),
-    ('ablauf', ('gultig bis', 'gueltig bis', 'ablauf', 'vertragsende', 'laufzeit bis', 'endet am', 'ablaufdatum')),
+                       'due date', 'echeance', 'scadenza', 'bitte bis', 'zu bezahlen bis', 'bezahlen bis', 'zu zahlen bis', 'einzahlung bis')),
+    ('beginn', ('vertragsbeginn', 'versicherungsbeginn', 'mietbeginn', 'gultig ab', 'gueltig ab', 'in kraft ab',
+                'gultig vom', 'gueltig vom', 'vertragsdauer', 'vertragslaufzeit', 'versicherungsdauer', 'mietdauer')),
+    ('ablauf', ('gultig bis', 'gueltig bis', 'ablauf', 'vertragsende', 'laufzeit bis', 'endet am', 'ablaufdatum',
+                'kundigungstermin', 'kuendigungstermin')),
     ('periode', ('steuerjahr', 'steuerperiode', 'veranlagungsjahr', 'periode', 'zeitraum', 'abrechnungsperiode')),
     ('druck', ('druckdatum', 'gedruckt am', 'ausgedruckt')),
     ('beilage', ('beilage', 'anhang', 'kopie vom')),
@@ -446,6 +476,8 @@ DATE_CODES = {
     'DATUM_INVENTAR_ZU_GROSS': 'zu viele Datumsangaben fuer eine sichere Auswahl',
     'DATUM_REGEL_UNKLAR': 'hinter der Beschriftung der Datumsregel steht kein eindeutiges Datum',
     'DATUM_IN_ZUKUNFT': 'gewaehltes Datum liegt in der Zukunft',
+    'DATUM_JAHR_ZWEISTELLIG': 'das Jahr des Dokumentdatums hat nur zwei Ziffern',
+    'DATUM_ANDERE_BEDEUTUNG': 'gewaehltes Datum ist laut Beschriftung eine Frist, ein Geburtsdatum oder ein Vertragsbeginn',
     'DATUM_ANTWORT_UNGUELTIG': 'ungueltige Antwort des Modells',
     'DATUM_TECHNISCHER_FEHLER': 'technischer Fehler bei der Datumssuche',
     'DATUM_KEINE_NEUE_INFORMATION': '27b nicht befragt: gleiche Kandidaten, kein neuer Beleg',
@@ -555,7 +587,7 @@ def _ort_datum(line):
     return m
 
 
-def _labelled_dates(text):
+def labelled_dates(text):
     """Beschriftete Ausstellungsdaten einer Seite: (Wert, Zeile, Beleg, Art). Gleiche Zeile, Beschriftung auf der
     direkt vorangehenden nicht leeren Zeile oder gleiche Tabellenspalte; dazu 'Ort, Datum'-Zeilen.
     R19: zwischen Beschriftung und Wert hoechstens LABEL_MAX_GAP Leerzeilen; mehrdeutige Beschriftung -> Wert None."""
@@ -633,7 +665,7 @@ def rule_date(pages, options, progress=quiet, alt_pages=None):
     uebernommen (confirm_rule_date). K5-01: weicht die andere OCR-Lesart bei derselben Beschriftung ab, kein Kandidat
     (Grund DATUM_OCR_KONFLIKT)."""
     for page in range(1, min(2, len(pages)) + 1):
-        found = _labelled_dates(pages[page - 1])
+        found = labelled_dates(pages[page - 1])
         values = {v for v, *_ in found}
         if None in values or len(values) > 1:  # R19: mehrdeutige Beschriftung oder mehrere Werte -> keine Regel
             progress(phase='date_rule_ambiguous', page=page, candidates=len(values))
@@ -641,7 +673,7 @@ def rule_date(pages, options, progress=quiet, alt_pages=None):
         if values:
             value = values.pop()
             if alt_pages and page <= len(alt_pages) and alt_pages[page - 1].strip():
-                other = {v for v, *_ in _labelled_dates(alt_pages[page - 1])} - {None}
+                other = {v for v, *_ in labelled_dates(alt_pages[page - 1])} - {None}
                 if other and value not in other:
                     # K7: kein Regeltreffer, aber auch kein Abbruch: Auswahl wie V4.7.3 durch das Modell; die
                     # abweichende Lesart sperrt danach die automatische Ablage (R02, ocr_gate)
@@ -726,7 +758,7 @@ def date_corroboration(chosen, options, pages, role):
     attach = {p: attachment_page(pages[p - 1]) for p in range(1, len(pages) + 1)}
     if attach.get(chosen['page']):
         return False, codes + ['datum_in_beilage']
-    labelled = {p: {v for v, *_ in _labelled_dates(pages[p - 1])} - {None} for p in range(1, len(pages) + 1)}
+    labelled = {p: {v for v, *_ in labelled_dates(pages[p - 1])} - {None} for p in range(1, len(pages) + 1)}
     others = [o for o in options if o['precision'] == 'day' and o['value'] != chosen['value']]
     issue_like = lambda o: o.get('hinweis') == 'ausstellung' or o['value'] in labelled.get(o['page'], set())
     main_other = [o for o in others if not attach.get(o['page'])]
@@ -757,9 +789,6 @@ def date_pass(pages, index, model, call, progress, options, focus=False, all_opt
         if not answer['selection'] or answer['role'] not in ROLES:
             return pending('DATUM_ROLLE_MEHRDEUTIG', datum_abgelehnt={'grund': 'KEINE_AUSWAHL', 'modell': model})
         chosen = next(x for x in pool if x['id'] == answer['selection'])
-        y, m, d = map(int, chosen['value'].split('-'))
-        if dt.date(y, m or 1, d or 1) > dt.date.today():
-            return pending('DATUM_IN_ZUKUNFT', datum_abgelehnt={'wert': chosen['value'], 'grund': 'IN_ZUKUNFT', 'modell': model})
         check = base.invoke(call, model, DATE_RULES + ' Kritische Gegenpruefung: Ist das ausgewaehlte Datum wirklich die '
                             'genannte Rolle des Hauptdokuments und hat es Vorrang vor Alternativen?',
                             {'index': ident, 'choice': answer, 'options': _model_options(options, focus)},
@@ -879,9 +908,6 @@ def date_search(pages, index, model, call, progress, use_rule=True, alt_pages=No
     if len({(x['value'], x['role']) for x in best}) != 1:
         return pending('DATUM_ROLLE_MEHRDEUTIG')
     chosen = best[0]
-    y, m, d = map(int, chosen['value'].split('-'))
-    if dt.date(y, m or 1, d or 1) > dt.date.today():
-        return pending('DATUM_IN_ZUKUNFT')
     try:
         for start in range(0, len(options), 20):
             a = base.invoke(call, model, DATE_RULES + ' Pruefe den belegten Kandidaten gegen dieses Teilinventar. neutral wenn keine '
@@ -978,7 +1004,7 @@ def category(pages, idx, config, model, call, progress, alt_pages=None):
     details, code, proposal = [], 'ANTWORT_UNGUELTIG', None
 
     def path_of(route, entity):
-        return '/'.join((entity or '?') if x == '{entity}' else x for x in config['routes'][route]['path'])
+        return archive.label(config['routes'][route], entity)
     for rnd, chunks in enumerate((first, extra) if len(pages) > 2 else (first,), 1):
         proposed, notes = [], []
         for n, g in enumerate(chunks, 1):
@@ -1028,7 +1054,7 @@ def category(pages, idx, config, model, call, progress, alt_pages=None):
                     proposal = proposal or {'route': a['route'], 'entity': a.get('entity') or '', 'pfad': path_of(a['route'], a.get('entity'))}
                     continue
                 proposed.append((combined, e))
-                notes.append({'abschnitt': n, 'vorschlag': a['route'], 'pfad': '/'.join(e if x == '{entity}' else x for x in r['path'])})
+                notes.append({'abschnitt': n, 'vorschlag': a['route'], 'pfad': archive.label(r, e)})
             except (ValueError, jsonschema.ValidationError):
                 notes.append({'abschnitt': n, 'ergebnis': 'ANTWORT_UNGUELTIG'})
         round_info = {'runde': 'Seiten 1-2' if rnd == 1 else 'alle Seiten', 'vorschlaege': notes}
@@ -1036,7 +1062,7 @@ def category(pages, idx, config, model, call, progress, alt_pages=None):
         if proposed:
             c0, e0 = proposed[0]
             r0 = config['routes'][c0['route']]
-            proposal = {'route': c0['route'], 'entity': c0.get('entity') or '', 'pfad': '/'.join(e0 if x == '{entity}' else x for x in r0['path'])}
+            proposal = {'route': c0['route'], 'entity': c0.get('entity') or '', 'pfad': archive.label(r0, e0)}
         if not proposed:
             results = [x.get('ergebnis') for x in notes]
             vehicle = [x for x in results if x in VEHICLE_CODES]
@@ -1319,19 +1345,21 @@ def finish_identity(item, idx, used, scope, visual, registry, call, progress):
                                  '); einmalig bestaetigen: gleich oder getrennt')
 
 
-NO_NEW_INFO = ('DATUM_KEINE_KANDIDATEN', 'DATUM_NUR_ZWEITE_LESART', 'DATUM_OCR_KONFLIKT', 'DATUM_REGEL_UNKLAR')
+NO_NEW_INFO = ('DATUM_KEINE_KANDIDATEN', 'DATUM_NUR_ZWEITE_LESART', 'DATUM_OCR_KONFLIKT', 'DATUM_REGEL_UNKLAR',
+               'DATUM_JAHR_ZWEISTELLIG')
 # Datumsgruende ohne Eskalation auf das 27b: am unveraenderten Material kann ein groesseres Modell nichts belegen
 # (keine Kandidaten, nur andere Lesart, Lesarten-Konflikt), ein technischer Fehler ist keine Modellfrage.
 # Das Dokument wird mit offenem Datum abgelegt; die Ergaenzungsliste fragt gezielt nach.
 NO_DATE_ESCALATION = NO_NEW_INFO + ('DATUM_TECHNISCHER_FEHLER',)
 
 
-def run_date(item, model, call, progress, use_rule, limited=True, confirmed=None):
+def run_date(item, model, call, progress, use_rule, limited=True, confirmed=None, check=None):
     """K5-01: strukturierte Grundcodes statt pauschalem DATE_PENDING. Das 27b wird nicht mit unveraendertem Material
     befragt, wenn das 9b ohne Modellentscheidung scheiterte (keine Kandidaten, nur zweite Lesart, OCR-Konflikt):
     dort kann ein groesseres Modell nichts belegen; die Entscheidung gehoert dem Benutzer (Ergaenzungsliste).
     `confirmed` (#9): the date rules of the user. If one is for this document, its date counts and the AI is not asked.
-    If the rule gives no clear date, the date of the AI is only a proposal."""
+    If the rule gives no clear date, the date of the AI is only a proposal.
+    `check` (#6): takes the result and the pages, and returns the result or why the date stays open."""
     idx = item['row']['index']
     if model == LARGE and idx.get('date_grund') in NO_DATE_ESCALATION and idx.get('date_status') != 'DATE_VALID' \
             and item.get('date_material') == _material(item):
@@ -1340,10 +1368,14 @@ def run_date(item, model, call, progress, use_rule, limited=True, confirmed=None
     search = date_search_limited if limited else date_search
     try:
         by_rule = confirmed(idx, item['pages'], item.get('alt_pages')) if confirmed else None
+        if by_rule and check:
+            by_rule = check(by_rule, item['pages'])
         if by_rule and by_rule['date_status'] == 'DATE_VALID':
             date = by_rule
         else:
             date = search(item['pages'], idx, model, call, progress, use_rule, alt_pages=item.get('alt_pages'), focus=(model == LARGE))
+            if check:
+                date = check(date, item['pages'])
         if by_rule and by_rule['date_status'] != 'DATE_VALID':
             proposal = {'datum_vorschlag': {'wert': date['datum'], 'seite': date['date_page'], 'zeile': date.get('date_line'),
                                             'lesart': ''}} if date['date_status'] == 'DATE_VALID' else \
@@ -1497,7 +1529,7 @@ def run_category(item, config, model, call, progress, memory=None):
         source = selection_text(classified, '\n\n'.join(item['pages']))
         r, e = archive.selection(classified, source, cfg)
         row.update(classified=classified, category_model=model if row['category_source'] != 'regel' else 'regel',
-                   proposed_path='/'.join(e if x == '{entity}' else x for x in r['path']), _source=source)
+                   proposed_path=archive.label(r, e), _source=source)
         row.pop('category_status', None)
         row.pop('freigabe', None)
         row.pop('category_proposal', None)
@@ -1618,7 +1650,8 @@ def stage_small(item, config, call, registry, progress, settings=None, memory=No
     item['eskalation'] = []
     try:
         first = settings.get('erste_seite_zuerst', False) and (item.get('hints') or {}).get('seite1_genuegt', False)
-        idx, used, scope = identity_small(item['pages'], call, progress, item['trace'], first_page=first)
+        idx, used, scope = identity_small(item['pages'], call, progress, item['trace'], first_page=first,
+                                          types=item.get('document_types'))
     except (ValueError, jsonschema.ValidationError) as exc:
         item['todo'] = {'identity'}
         item['eskalation'] = escalation_codes(exc)
@@ -1641,10 +1674,12 @@ def stage_small(item, config, call, registry, progress, settings=None, memory=No
         refresh_status(item)
         return
     run_date(item, SMALL, call, progress, True, limited=settings.get('datum_27b_versuche', 'unbegrenzt') != 'unbegrenzt',
-             confirmed=config.get('_date_rules'))
+             confirmed=config.get('_date_rules'), check=config.get('_date_check'))
     if item['row']['index']['date_status'] != 'DATE_VALID':
-        grund = item['row']['index'].get('date_grund')
-        if grund in NO_DATE_ESCALATION:  # R-Datum: keine 27b-Runde ohne neue Information bzw. bei technischem Fehler
+        index, types = item['row']['index'], item.get('document_types')
+        grund = index.get('date_grund')
+        if grund in NO_DATE_ESCALATION or (types and 'datum' in types.not_needed(index['dokumentart'], item['pages'])):
+            # R-Datum: keine 27b-Runde ohne neue Information, bei technischem Fehler oder wenn der Name kein Datum braucht
             progress(phase='date_no_escalation', reason=grund)
         else:
             item['todo'].add('date')
@@ -1670,7 +1705,8 @@ def stage_large(item, path, config, call, registry, progress, settings=None, mem
         visual = False
         known = item.get('known') if settings.get('feld_eskalation', True) else None
         try:
-            idx, used, scope = identity_large(item['pages'], call, progress, partial, trace, 'normal', known=known)
+            idx, used, scope = identity_large(item['pages'], call, progress, partial, trace, 'normal', known=known,
+                                              types=item.get('document_types'))
         except PartialReview as exc:
             partial.update(exc.partial)
             progress(phase='visual_ocr_retry')
@@ -1680,7 +1716,8 @@ def stage_large(item, path, config, call, registry, progress, settings=None, mem
                 if alternative[:2] == item['pages'][:2]:
                     ocr_note = 'zweite Lesart ohne Aenderung'
                     raise PartialReview('Identity unresolved; second reading unchanged', partial)
-                idx, used, scope = identity_large(alternative, call, progress, partial_alt, trace, 'zweite OCR')
+                idx, used, scope = identity_large(alternative, call, progress, partial_alt, trace, 'zweite OCR',
+                                                  types=item.get('document_types'))
                 primary = '\n'.join(item['pages'][:scope])
                 visual = not (base.contains(idx['absender'], primary))
                 item['pages'] = alternative[:2] + item['pages'][2:]
@@ -1703,11 +1740,11 @@ def stage_large(item, path, config, call, registry, progress, settings=None, mem
             item['todo'] = set()
             refresh_status(item)
             return
-        run_date(item, LARGE, call, progress, True, limited=limited, confirmed=config.get('_date_rules'))
+        run_date(item, LARGE, call, progress, True, limited=limited, confirmed=config.get('_date_rules'), check=config.get('_date_check'))
         run_category(item, config, LARGE, call, progress, memory)
     else:
         if 'date' in todo:
-            run_date(item, LARGE, call, progress, True, limited=limited, confirmed=config.get('_date_rules'))
+            run_date(item, LARGE, call, progress, True, limited=limited, confirmed=config.get('_date_rules'), check=config.get('_date_check'))
         if 'category' in todo:
             run_category(item, config, LARGE, call, progress, memory)
     item['todo'] = set()

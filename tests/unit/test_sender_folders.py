@@ -207,7 +207,8 @@ class PipelineTest(Pipeline):
 
     def test_unproven_document_type_still_goes_to_review(self) -> None:
         row = {'status': 'IDENTITY_VALID', 'dokumentart_konflikt': {'urteil': 'abweichend'},
-               'category_status': 'PENDING', 'text_visible': True, 'sender_confirmed': True,
+               'category_status': 'PENDING', 'text_visible': True, 'signature_locked': False,
+               'sender_confirmed': True, 'duplicate_of': '',
                'index': {'date_status': 'DATE_VALID', 'datum': '2026-03-31', 'precision': 'day', 'absender': SENDER,
                          'dokumentart': 'Rechnung', 'betreff': 'Rechnung'}}
         folder, _stem, fields = self.scan.destination(self.root, row, *self.options)
@@ -480,7 +481,7 @@ class ButtonsTest(Base):
                 super().__init__()
                 self.short_sender = tk.StringVar(self)
                 self.settings = test.scan.load_settings(test.root)
-                self.config_data = test.scan.runtime_config(test.root, self.settings)
+                self.config_data = test.scan.cats.load_config(test.root, self.settings)
                 self.arc_load = lambda: None
                 self.build_sender_folders(self)
 

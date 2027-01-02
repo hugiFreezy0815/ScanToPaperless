@@ -803,8 +803,8 @@ def selftest():
     kept, dropped = prioritize_dates(big)
     assert kept[0]['value'] == '2026-01-05' and len(kept) == 35 and dropped == 2
     config = {'shared_auto_aliases': {'Korvi 4KT': 'Korvi-4KT', 'Korvi 4KT Privilege AWD': 'Korvi-4KT'},
-              'routes': {'auto_kauf': {'path': ['Autos', '{entity}', 'Kauf'], 'entity': 'text'},
-                         'vers_haftpflicht': {'path': ['Versicherungen', 'Haftpflicht', '{entity}'], 'entity': 'provider'}}}
+              'routes': {'auto_kauf': {'path': ['Autos', 'Kauf'], 'entity': 'text'},
+                         'vers_haftpflicht': {'path': ['Versicherungen', 'Haftpflicht'], 'entity': None}}}
     text = 'Rechnung fuer KORVI 4KT Privilege, Launch-Edition AWD\nKaufpreis'
     assert vehicle_status('Korvi 4KT Privilege Launch Edition AWD', text, config)[:2] == ('FAHRZEUG_UNBEKANNT', 'Korvi-4KT')
     assert vehicle_status('Korvi 4KT Privilege Launch Edition AWD', text, config, mode='automatisch')[:2] == ('OK', 'Korvi-4KT')

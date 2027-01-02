@@ -80,6 +80,19 @@ year or month precision is written as `YYYY` or `YYYY-MM`. #1 requires review if
 `2026-03-00_`; both forms are read. K23 itself does not know the short form: after a rollback it lists such documents
 as "file name and date differ".
 
+**Checks, implemented (#6).** A date only counts if it passes these checks; otherwise the document goes to review:
+
+- It lies at most `datum_zukunft_tage` days in the future (default 0, at most 92).
+- It does not only stand behind a label for a due date, a birth date, or the start or end of a contract or its validity.
+- No date with a label such as `Rechnungsdatum` has a year of two digits. The date with the likely century is shown as a
+  proposal. If the document also gives this date with the full year, the year is clear. If the chosen date itself has a
+  label and the full year, other short dates do not matter. Only dates in digits are seen
+  (`05.04.26`), and headings of table columns do not count as labels.
+- The stated period does not end before it starts, and the date is not more than one month before the period. A later date
+  is normal for a copy. These two apply to the document types that use a period.
+
+For a date behind a label that the user confirmed (#9), only the first check and those for the period apply.
+
 ## D-03 · Uncertain category (decided)
 
 **Finding.** The K23 setting `kategorie_unsicher` defaulted to `pruefen`: an uncertain category sends the document to
@@ -100,6 +113,13 @@ the document to review. A vehicle is metadata, but no folder; the program knows 
 The standard PDF fields show the same values in every PDF reader: title = subject, author = sender,
 subject = document type, keywords = main category, detail category, document type, sender and year. Every correction
 keeps them in step.
+
+**Two levels, implemented (#6).** Every category has exactly a main and a detail category. They stand in the metadata
+only, so the former folder templates with `{entity}` are gone. A `kategorien.json` and own categories of an earlier
+version are still read: the place for the sender or vehicle is dropped, and a category without a detail gets `Allgemein`.
+The file is checked against a JSON schema; an invalid one is refused as a whole. In version 2 every category needs exactly
+two levels and occurs once. Each main category has a fallback (`Sonstiges` or `Allgemein`). If a list has none, for
+example one of an earlier version, `Sonstiges` is added when it is read, without changing the file. An uncertain category stays unconfirmed and never becomes the fallback.
 
 ## D-04 · Single-part PDFs are rebuilt on intake
 
@@ -262,6 +282,15 @@ to find duplicates, to check names against the metadata, and for manual renames.
 placeholders are required, because a name must never lose the document type and names without a subject would collide.
 The template is stored as `name_template` in `namensprofile_v480.json`; K23 ignores it. It applies to future names only.
 
+**Mandatory fields, implemented (#6).** The template and the document type decide which fields a document needs before it
+is filed. The sender (also for the folder) and the document type are always needed, the other two with one exception each:
+
+- Date: not needed if the name starts with the period and the document states exactly one period.
+- Subject: not needed if the period replaces the subject of the type and the document states exactly one period.
+
+The large model is not asked again for a field that is not needed. The category is never needed for filing. An uncertain
+one is still checked once by the large model, because it is a result of its own in the metadata.
+
 **Naming patterns, implemented (#9).** When finishing a review, the user can store a pattern for the subject of this
 sender and document type, for example `Hausrat {Jahr}` or `Kreditkarte {Zeitraum}`. It needs a second confirmation that
 shows its scope and an example, and applies to future documents only. It is a rule like those for categories: it can be
@@ -325,6 +354,21 @@ The longest path (`path_limit`, 120 to 240 characters, default 240) is stored in
 possible: many Windows programs fail above 260, and a backup adds its own folder. It also holds for names that the user
 types and for moves to another folder; such a document is left out of the correction with a message.
 
+**Configuration files, implemented (#6).** Before a batch or a new analysis starts, all configuration files are checked:
+categories, own categories, document types, name template, short names, abbreviations, year folder and settings. A file
+that is not valid is refused as a whole; nothing is processed, the scans stay in the inbox, and the message names the file
+and the place. The check at the start of the program shows it, too. K23 used the default or skipped the entry. Files only
+hold data; nothing in them is executed.
+
+The files for the names (name template, short names, abbreviations, year folder) are read again for each document, so a
+change during a run applies to the next one. They are checked again at that point: with an invalid file, the document goes
+to review, and the history records the version that the name was really made with.
+
+Each analysis records the version of the configuration in the history (`history_run.configuration`). The version is a
+checksum, so the same settings always have the same one. `history_configuration` keeps the content of each version. The
+registers of senders and their folders and the rules are not part of it: they change with the documents, and the history
+already names the rule behind a value. After the database is rebuilt from the journals, only the checksums are left.
+
 ## D-13 · Filing decision (decided)
 
 **Finding.** #13 wants one function that decides between filing and review, and the first document of a new sender
@@ -350,8 +394,14 @@ reasons and the number of the rules.
   can go to review without need, because the text recognition cannot read it.
 - The reason codes are German like all other codes of the review file: `ABSENDER_NEU` (`SENDER_NEW`),
   `ABSENDER_BESTAETIGEN` (`SENDER_AMBIGUOUS`), `DATUM_OFFEN` (`DATE_MISSING`), `DOKUMENTART_NICHT_BELEGT`
-  (`DOCTYPE_UNCERTAIN`), `TEXT_VERBORGEN` (`TEXT_LAYER_MISMATCH`), `KATEGORIE_UNBESTAETIGT` (`CATEGORY_UNCONFIRMED`).
-- Still decided after this function, because they need the finished file: possible duplicates and signatures.
+  (`DOCTYPE_UNCERTAIN`), `MOEGLICHES_DUPLIKAT` (`POSSIBLE_DUPLICATE`),
+  `PDF_VERSCHLUESSELT` (`ENCRYPTED`), `TEXT_VERBORGEN` (`TEXT_LAYER_MISMATCH`), `KATEGORIE_UNBESTAETIGT`
+  (`CATEGORY_UNCONFIRMED`).
+- A signature that allows no change and a possible duplicate are facts of the decision like all others. They are also
+  shown if the document is in review for another reason. The search for duplicates needs the sender and a date; it
+  compares with filed documents and with those in review that were processed before. For a file in review that has no
+  final name yet, the recognised values count. Another analysis of a document in review searches again.
+- A file that cannot be split, for example an encrypted one, has no such facts. It always goes to review with its reason.
 
 ## D-14 · Relation to the old releases
 

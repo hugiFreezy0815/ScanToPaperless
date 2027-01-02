@@ -1,5 +1,6 @@
 """K22-Regressionstests (Entwicklungsauftrag K22, W01-W28, soweit automatisierbar). Nur synthetische Daten in eigenen
 Temp-Ordnern. Wird von Selbsttest_KI_Scan.py aufgerufen; Isolationswache und Windows-Namenswache gelten."""
+import gc
 import hashlib
 import json
 import os
@@ -1533,7 +1534,8 @@ def w13_rollen(base, fx):
         registry = names.Registry.load(root / 'Programm' / scan.NAMES_FILE)
         item = {'n': 1, 'pages': [text], 'report': [{'status': 'OK'}], 'sha256': 'a' * 64, 'ocr_conflicts': [], 'best': '',
                 'ocr_result': SimpleNamespace(pages=[])}
-        with patch.object(hidden_text, 'misleads', return_value=False):      # hier gibt es nur den Text, keine PDF
+        with patch.object(hidden_text, 'misleads', return_value=False), \
+                patch.object(scan.pdf_update, 'is_locked', return_value=False):      # hier gibt es nur den Text, keine PDF
             scan.analyse_items([item], config, modell, registry, settings, lambda it: (lambda **k: None))
         return root, config, settings, item['row']
 
@@ -1544,6 +1546,7 @@ def w13_rollen(base, fx):
         root, config, settings, row = lauf(tmp, SPITAL, m)
         idx = row['index']
         assert row['status'] == 'IDENTITY_VALID', (row['status'], row.get('reason'))
+        row['duplicate_of'] = ''
         assert idx['absender'].startswith('Kantonsspital') and idx['datum'] == '2025-02-03', (idx['absender'], idx['datum'])
         folder, stem, _ = scan.destination(root, row, config, settings)
         assert row.get('classified', {}).get('route') == 'gesund_bericht', (row.get('classified'), row.get('freigabe'), row.get('kategorie_entscheidungen'))
@@ -2221,6 +2224,7 @@ def run(base, fx):
         w01_bis_w04(base, fx)
         w19_oberflaeche(base, fx)
         w05_oberflaeche(base, fx)
+        gc.collect()    # in this thread: Tk aborts if a worker thread of the next tests removes the closed windows
     else:
         fx.ok('K22-W01-W03', 'NICHT GEPRUEFT - ohne Anzeige bzw. tkinter; mit Anzeige erneut ausfuehren')
         fx.ok('K22-W05-GUI', 'NICHT GEPRUEFT - ohne Anzeige bzw. tkinter; mit Anzeige erneut ausfuehren')

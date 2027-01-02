@@ -138,8 +138,8 @@ def fits(root, sender, folder):
 def metadata(config, route, vehicle, confirmed):
     """The metadata fields of a category. An unknown one leaves them empty, an unconfirmed one is only a proposal."""
     known = config['routes'].get(route)
-    path = known['path'] if known else ['']
-    return {'category': path[0], 'subcategory': base.template_subcategory(path, path),
+    path = known['path'] if known else ['', '']
+    return {'category': path[0], 'subcategory': path[1],
             'entity': pdf_fields.clean(vehicle) if known and known.get('entity') == 'text' else '',
             'archiveRoute': route if known else '',
             'categoryStatus': 'confirmed' if known and confirmed else 'unconfirmed'}

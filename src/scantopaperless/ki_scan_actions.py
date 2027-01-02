@@ -101,11 +101,12 @@ def document_text(pdf):
 
 def reasons(data, code):
     """Everything that keeps the document in review as (code, text), most important first."""
+    texts = filing_decision.texts(data.get('duplicate_of'))
     others = [c for c in (data.get('decision') or {}).get('reasons', ()) if c != code]
-    first = REASON_TEXT.get(code) or data.get('grund') or filing_decision.TEXTS.get(code, code)
+    first = REASON_TEXT.get(code) or data.get('grund') or texts.get(code, code)
     if code == 'TECHNISCHER_FEHLER' and data.get('grund'):
         first += f": {data['grund']}"
-    return [(code, first), *((c, REASON_TEXT.get(c) or filing_decision.TEXTS.get(c, c)) for c in others)]
+    return [(code, first), *((c, REASON_TEXT.get(c) or texts.get(c, c)) for c in others)]
 
 
 def review_documents(root):
@@ -138,7 +139,7 @@ def route_choices(config, include_inactive=False):
         if key in inactive and not include_inactive:
             continue
         name = (config.get('_meta', {}).get(key) or {}).get('name', '')
-        out.append({'route': key, 'pfad': '/'.join(r['path']), 'haupt': r['path'][0], 'unter': '/'.join(r['path'][1:]),
+        out.append({'route': key, 'pfad': archive.label(r), 'haupt': r['path'][0], 'unter': r['path'][1],
                     'entity': r.get('entity'), 'beschreibung': r.get('description', ''), 'name': name,
                     'aktiv': key not in inactive})
     return out
@@ -177,7 +178,7 @@ def preview_review(root, item, values, config, settings):
     subject = a['betreff']
     if a.get('name_date'):
         a['betreff'] = document_types.without_month(subject, a['name_date']) or a['dokumentart']
-    entity = values.get('entity') or (a['absender'] if config['routes'].get(values.get('route'), {}).get('entity') == 'provider' else '')
+    entity = values.get('entity') or ''
     folder, fields = sender_folder(root, values.get('route'), values.get('entity'), config, a)
     # K11/K12: Fahrzeug im Namen - volle Bezeichnung (aus dem Dokument) und Basis (Fahrzeugordner)
     vehicle = ((values.get('fahrzeug_dokument') or values.get('entity'), values.get('entity') or '')

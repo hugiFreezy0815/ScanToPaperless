@@ -69,6 +69,16 @@ def allows_updates(doc):
     return not re.search(r'/P\s+1\b', text)
 
 
+def is_locked(path):
+    """True if no metadata can be added, because that would break the signature."""
+    with pymupdf.open(path) as doc:
+        return _locked(doc, can_append(doc))
+
+
+def _locked(doc, append):
+    return is_signed(doc) and not (append and allows_updates(doc))
+
+
 def signature_status(path):
     """Status for the records: '' (no signature), 'present', 'locked' (allows no change), 'broken' or 'unknown'.
 
@@ -111,7 +121,7 @@ def changed_copy(src, dest):
             if is_encrypted(doc):
                 raise EncryptedError
             append = can_append(doc)
-            if is_signed(doc) and not (append and allows_updates(doc)):
+            if _locked(doc, append):
                 raise SignatureLockedError
             if append:
                 yield doc

@@ -23,6 +23,7 @@ from rule_list_gui import RuleList
 from name_template_gui import NameTemplateRow
 from page_preview import PagePreview
 from review_gui import ReviewTab
+import configuration
 import name_template
 import archive_location
 import ki_scan_actions as actions
@@ -362,6 +363,10 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
     def start(self):
         if base.install_locked(ROOT):
             return self.error('Installation laeuft')
+        try:
+            configuration.current(ROOT)     # the console window would close before the reason can be read
+        except configuration.ConfigurationError as exc:
+            return self.error(exc)
         self.watcher = run_control()
 
     def stop(self):
@@ -426,7 +431,7 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
     REQ_STATES = {'angefordert': 'wartet auf Analyse', 'ergebnis_bereit': 'Ergebnis bereit', 'uebernommen': 'uebernommen',
                   'verworfen': 'verworfen', 'quelle_geaendert': 'Dokument inzwischen veraendert'}
     REQ_FIELDS = (('absender', 'Aussteller'), ('dokumentart', 'Dokumentart'), ('betreff', 'Betreff'), ('datum', 'Datum'),
-                  ('route', 'Kategorie'), ('entity', 'Unterordner'), ('archivpfad', 'Archivpfad'), ('dateiname', 'Dateiname'),
+                  ('route', 'Kategorie'), ('entity', 'Fahrzeug'), ('archivpfad', 'Archivpfad'), ('dateiname', 'Dateiname'),
                   ('grund_code', 'Grund'))
 
     def build_reanalysis(self):
@@ -547,7 +552,8 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
                    'DATUM_OCR_KONFLIKT': 'OCR-Lesarten widersprechen sich', 'DATUM_ROLLE_MEHRDEUTIG': 'mehrere moegliche Daten',
                    'DATUM_ROLLE_UNSICHER': 'Datum erkannt, bitte bestaetigen (Vorschlag zuerst)',
                    'DATUM_INVENTAR_ZU_GROSS': 'zu viele Daten', 'DATUM_REGEL_UNKLAR': 'Datumsregel passt nicht eindeutig',
-                   'DATUM_IN_ZUKUNFT': 'Datum in der Zukunft',
+                   'DATUM_IN_ZUKUNFT': 'Datum in der Zukunft', 'DATUM_JAHR_ZWEISTELLIG': 'Jahr nur zweistellig',
+                   'DATUM_ANDERE_BEDEUTUNG': 'Frist, Geburtsdatum oder Vertragsbeginn',
                    'DATUM_ANTWORT_UNGUELTIG': 'ungueltige KI-Antwort', 'DATUM_TECHNISCHER_FEHLER': 'technischer Fehler',
                    'BEWUSST_UNBEKANNT': 'bewusst unbekannt',
                    'ALTE_ENTSCHEIDUNG_BESTAETIGEN': 'alt "unbekannt": bestaetigen',

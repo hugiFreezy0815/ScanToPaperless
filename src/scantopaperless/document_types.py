@@ -145,6 +145,8 @@ class DocumentTypes:
         entry = self.match(name)
         if entry is None or entry['period'] == 'none':
             return None
+        if reversed_range := naming.reversed_period(pages):
+            return {'status': 'ungueltig', 'zeitraum': reversed_range, 'regel': entry['name']}
         periods = naming.document_periods(pages, [entry['name'], *entry['synonyms']])
         replaces, in_front = entry['period'] == 'replace_subject', entry.get('period_in_front', False)
         found = [f'{naming.MONTH_NAMES[month - 1]} {year}' for year, month in periods]
@@ -163,6 +165,15 @@ class DocumentTypes:
                 subject = ' '.join([subject, *(w for w in found[0].split() if naming.fold(w) not in known)])
         return {'status': 'angewendet', 'periode': periode, 'betreff': subject,
                 'regel': entry['name'], 'in_front': in_front}
+
+    def not_needed(self, name, pages):
+        """Fields that the file name of this document takes from its period. It is filed without them, and the AI is not
+        asked again for them. Date, sender, document type and subject are needed in every other case."""
+        profile = self.period_profile(name, '', pages) or {}
+        if profile.get('status') != 'angewendet':
+            return set()
+        replaced = {'betreff'} if self.match(name)['period'] == 'replace_subject' else set()
+        return replaced | ({'datum'} if profile['in_front'] else set())
 
     def date_in_front(self, name, pages):
         """The period (YYYY-MM) that the file name of this document starts with, or '' for the document date."""

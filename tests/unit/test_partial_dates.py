@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import importlib
+import json
 import sys
 import tempfile
 import unittest
@@ -25,7 +26,8 @@ DATED = case_files.load('R01_*')[0]
 PAYSLIP = case_files.load('R05_*')[0]
 
 
-class PartialDatesTest(unittest.TestCase):
+class PipelineCase(unittest.TestCase):
+    """Runs cases of the reference set in an installation of its own."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -61,6 +63,9 @@ class PartialDatesTest(unittest.TestCase):
         folders = self.mods['k22'].ablage(self.root), self.root / '02_Pruefen'
         [document] = [p for folder in folders for p in folder.rglob('*.pdf')]
         return document
+
+
+class PartialDatesTest(PipelineCase):
 
     def recorded_date(self, pdf: Path) -> tuple[Any, ...]:
         run = self.history.trace(self.root, self.history.document_id(self.scan.read_xmp(pdf)))[-1]
@@ -161,6 +166,32 @@ class PartialDatesTest(unittest.TestCase):
         self.assertIn('Zukunft', item['grund'])
         self.assertEqual(self.recorded_date(item['pdf']), ('uncertain', None, None, 'DATUM_IN_ZUKUNFT'))
 
+    def test_date_in_the_future_within_the_tolerance(self) -> None:
+        date = dt.date.today() + dt.timedelta(days=3)
+        settings = self.root / 'Programm' / self.scan.base.SETTINGS_FILE
+        changed = {**self.scan.load_settings(self.root), 'datum_zukunft_tage': 5}
+        settings.write_text(json.dumps(changed), encoding='utf-8')
+        pdf = self.process(DATED, pages=[['Musterkasse Beispielstadt', f'Datum: {date:%d.%m.%Y}',
+                                          'Musterkasse Beispielstadt, Anstalt']],
+                           date=date.isoformat(), subject='Kontoauszug Girokonto')
+        self.assertTrue(pdf.name.startswith(date.isoformat()), pdf.name)
+
+    def test_year_with_two_digits_goes_to_review_with_a_proposal(self) -> None:
+        item = self.statement('Datum: 31.01.26', 'Kontoauszug Girokonto', date='2026-01-31')
+        self.assertEqual((item['grund_code'], item['datum_vorschlag']['wert']), ('DATUM_OFFEN', '2026-01-31'))
+        self.assertEqual(self.recorded_date(item['pdf']), ('uncertain', None, None, 'DATUM_JAHR_ZWEISTELLIG'))
+
+    def test_second_date_with_a_short_year_does_not_matter(self) -> None:
+        pdf = self.process(DATED, pages=[['Musterkasse Beispielstadt', 'Rechnungsdatum: 01.03.2026', 'Datum: 28.02.26',
+                                          'Musterkasse Beispielstadt, Anstalt']],
+                           date='2026-03-01', subject='Kontoauszug Girokonto')
+        self.assertTrue(pdf.name.startswith('2026-03-01_'), pdf.name)
+
+    def test_period_that_ends_before_it_starts_goes_to_review(self) -> None:
+        item = self.statement('Beispielstadt, 31.03.2026', 'Zeitraum 31.03.2026 - 01.03.2026', date='2026-03-31')
+        self.assertEqual(item['grund_code'], 'DATUM_UNPLAUSIBEL')
+        self.assertIn('endet vor seinem Beginn', item['grund'])
+
     def test_date_long_before_the_period_goes_to_review(self) -> None:
         item = self.statement('Beispielstadt, 31. Januar 2026', 'Kontoauszug April 2026', date='2026-01-31')
         self.assertEqual(item['grund_code'], 'DATUM_UNPLAUSIBEL')
@@ -193,9 +224,9 @@ class PartialDatesTest(unittest.TestCase):
         pdf = self.process(MONTH_ONLY)
         old = pdf.with_name(pdf.name.replace('2026-03_', '2026-03-00_'))
         pdf.rename(old)
-        self.assertEqual(self.duplicates.find(old, pdf.stem, [old]), old)
-        self.assertTrue(self.duplicates._same_name(pdf.stem, old.with_name(old.stem + '_002.pdf')))
-        self.assertFalse(self.duplicates._same_name(pdf.stem, old.with_name(old.stem + '-A.pdf')))
+        self.assertEqual(self.duplicates.find(old, pdf.stem, [(old, old.stem)]), old)
+        self.assertTrue(self.duplicates._same_name(pdf.stem, old.stem + '_002'))
+        self.assertFalse(self.duplicates._same_name(pdf.stem, old.stem + '-A'))
 
     # ------------------------------------------------------------ period in front (D-08)
     def assert_consistent(self, pdf: Path) -> None:
@@ -273,6 +304,46 @@ class PartialDatesTest(unittest.TestCase):
                 self.scan.process(path, self.root, reference_run.simulated_model(self.mods, PAYSLIP['model']))
                 self.assertEqual([d['grund_code'] for d in self.actions.review_documents(self.root)],
                                  ['MOEGLICHES_DUPLIKAT'])
+
+    def large_model(self, case: dict[str, Any], **model: str) -> tuple[Any, list[str]]:
+        """A simulated model, and a list that gets an entry for each question to the large one."""
+        simulated = reference_run.simulated_model(self.mods, {**case['model'], **model})
+        asked: list[str] = []
+        api = simulated.api
+
+        def counted(path: str, data: dict[str, Any] | None = None, timeout: float | None = None) -> dict[str, Any]:
+            if data and data.get('prompt') and data['model'] == self.scan.core.LARGE:
+                asked.append(data['model'])
+            return api(path, data, timeout)
+        simulated.api = counted
+        return simulated, asked
+
+    def test_large_model_is_only_asked_for_what_the_name_needs(self) -> None:
+        undated = [[line.replace('Zug, 25. Maerz 2026', 'Eintritt 01.02.2020') for line in PAYSLIP['pages'][0]]]
+        for in_front, pages, missing, needed in (
+                (True, undated, {'date': ''}, False), (False, undated, {'date': ''}, True),
+                (False, None, {'subject': ''}, False)):
+            with self.subTest(in_front=in_front, missing=missing):
+                self.setUp()
+                simulated, asked = self.large_model(PAYSLIP, **missing)
+                with unittest.mock.patch.object(reference_run, 'simulated_model', return_value=simulated):
+                    pdf = self.process(PAYSLIP, in_front=in_front, pages=pages)
+                self.assertEqual(bool(asked), needed)
+                self.assertEqual('02_Pruefen' in pdf.parts, needed, pdf)
+
+    def test_subject_without_evidence_needs_no_large_model(self) -> None:
+        simulated, asked = self.large_model(PAYSLIP, subject='')
+        invoke = self.scan.core.base.invoke
+
+        def without_block(call: Any, model: str, prompt: str, *rest: Any, **options: Any) -> dict[str, Any]:
+            answer = invoke(call, model, prompt, *rest, **options)
+            return {**answer, 'subject_ref': ''} if 'subject_ref' in answer else answer
+        with unittest.mock.patch.object(reference_run, 'simulated_model', return_value=simulated), \
+                unittest.mock.patch.object(self.scan.core.base, 'invoke', side_effect=without_block):
+            pdf = self.process(PAYSLIP)
+        self.assertEqual(asked, [])
+        self.assertNotIn('02_Pruefen', pdf.parts)
+        self.assertIn('Lohnabrechnung', pdf.name)
 
     def test_period_without_a_date_is_enough(self) -> None:
         pages = [[line for line in PAYSLIP['pages'][0] if '25.' not in line]]
