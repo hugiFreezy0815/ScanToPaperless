@@ -515,7 +515,7 @@ def decide_filing(row, config):
     decision = filing_decision.decide(filing_decision.Facts(
         problem='' if status in core.VALID else REASON_CODES.get(status, 'UNBEKANNT'),
         text_visible=row.get('text_visible'),
-        signature_locked=row.get('signature_locked', True),
+        signature_locked=row.get('signature_locked'),
         sender_confirmed=bool(row.get('sender_confirmed')),
         type_in_doubt=bool(row.get('dokumentart_konflikt')),
         name_has_date=index.get('date_status') == 'DATE_VALID' or bool(index.get('name_date')),
@@ -544,6 +544,29 @@ def note_filing_facts(item, registry):
         row['dokumentart_konflikt'] = dict(proof, urteil='abweichend', erkannt=index['dokumentart'])
 
 
+def stem_to_compare(root, pdf, settings):
+    """The name of a document. One in review can have a technical name; then the one its recognised values would give."""
+    if naming.name_date(pdf.stem) or pdf.parent != Path(root) / '02_Pruefen':
+        return pdf.stem
+    fields = (base.read_json(pdf.with_suffix(REVIEW_SUFFIX)) or {}).get('felder') or {}
+    values = {key: (fields.get(key) or {}).get('wert') or '' for key in ('absender', 'dokumentart', 'betreff', 'datum')}
+    if not values['absender'] or not values['dokumentart']:
+        return pdf.stem
+    try:
+        return naming.stem_for({**values, 'precision': fields['datum'].get('genauigkeit', 'unknown')}, pdf.parent, settings, root)[0]
+    except ValueError:
+        return pdf.stem
+
+
+def other_documents(root, own):
+    """All filed documents and those in review, without `own`."""
+    review = Path(root) / '02_Pruefen'
+    for folder in (archive_location.folder(root), review):
+        for pdf in folder.rglob('*.pdf') if folder.is_dir() else []:
+            if pdf != own and not (folder == review and unsafe_to_open(pdf)):
+                yield pdf
+
+
 def find_duplicate(root, item, files, config, settings):
     """The path of a document in `files` that has nearly the same content, or ''. Needs the sender and a date."""
     row = item['row']
@@ -558,7 +581,8 @@ def find_duplicate(root, item, files, config, settings):
                                       vehicle=name_vehicle(row, core.config_for(row.get('classified'), config)))
     except ValueError:      # no folder or name is possible; the filing decision has a reason of its own for it
         return ''
-    twin = possible_duplicates.find(item['best'], stem, files, naming.date_value(index),
+    named = ((other, stem_to_compare(root, other, settings)) for other in files)
+    twin = possible_duplicates.find(item['best'], stem, named, naming.date_value(index),
                                     lambda other: read_xmp(other).get('documentdate', ''))
     return str(twin or '')
 
@@ -579,7 +603,8 @@ def destination(root, row, config, settings):
             row['freigabe'] = {'code': 'NAMENSKONFLIKT_ORDNER', 'text': str(exc)}
             decide_filing(row, config)
     elif (row.get('freigabe') or {}).get('code') != decision.reasons[0]:
-        row['freigabe'] = {'code': decision.reasons[0], 'text': '; '.join(filing_decision.TEXTS.get(c, c) for c in decision.reasons)}
+        texts = filing_decision.texts(row.get('duplicate_of'))
+        row['freigabe'] = {'code': decision.reasons[0], 'text': '; '.join(texts.get(c, c) for c in decision.reasons)}
     stem, info = naming.stem_for(row['index'], folder, settings, root, vehicle=name_vehicle(row, config))
     row['dateiname_info'] = info
     return folder, stem, fields
@@ -1335,6 +1360,8 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                         'sekunden', 'quelle', 'ergebnis', 'schatten')})
                     reporter.event(**kw)
                 return progress
+            in_review = []      # documents of this batch
+
             def to_review(n, item, best):
                 row = item['row']
                 try:
@@ -1345,10 +1372,11 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                 decide_filing(row, config)
                 review = review_record(tagged, row, token, before, item['part_hash'])
                 with timer.step('archivierung'):
-                    publish_part(journal, item, 'pruefung', tagged, root / '02_Pruefen', f'{token}_Dokument-{n:03d}', review,
+                    dest = publish_part(journal, item, 'pruefung', tagged, root / '02_Pruefen', f'{token}_Dokument-{n:03d}', review,
                                         history.analysis(f"{token}:{item['part_id'][:16]}", item['part_id'], row, action='intake',
                                                          source_sha256=before, reason=review['grund_code'],
                                                          configuration=config['_version'].id))
+                in_review.append(dest)
                 if hasattr(reporter, 'count'):
                     reporter.count('pruefung')
                 event(token, 'Part review', part=n, status=row['status'], ablauf=row.get('ablauf', ''), grund=REASON_CODES.get(row['status'], ''),
@@ -1379,7 +1407,6 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                         persistent.add_question(row['index']['absender'], row['sender_question'])
                     persistent.save(backup=True)
                     saved_once = True
-            in_review = []      # documents of this batch
             for item in items:
                 with base.write_lock(root, PIPE_LOCK_S):  # R13.1: Ablage, Journal, Register je Teil unter der Schreibsperre
                     n, row, best = item['n'], item['row'], item['best']
@@ -1582,13 +1609,16 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
                     analyse_items(items, config, call, registry, settings, lambda it: reporter.event, reporter, confirmed_rules, token)
                     check_document_type(items[0], config['_document_types'])
                     apply_name_pattern(items[0], config)
-            row = items[0]['row']
+                row = items[0]['row']
+                twin = (base.read_json(pdf.with_suffix(REVIEW_SUFFIX)) or {}).get('duplicate_of', '')
+                row['duplicate_of'] = twin if twin and Path(twin).is_file() else ''     # found when it was scanned
+                if rec.get('bereich') != 'archiv':      # a filed document was compared before
+                    others = other_documents(root, pdf)
+                    row['duplicate_of'] = find_duplicate(root, items[0], others, config, settings) or row['duplicate_of']
             a = row.get('index') or {}
             filed_under = (rec.get('alt') or {}).get('absender', '') if rec.get('bereich') == 'archiv' else ''
             if filed_under and names.fold(a.get('absender', '')) == names.fold(filed_under):
                 row['sender_confirmed'] = True      # the document is filed under this sender already, so it is not a new one
-            twin = (base.read_json(pdf.with_suffix(REVIEW_SUFFIX)) or {}).get('duplicate_of', '')
-            row['duplicate_of'] = twin if twin and Path(twin).is_file() else ''     # found when it was scanned
             use_configuration(root, config)
             auto, rel, stem = proposed(root, row, config, settings)
             c = row.get('classified') or {}
