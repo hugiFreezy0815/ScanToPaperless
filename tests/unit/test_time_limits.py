@@ -254,6 +254,37 @@ class PipelineTest(Base):
         call.begin_document(0.0, teil=2)
         self.assertFalse(call.time_is_up)
 
+    def test_time_of_the_text_recognition_counts(self) -> None:
+        """Pages over the limit are not recognised, and the document goes to review without a request to the AI."""
+        km = importlib.import_module('ki_scan_model')
+        ocr = importlib.import_module('ki_scan_ocr')
+        recognised = []
+
+        def slow(*_args: object) -> list:
+            recognised.append(1)
+            clock[0] += km.DOCUMENT_LIMIT_S
+            return []
+        clock = [0]
+        paths = [self.folder / 'long.pdf', self.folder / 'next.pdf']
+        for path, count in zip(paths, (4, 1), strict=True):
+            reference_run.write_pdf(path, CASE['pages'][:1] * count)
+        engine = ocr.OcrEngine({'ocr_parallel': 1, 'ocr_strategie': 'immer_neu'}, runner=slow)
+        with patch.object(ocr, 'classify', return_value='scan'), \
+                patch.object(ocr, 'time', SimpleNamespace(monotonic=lambda: clock[0])):
+            long, other = engine.run(paths)
+        self.assertEqual([p.error for p in long.pages][1:], ['OCR_ZEITLIMIT'] * 3)
+        self.assertEqual((long.elapsed_s, len(recognised)), (km.DOCUMENT_LIMIT_S, 2))
+        self.assertNotEqual(other.pages[0].error, 'OCR_ZEITLIMIT')      # each document has its own limit
+
+        class UsedModel(km.Model):
+            def api(self, *_args: object, **_options: object) -> dict:
+                raise AssertionError('no time left for a request')
+        path = self.root / '00_Eingang' / 'a.pdf'
+        path.write_bytes(self.written('x.pdf').read_bytes())
+        with patch.object(ocr.DocResult, 'elapsed_s', km.DOCUMENT_LIMIT_S + 1):
+            self.assertTrue(self.scan.process(path, self.root, UsedModel(1)))
+        self.assertEqual([r['grund_code'] for r in self.actions.review_documents(self.root)], ['ANALYSE_ZEITLIMIT'])
+
     def test_reasons_are_known_everywhere(self) -> None:
         diagnose = importlib.import_module('ki_scan_diagnose')
         for status in ('REVIEW_PDF_TIME', 'REVIEW_PDF_CRASH', 'REVIEW_TIME_LIMIT'):

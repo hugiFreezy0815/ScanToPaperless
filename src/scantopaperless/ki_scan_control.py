@@ -38,6 +38,7 @@ import ki_scan_betrieb as betrieb
 import ki_scan_progress as prog
 import ki_scan_names as names
 import local_environment
+import log_files
 import model_versions
 from analysis_basics import LocalModel
 
@@ -93,20 +94,10 @@ class _ConsoleFilter:
         return not str(record.msg).startswith('KI-Aufruf')
 
 
-def _daily_emit(handler):
-    def emit(record):
-        day = datetime.datetime.fromtimestamp(record.created).strftime('%Y-%m-%d')
-        with (handler.folder / (day + '.log')).open('a', encoding='utf-8-sig') as f:    # BOM nur am Dateianfang
-            f.write(handler.format(record) + '\n')
-    return emit
-
-
 def setup_logging(root=None):
     import logging
     scan.setup_logging(root or ROOT)
     for h in logging.getLogger().handlers:
-        if type(h).__name__ == 'DailyLog':       # K22 (F32): neue Tagesdateien mit BOM, damit PowerShell 5.1 sie als UTF-8 liest
-            h.emit = _daily_emit(h)
         if type(h) is logging.StreamHandler:
             h.addFilter(_ConsoleFilter())
 
@@ -413,6 +404,7 @@ def main():
                     scan.event('steuerung', 'Startpruefung', grund=b['code'], anzahl=b['anzahl'])
             return 1
         base.ensure_dirs(ROOT)
+        log_files.remove_old(ROOT)
         settings = scan.load_settings(ROOT)
         replaced = model_versions.changed(ROOT, settings)
         if replaced:
