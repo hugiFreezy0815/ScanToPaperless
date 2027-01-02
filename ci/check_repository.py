@@ -18,7 +18,12 @@ TEXT_NAMES = {'.editorconfig', '.gitattributes', '.gitignore'}
 EMAIL = re.compile(r'[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}')
 RESERVED_DOMAIN = re.compile(r'(?:@|\.)(?:example\.(?:com|net|org)|example|invalid|test)$', re.IGNORECASE)
 IBAN_LENGTH = {'AT': 20, 'CH': 21, 'DE': 22, 'FR': 27, 'IT': 27, 'LI': 21}
-IBAN = re.compile(rf'\b(?:{"|".join(IBAN_LENGTH)})\d\d(?: ?[0-9A-Z]){{16,23}}\b')
+# With the exact length of each country, because text in capitals can follow ("... 51 EUR").
+IBAN = re.compile('|'.join(rf'\b{country}\d\d(?: ?[0-9A-Z]){{{length - 4}}}\b'
+                           for country, length in IBAN_LENGTH.items()))
+# International (+41 79 ...) and Swiss (079 ...) spelling. Other national ones look like any other number.
+PHONE = re.compile(r'(?<![\w+])(?:\+|00)(?:41|423|43|49|33|39)(?:[ ./-]?\(0\))?(?:[ ./-]?\d){8,11}(?!\w)'
+                   r'|(?<![\w.,-])0\d\d[ /.-]\d{3}[ .-]\d\d[ .-]\d\d(?!\w)')
 SWISS_INSURANCE_NUMBER = re.compile(r'\b756[. ]?\d{4}[. ]?\d{4}[. ]?\d{2}\b')
 
 # Invented data in the tests, and the examples from the public documentation of these numbers.
@@ -31,7 +36,7 @@ def is_personal_email(text: str) -> bool:
 
 def is_real_iban(text: str) -> bool:
     iban = text.replace(' ', '')
-    return len(iban) == IBAN_LENGTH[iban[:2]] and int(''.join(str(int(c, 36)) for c in iban[4:] + iban[:4])) % 97 == 1
+    return int(''.join(str(int(c, 36)) for c in iban[4:] + iban[:4])) % 97 == 1
 
 
 def is_real_insurance_number(text: str) -> bool:
@@ -42,6 +47,7 @@ def is_real_insurance_number(text: str) -> bool:
 CHECKS: tuple[tuple[str, re.Pattern[str], Callable[[str], bool]], ...] = (
     ('e-mail address', EMAIL, is_personal_email),
     ('IBAN', IBAN, is_real_iban),
+    ('phone number', PHONE, bool),
     ('Swiss insurance number', SWISS_INSURANCE_NUMBER, is_real_insurance_number),
 )
 
