@@ -122,7 +122,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `model_versions` | 64 | Notices that an AI model was replaced under the same name | **Reuse** | #7 |
 | `local_environment` | 59 | Checks the drive of the documents, and that only this PC can reach the local AI | **Reuse** | #14 |
 | `log_files` | 50 | Log of each day, with a limit for its size and age | **Reuse** | #14 |
-| `folder_access` | 52 | Who can open the folders with the documents; used by the installer | **Reuse** | #14 |
+| `folder_access` | 71 | Who can open the folders with the documents; used by the installer and the full backup | **Reuse** | #14 |
 | `date_rule_gui` | 52 | Its dialogs, opened from the review and the list of rules | **Reuse** | #9 |
 | `rule_scope` | 39 | Which documents a rule is for, also after a rename | **Reuse** | #9 |
 | `rule_dialogs` | 35 | Second confirmation, for all kinds of rules | **Reuse** | #9 |
@@ -156,7 +156,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_db` | 737 | SQLite (WAL, `synchronous=FULL`, `busy_timeout`), schema version via `PRAGMA user_version` with backup before migration, backup rotation, **FTS5 full-text index** | **Reuse**; drop FTS5 and stored full text | #5, #11 |
 | `ki_scan_temp` | 133 | Job folders under `05_Temp`; deletes only what it created itself | **Reuse** | #4 |
 | `ki_scan_ids` | 129 | Adds missing document IDs (inventory → preview → confirmation) | **Reuse** for #15 | #15 |
-| `ki_scan_betrieb` | 508 | Start checks: unreachable or unexpectedly empty archive never treated as empty; external moves detected | **Reuse** | #4 |
+| `ki_scan_betrieb` | 514 | Start checks: unreachable or unexpectedly empty archive never treated as empty; external moves detected | **Reuse** | #4 |
 | `ki_scan_bestand` | 761 | Legacy indexing, consistency check, controlled re-analysis | **Reuse** as input for #15 | #15 |
 | `ki_scan_bestandspruefung` | 236 | Read-only check that a migration loses nothing | **Reuse** for #15 | #15 |
 
@@ -183,7 +183,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 
 | File | Role | V5 decision |
 |---|---|---|
-| `Install_KI_Scan.py` (1380) | Install, migrate (`M480-01` … `M480-14`), backup, staging, rollback; ships `NEW_FILES` | **Change:** V5 migration (#15), hash manifest (#14) |
+| `Install_KI_Scan.py` (1377) | Install, migrate (`M480-01` … `M480-14`), backup, staging, rollback; ships `NEW_FILES` | **Change:** V5 migration (#15), hash manifest (#14) |
 | `KI-Scan.ps1` | Package check, test install, backup, rollback, measurement | **Change** for V5 |
 | `Selbsttest_KI_Scan.py`, `Selbsttest_K22.py`, `Selbsttest_K23.py`, `Selbsttest_Pruefbericht.py`, `Selbsttest_Diagnose.py`, `Selbsttest_Kategorien.json` | Regression tests with isolation guard (fails on any access to a real installation) | **Reuse**; extend for V5 |
 | `Pruefskript.py`, `Messlauf.py`, `Dauerlauf.py`, `Testdaten.py`, `Test_*.py` | Windows check, measurement against the real model, long-run, test data, focused regressions | **Reuse**; `Messlauf` is the basis of the #3 comparison |

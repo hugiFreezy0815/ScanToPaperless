@@ -9,10 +9,16 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-# Groups that hold more than the user: everyone, network, interactive, anonymous, signed-in users, users, guests.
+HINT = ('{}: auch andere Benutzer dieses PCs koennten diesen Ordner oeffnen. In seinen Eigenschaften (Sicherheit) '
+        'pruefen, wer Zugriff hat.')
+# Groups that hold more than the user: everyone, network, interactive, anonymous, signed-in users, users, guests, power
+# users, local accounts.
 GROUPS = {'WD': 'S-1-1-0', 'NU': 'S-1-5-2', 'IU': 'S-1-5-4', 'AN': 'S-1-5-7', 'AU': 'S-1-5-11', 'BU': 'S-1-5-32-545',
-          'BG': 'S-1-5-32-546'}
-ALLOWED = re.compile(r'\(X?A;[^;)]*;[^;)]*;[^;)]*;[^;)]*;(\w\w)[;)]')
+          'BG': 'S-1-5-32-546', 'PU': 'S-1-5-32-547', 'S-1-5-113': 'S-1-5-113'}
+# All users and all guests of a company directory. Their number starts with that of the directory.
+DIRECTORY_GROUPS = {'DU': '513', 'DG': '514'}
+DIRECTORY_GROUP = re.compile(r'S-1-5-21-[\d-]+-51[34]')
+ALLOWED = re.compile(r'\(X?A;[^;)]*;[^;)]*;[^;)]*;[^;)]*;([\w-]+)[;)]')
 TIMEOUT_S = 600
 
 
@@ -28,22 +34,35 @@ def is_open(folder):
 
 
 def _names_a_group(text):
-    return 'NO_ACCESS_CONTROL' in text or not GROUPS.keys().isdisjoint(ALLOWED.findall(text))
+    known = {*GROUPS, *GROUPS.values(), *DIRECTORY_GROUPS}
+    return 'NO_ACCESS_CONTROL' in text or any(
+        name in known or DIRECTORY_GROUP.fullmatch(name) for name in ALLOWED.findall(text))
 
 
 def restrict(folder):
     """Take the access from the groups. Access that was given to a single other user stays."""
     if os.name != 'nt':
         return
-    user = re.search(rb'S-1-(5-21|12-1)-[\d-]+', _run('whoami', '/user', '/fo', 'csv', '/nh'))
-    if not user:
-        raise OSError('user not known')
+    user = _user()
     # The user first, so that nobody is ever locked out.
-    _run('icacls', folder, '/grant', f'*{user[0].decode()}:(OI)(CI)F')
+    _run('icacls', folder, '/grant', f'*{user}:(OI)(CI)F')
     _run('icacls', folder, '/inheritance:d')
-    _run('icacls', folder, '/remove:g', *(f'*{group}' for group in GROUPS.values()))
+    _run('icacls', folder, '/remove:g', *(f'*{group}' for group in (*GROUPS.values(), *_directory_groups(user))))
     if is_open(folder):
         raise OSError('access not changed')
+
+
+def _user():
+    found = re.search(rb'S-1-(5-21|12-1)-[\d-]+', _run('whoami', '/user', '/fo', 'csv', '/nh'))
+    if not found:
+        raise OSError('user not known')
+    return found[0].decode()
+
+
+def _directory_groups(user):
+    """The groups of the directory that the user belongs to. Accounts of Microsoft's cloud directory have none."""
+    directory = user.rpartition('-')[0]
+    return [f'{directory}-{number}' for number in DIRECTORY_GROUPS.values()] if user.startswith('S-1-5-21-') else []
 
 
 def _run(name, *arguments):

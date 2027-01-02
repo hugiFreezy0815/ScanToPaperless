@@ -5,18 +5,24 @@ Usage (from the repository root): python -B -m unittest discover -s tests/unit
 
 from __future__ import annotations
 
+import contextlib
 import importlib
+import io
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from typing import Any
+from unittest.mock import Mock, patch
 
 REPOSITORY = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(REPOSITORY / 'src' / 'scantopaperless'), str(REPOSITORY / 'installer')]
-import folder_access  # noqa: E402 - found through the path added above
+sys.path[:0] = [str(REPOSITORY / 'src' / 'scantopaperless'), str(REPOSITORY / 'installer'),
+                str(REPOSITORY / 'tests' / 'reference')]
+import reference_run  # noqa: E402 - both found through the path added above
+
+import folder_access  # noqa: E402
 
 
 class AccessTest(unittest.TestCase):
@@ -26,9 +32,16 @@ class AccessTest(unittest.TestCase):
         for entries, expected in (
                 ('(A;OICIID;0x1301bf;;;AU)', True), ('(A;OICIID;0x1200a9;;;BU)', True), ('(A;;FA;;;WD)', True),
                 ('(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' + user, False), ('(D;;FA;;;WD)' + user, False),
+                ('(A;OICI;0x1200a9;;;DU)' + user, True), ('(A;OICI;0x1200a9;;;S-1-5-21-1-2-3-513)', True),
+                ('(A;OICI;0x1200a9;;;S-1-5-113)', True), ('(A;OICI;FA;;;S-1-5-21-1-2-3-1513)', False),
                 ('NO_ACCESS_CONTROL', True)):
             with self.subTest(entries):
                 self.assertEqual(folder_access._names_a_group(f'DigitalDocuments\r\nD:AI{entries}\r\n'), expected)
+
+    def test_groups_of_the_directory(self) -> None:
+        self.assertEqual(folder_access._directory_groups('S-1-5-21-1-2-3-1001'),
+                         ['S-1-5-21-1-2-3-513', 'S-1-5-21-1-2-3-514'])
+        self.assertEqual(folder_access._directory_groups('S-1-12-1-1-2-3-4'), [])
 
     @unittest.skipUnless(os.name == 'nt', 'access rights of Windows')
     def test_only_the_user_keeps_access(self) -> None:
@@ -38,7 +51,8 @@ class AccessTest(unittest.TestCase):
             inner.mkdir(parents=True)
             (inner / 'old.pdf').write_bytes(b'x')
             icacls = Path(os.environ['SystemRoot']) / 'System32' / 'icacls.exe'
-            subprocess.run([str(icacls), str(folder), '/grant', '*S-1-5-11:(OI)(CI)M', '*S-1-5-32-545:(OI)(CI)RX'],
+            subprocess.run([str(icacls), str(folder), '/grant', '*S-1-5-11:(OI)(CI)M', '*S-1-5-32-545:(OI)(CI)RX',
+                            '*S-1-5-113:(OI)(CI)RX'],
                            check=True, capture_output=True)
             self.assertTrue(folder_access.is_open(folder))
             self.assertTrue(folder_access.is_open(inner / 'old.pdf'))
@@ -78,6 +92,43 @@ class InstallerTest(unittest.TestCase):
         self.assertIn(str(self.folders[1]), hint)
         with patch.object(folder_access, 'is_open', side_effect=OSError):
             self.assertEqual(len(self.installer.access_notes(self.folders)), 2)
+
+
+class InstallationTest(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self.mods = reference_run.engine._import_product()
+        for context in (reference_run.engine._quiet_logging(), reference_run.engine._portable(self.mods)):
+            context.__enter__()
+            self.addCleanup(context.__exit__, None, None, None)
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.target = Path(folder.name) / 'Backup'
+        self.root = self.mods['k22'].neue_wurzel(Path(folder.name))
+
+    def back_up(self, restrict: Any) -> tuple[Path, str]:
+        operation = importlib.import_module('ki_scan_betrieb')
+        with patch.object(operation.folder_access, 'restrict', restrict), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            return operation.vollsicherung(self.root, self.target), output.getvalue()
+
+    def test_backup_is_closed_before_the_first_copy(self) -> None:
+        contents: list[tuple[Path, list[Path]]] = []
+        backup, output = self.back_up(lambda folder: contents.append((folder, list(folder.iterdir()))))
+        self.assertEqual((contents, output), ([(backup, [])], ''))
+
+    def test_backup_runs_although_its_folder_stays_open(self) -> None:
+        for error in (OSError('x'), subprocess.CalledProcessError(5, 'icacls')):
+            with self.subTest(type(error)):
+                backup, output = self.back_up(Mock(side_effect=error))
+                self.assertIn(f'{backup}: auch andere Benutzer', output)
+                self.assertTrue(list(backup.rglob('*.json')))
+
+    def test_check_before_an_update_shows_the_hint(self) -> None:
+        installer = importlib.import_module('Install_KI_Scan')
+        with patch.object(installer, 'access_notes', return_value=['open']), \
+                patch.object(installer, 'detect', return_value='V4.8.0'):
+            self.assertIn('open', installer.preflight(self.root, require_models=False)[1])
 
 
 if __name__ == '__main__':
