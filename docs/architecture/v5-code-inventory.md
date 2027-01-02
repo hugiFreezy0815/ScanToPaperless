@@ -72,7 +72,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
-| `ki_scan` | 1756 | Batch pipeline (section 2), group processing, re-analysis, evaluation | **Change:** extract the filing decision into one function; sender-folder destination; non-blocking category; no page rebuild for single-part PDFs | #4, #8, #13 |
+| `ki_scan` | 1777 | Batch pipeline (section 2), group processing, re-analysis, evaluation | **Change:** extract the filing decision into one function; sender-folder destination; non-blocking category; no page rebuild for single-part PDFs | #4, #8, #13 |
 | `ki_scan_v473` | 641 | V4.7.3 pipeline; its helpers moved to `ki_scan` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_v46` | 210 | V4.6 pipeline; folder choice and `create_json()` moved to `ki_scan`, date and title helpers to `ki_scan_naming` | **Removed** (step 3b); folder choice superseded by #8 | K24-3, #8 |
 | `ki_scan_v45` | 269 | V4.5 pipeline; `publish()` (exclusive create, same-volume rename, never overwrite; Windows only) and the log moved to `ki_scan`, the XMP namespace to `ki_scan_base` | **Removed** (step 3b); reuse the `publish()` semantics in the V5 archive module | K24-3, #4 |
@@ -95,10 +95,10 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_final_v46` | 180 | V4.6 analysis; the original date text moved to `ki_scan_core` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_quality_v46_r24` | 291 | V4.6 quality trial; text evidence and the Ollama connection moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `analysis_basics` | 144 | Text evidence, bounded requests, Ollama connection; shared by core, model, progress and naming | **Reuse** | – |
-| `pdf_update` | 136 | Changes a PDF by appending to a byte copy, so that the original bytes and a signature stay intact (ADR-0003); used by every place that writes metadata or a text layer | **Reuse** | #4 |
+| `pdf_update` | 146 | Changes a PDF by appending to a byte copy, so that the original bytes and a signature stay intact (ADR-0003); used by every place that writes metadata or a text layer | **Reuse** | #4 |
 | `pdf_check` | 180 | Size and time limits; tries out a PDF in a separate process, so that a hang or crash in MuPDF sends the file to review instead of stopping the program | **Reuse** | #14 |
-| `possible_duplicates` | 77 | Compares a document with filed documents of the same date and sender; nearly the same text sends it to review with the name of the filed document | **Reuse** | #4, #13 |
-| `history` | 561 | Decision history in the program database: per run and field the value, status, source, candidates, check and correction; restored from the journals if the database is lost | **Reuse** | #5 |
+| `possible_duplicates` | 77 | Compares a document with others of the same date and sender, filed or in review; nearly the same text sends it to review with the name of the other document | **Reuse** | #4, #13 |
+| `history` | 560 | Decision history in the program database: per run and field the value, status, source, candidates, check and correction; restored from the journals if the database is lost | **Reuse** | #5 |
 | `document_types` | 272 | Controlled list of document types with synonyms and the period rule; maps the AI's words to one entry or to review. On in a new installation, elsewhere off until turned on, because rules of a V4.8 archive use free texts | **Reuse** | #6 |
 | `archive_location` | 139 | Where the filed documents are: `01_Fertig` or a separate folder (D-06), with the checks that protect it | **Reuse** | #8 |
 | `sender_folders` | 242 | One readable folder per sender, optionally per year, and the register that keeps it stable (ADR-0004); category as metadata | **Reuse** | #8 |
@@ -108,7 +108,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `name_template` | 89 | Template for the last part of a file name (document type, subject, fixed words), and the longest path | **Reuse** | #8 |
 | `name_template_gui` | 51 | Template with a preview while typing, and the longest path | **Reuse** | #8 |
 | `stored_file` | 25 | Compares a stored file with the approved folder and name; a difference goes to review or undoes the correction; after an interrupted run it is only reported | **Reuse** | #8 |
-| `filing_decision` | 58 | The rules that decide whether a document is filed automatically or goes to review, without side effects | **Reuse** | #13 |
+| `filing_decision` | 64 | The rules that decide whether a document is filed automatically or goes to review, without side effects | **Reuse** | #13 |
 | `hidden_text` | 149 | Finds text that the program reads but a person cannot see; on pictures by comparing the used values with the text recognition | **Reuse** | #13, #7 |
 | `set_aside` | 46 | Takes a document out of review without filing it, with a reason; can be undone | **Reuse** | #9, #4 |
 | `set_aside_gui` | 49 | Its buttons on the review tab, and the one that opens the document to compare with | **Reuse** | #9 |
@@ -163,7 +163,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_gui` | 787 | Tkinter window: status, review, supplements, names, senders and folders, undo, settings | **Change:** review screen per #9, category confirmation list | #9 |
 | `ki_scan_gui_archive` | 1161 | Archive view **with search**, categories, settings forms | **Change:** remove search view; category list editing | #6, #9 |
 | `ki_scan_gui_reanalysis` | 794 | Archive re-analysis, database maintenance | **Reuse** | #11, #15 |
-| `ki_scan_actions` | 879 | Correction transactions, review processing, undo with conflict detection | **Reuse** | #9 |
+| `ki_scan_actions` | 882 | Correction transactions, review processing, undo with conflict detection | **Reuse** | #9 |
 
 ### 3.6 Diagnostics, measurement, tools
 

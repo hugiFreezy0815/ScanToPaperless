@@ -1,4 +1,4 @@
-"""Recognise a document that was probably filed before, from another scan or download (#4).
+"""Recognise a document that was probably processed before, from another scan or download (#4).
 
 The bytes differ, so only the content can tell. A match is never merged or dropped: the document goes to review.
 """

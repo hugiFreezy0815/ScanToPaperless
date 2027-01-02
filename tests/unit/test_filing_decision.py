@@ -25,8 +25,8 @@ filing_decision = importlib.import_module('filing_decision')
 hidden_text = importlib.import_module('hidden_text')
 ocr = importlib.import_module('ki_scan_ocr')
 SENDER, STATEMENT = folders.SENDER, folders.STATEMENT
-CLEAR = filing_decision.Facts(problem='', text_visible=True, sender_confirmed=True, type_in_doubt=False,
-                              name_has_date=True, category_confirmed=True)
+CLEAR = filing_decision.Facts(problem='', text_visible=True, signature_locked=False, sender_confirmed=True,
+                              type_in_doubt=False, name_has_date=True, duplicate=False, category_confirmed=True)
 HIDDEN = {'white': {'color': (1, 1, 1)}, 'invisible': {'render_mode': 3}, 'tiny': {'fontsize': 1}}
 
 
@@ -40,7 +40,12 @@ class RulesTest(unittest.TestCase):
                 ({'text_visible': False}, ('TEXT_VERBORGEN',), ()),
                 ({'text_visible': None}, ('TEXT_VERBORGEN',), ()),
                 ({'text_visible': None, 'problem': 'TECHNISCHER_FEHLER'}, ('TECHNISCHER_FEHLER',), ()),
+                ({'signature_locked': True}, ('PDF_SIGNATUR_SPERRT',), ()),
                 ({'sender_confirmed': False}, ('ABSENDER_NEU',), ()),
+                ({'duplicate': True}, ('MOEGLICHES_DUPLIKAT',), ()),
+                ({'duplicate': None}, ('MOEGLICHES_DUPLIKAT',), ()),
+                ({'duplicate': None, 'problem': 'OCR_FEHLGESCHLAGEN'}, ('OCR_FEHLGESCHLAGEN',), ()),
+                ({'duplicate': True, 'problem': 'DATUM_UNPLAUSIBEL'}, ('DATUM_UNPLAUSIBEL', 'MOEGLICHES_DUPLIKAT'), ()),
                 ({'type_in_doubt': True}, ('DOKUMENTART_NICHT_BELEGT',), ()),
                 ({'name_has_date': False}, ('DATUM_OFFEN',), ()),
                 ({'folder_problem': 'PFAD_ZU_LANG'}, ('PFAD_ZU_LANG',), ()),
@@ -320,7 +325,8 @@ class PipelineTest(folders.Pipeline):
         self.assertRegex(self.review()['grund'], 'nicht zu sehen .*; Neuer Aussteller')
 
     def test_all_reasons_are_kept_with_a_folder_problem(self) -> None:
-        row = {'status': 'IDENTITY_VALID', 'text_visible': True, 'freigabe': {'code': 'PFAD_ZU_LANG', 'text': 'x'},
+        row = {'status': 'IDENTITY_VALID', 'text_visible': True, 'signature_locked': False, 'duplicate_of': '',
+               'freigabe': {'code': 'PFAD_ZU_LANG', 'text': 'x'},
                'index': {'date_status': 'DATE_VALID', 'datum': '2026-03-31', 'precision': 'day', 'absender': SENDER,
                          'dokumentart': 'Kontoauszug', 'betreff': 'Kontoauszug'}}
         folder, _stem, _fields = self.scan.destination(self.root, row, *self.options)

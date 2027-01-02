@@ -490,7 +490,7 @@ def main():
                  '_source': 'Mustertel AG ' + long_subject}
         set16 = base.load_settings(root)
         for sichtbar, grund in ((True, 'PFAD_ZU_LANG'), (False, 'TEXT_VERBORGEN')):
-            row = dict(row16, sender_confirmed=True, text_visible=sichtbar)
+            row = dict(row16, sender_confirmed=True, text_visible=sichtbar, signature_locked=False, duplicate_of='')
             assert scan.proposed(root, row, scan.runtime_config(root, set16), set16) == (False, '', ''), row
             assert row['freigabe']['code'] == grund, (grund, row)
         ok('R16', 'Auswertung: Dateiname zu lang -> Grund PFAD_ZU_LANG; verborgener Text bleibt der Grund')

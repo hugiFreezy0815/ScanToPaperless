@@ -78,7 +78,7 @@ REASON_CODES = {'REVIEW': 'IDENTITAET_UNGEKLAERT', 'REVIEW_SENDER': 'ABSENDER_BE
                 'REVIEW_NO_PAGES': 'PDF_OHNE_SEITEN', 'REVIEW_SIGNATURE': 'PDF_SIGNATUR_SPERRT',
                 'REVIEW_FILE_LIMIT': 'PDF_DATEI_ZU_GROSS', 'REVIEW_PAGE_LIMIT': 'PDF_ZU_VIELE_SEITEN',
                 'REVIEW_IMAGE_LIMIT': 'PDF_BILD_ZU_GROSS', 'REVIEW_PDF_TIME': 'PDF_ZEITLIMIT', 'REVIEW_PDF_CRASH': 'PDF_ABSTURZ',
-                'REVIEW_TIME_LIMIT': 'ANALYSE_ZEITLIMIT', 'REVIEW_DUPLICATE': 'MOEGLICHES_DUPLIKAT',
+                'REVIEW_TIME_LIMIT': 'ANALYSE_ZEITLIMIT',
                 'REVIEW_DOCUMENT_TYPE': 'DOKUMENTART_UNBEKANNT', 'REVIEW_DATE': 'DATUM_OFFEN',
                 'REVIEW_DATE_IMPLAUSIBLE': 'DATUM_UNPLAUSIBEL', 'REVIEW_NAME_PATTERN': 'NAMENSMUSTER_PRUEFEN'}
 UNSAFE = ('REVIEW_PDF_TIME', 'REVIEW_PDF_CRASH')     # never open these files again, only move them
@@ -519,10 +519,12 @@ def decide_filing(row, config):
     decision = filing_decision.decide(filing_decision.Facts(
         problem='' if status in core.VALID else REASON_CODES.get(status, 'UNBEKANNT'),
         text_visible=row.get('text_visible'),
+        signature_locked=row.get('signature_locked', True),
         sender_confirmed=bool(row.get('sender_confirmed')),
         type_in_doubt=bool(row.get('dokumentart_konflikt')),
         name_has_date=index.get('date_status') == 'DATE_VALID' or bool(index.get('name_date')),
         folder_problem=obstacle if obstacle in FOLDER_PROBLEMS else '',
+        duplicate=None if (twin := row.get('duplicate_of')) is None else bool(twin),
         category_confirmed=sender_category(row, core.config_for(row.get('classified'), config))['categoryStatus'] == 'confirmed'))
     row['decision'] = decision.record()
     return decision
@@ -534,15 +536,35 @@ def note_filing_facts(item, registry):
     index = row.get('index') or {}
     used = [str(index.get(k) or '') for k in ('absender_original', 'absender', 'dokumentart', 'betreff', 'date_quote')]
     try:
+        row['signature_locked'] = pdf_update.is_locked(item['best'])
         row['text_visible'] = not hidden_text.misleads(item['best'], item['ocr_result'].pages, used)
     except Exception as exc:    # only this document goes to review, not the whole file
-        row.update(status='REVIEW_TECHNICAL', reason='Suche nach verborgenem Text fehlgeschlagen', error=error_reason(exc))
+        row.update(status='REVIEW_TECHNICAL', reason='Suche nach verborgenem Text oder einer Signatur fehlgeschlagen', error=error_reason(exc))
     known = registry.senders.get(registry.entry_of(index.get('absender', '')) or '') or {}
     row['sender_confirmed'] = known.get('status') == names.CONFIRMED
     proof = row.get('dokumentart_beleg') or {}
     if proof.get('urteil') == 'register_bestaetigt' and proof.get('gegenbeleg') and row.get('status') in core.VALID:
         # The type is a confirmed one of this sender, but the heading of this document names another type (#3 R3).
         row['dokumentart_konflikt'] = dict(proof, urteil='abweichend', erkannt=index['dokumentart'])
+
+
+def find_duplicate(root, item, files, config, settings):
+    """The path of a document in `files` that has nearly the same content, or ''. Needs the sender and a date."""
+    row = item['row']
+    index = row.get('index') or {}
+    if not index.get('absender') or not index.get('dokumentart'):
+        return ''
+    pdf_fields.clean_identity(index)
+    try:
+        folder = archive_location.folder(root) / sender_folders.target(
+            root, index['absender'], index.get('name_date') or index['datum'])
+        stem, _info = naming.stem_for(index, folder, settings, root,
+                                      vehicle=name_vehicle(row, core.config_for(row.get('classified'), config)))
+    except ValueError:      # no folder or name is possible; the filing decision has a reason of its own for it
+        return ''
+    twin = possible_duplicates.find(item['best'], stem, files, naming.date_value(index),
+                                    lambda other: read_xmp(other).get('documentdate', ''))
+    return str(twin or '')
 
 
 def destination(root, row, config, settings):
@@ -735,7 +757,8 @@ def analyse_date_only(items, rec, config, call, settings, reporter):
     index = {k: str(alt.get(k) or '') for k in ('absender', 'dokumentart', 'betreff')}
     index.update(datum='0000-00-00', date_status='DATE_PENDING')
     item['row'] = {'index': index, 'status': '', 'sha256': item.get('sha256', ''), 'pages': len(item['pages']),
-                   'text_visible': True, 'sender_confirmed': True}      # only the date of a filed document is open
+                   'text_visible': True, 'signature_locked': False,
+                   'sender_confirmed': True}      # only the date of a filed document is open
     item['todo'] = set()
     started = time.monotonic()
     strategy = settings.get('modell_strategie', '9b_dann_27b')
@@ -856,7 +879,7 @@ def analyse_steps(items, config, call, registry, settings, progress_for, reporte
             row.setdefault('pruefprotokoll', item.get('trace', []))
         # K5-05: Zustandsfolge je Dokument (Erkennung 9b -> Belegpruefung -> ggf. 27b -> Freigabe oder Pruefung)
         row['ablauf'] = '_'.join(item.get('stufen') or (['9b'] if settings['modell_strategie'] == '9b_dann_27b' else ['27b'])) + \
-            ('_frei' if decide_filing(row, config).file else '_pruefung')
+            ('_frei' if set(decide_filing(row, config).reasons) <= {'MOEGLICHES_DUPLIKAT'} else '_pruefung')   # searched later
 
 
 def trace_codes(row):
@@ -1360,29 +1383,23 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                     persistent.save(backup=True)
                     saved_once = True
             profiles = naming.load_profiles(root)
+            in_review = []      # documents of this batch
             for item in items:
                 with base.write_lock(root, PIPE_LOCK_S):  # R13.1: Ablage, Journal, Register je Teil unter der Schreibsperre
                     n, row, best = item['n'], item['row'], item['best']
+                    if dup := index.get(item['part_id']):
+                        duplicates += 1
+                        journal.published(item['part_id'], dup, 'duplikat')
+                        event(token, 'Part duplicate', part=n)
+                        continue
                     try:
                         check_document_type(item, config['_document_types'], profiles['lohnabrechnung'])
                         apply_name_pattern(item, config)
+                        row['duplicate_of'] = find_duplicate(root, item, [*index.values(), *in_review], config, settings)
                         if row['status'] not in core.VALID:
                             raise core.Review('Identity or OCR requires review')
                         with timer.step('dateiname'):
                             folder, stem, fields = destination(root, row, config, settings)
-                        dup = index.get(item['part_id'])
-                        if dup:
-                            duplicates += 1
-                            journal.published(item['part_id'], dup, 'duplikat')
-                            event(token, 'Part duplicate', part=n)
-                            continue
-                        twin = None if fields['archiveStatus'] == 'pending' else possible_duplicates.find(
-                            best, stem, index.values(), naming.date_value(row['index']),
-                            lambda other: read_xmp(other).get('documentdate', ''))
-                        if twin:
-                            row.update(status='REVIEW_DUPLICATE', duplicate_of=str(twin), reason='Moeglicherweise schon abgelegt: '
-                                       + archive_location.short_path(root, twin))
-                            raise core.Review('Possible duplicate')
                         output = work / f'indexed-{n}.pdf'
                         info = row.get('dateiname_info') or {}
                         with timer.step('metadaten'):
@@ -1424,6 +1441,7 @@ def _process(src, root, call, resume_journal, anspruch, gruppe=None):
                     item['abgelegt'] = not pending
                     if pending:
                         reviewed += 1
+                        in_review.append(dest)
                     else:
                         archived += 1
                         index[item['part_id']] = dest
@@ -1570,6 +1588,8 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
             filed_under = (rec.get('alt') or {}).get('absender', '') if rec.get('bereich') == 'archiv' else ''
             if filed_under and names.fold(a.get('absender', '')) == names.fold(filed_under):
                 row['sender_confirmed'] = True      # the document is filed under this sender already, so it is not a new one
+            twin = (base.read_json(pdf.with_suffix(REVIEW_SUFFIX)) or {}).get('duplicate_of', '')
+            row['duplicate_of'] = twin if twin and Path(twin).is_file() else ''     # found when it was scanned
             auto, rel, stem = proposed(root, row, config, settings)
             c = row.get('classified') or {}
             prop = row.get('category_proposal') or {}
@@ -1697,6 +1717,7 @@ def evaluate(root, folder, call, stop=None, out=print, strategy=None, label='bew
                 raise RuntimeError('Evaluation source changed')
             row = item['row']
             a = row.get('index') or {}
+            row['duplicate_of'] = ''        # copies for a test are not compared with the archive
             auto, rel, stem = proposed(root, row, config, settings)
             hindernis = row.get('freigabe') or {}
             ident = row.get('identitaet') or {}

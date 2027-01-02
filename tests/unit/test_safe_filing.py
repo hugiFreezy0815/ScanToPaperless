@@ -235,7 +235,8 @@ class PossibleDuplicateTest(FilingCase):
         [filed] = self.filed()
         [review] = self.reviews()
         self.assertEqual(review['grund_code'], 'MOEGLICHES_DUPLIKAT')
-        self.assertIn(self.mods['k22'].kurz(self.root, filed), review['grund'])
+        self.assertEqual(review['grund'], f'Moeglicherweise schon vorhanden: {filed.name}')
+        self.assertEqual(review['daten']['decision']['facts']['duplicate'], True)
         self.assertIn(self.content, [p.read_bytes() for p in (self.root / '03_Originale').iterdir()])
         settings = self.scan.load_settings(self.root)
         config = self.scan.runtime_config(self.root, settings)
@@ -244,6 +245,35 @@ class PossibleDuplicateTest(FilingCase):
         values['dateiname'] = self.actions.preview_review(self.root, review, values, config, settings)['stem']
         self.actions.finalize_review(self.root, review, values, config, settings)
         self.assertEqual((len(self.filed()), self.reviews()), (2, []))
+
+    def test_duplicate_is_also_named_if_something_else_is_open(self) -> None:
+        with patch.object(self.scan.hidden_text, 'misleads', side_effect=[False, True]):
+            self.second(CASE['pages'])
+        [filed], [review] = self.filed(), self.reviews()
+        self.assertEqual(review['daten']['decision']['reasons'], ['TEXT_VERBORGEN', 'MOEGLICHES_DUPLIKAT'])
+        self.assertEqual(review['daten']['duplicate_of'], str(filed))
+        self.assertIn(filed.name, review['grund'])
+
+    def test_document_in_review_counts_too(self) -> None:
+        for together in (False, True):
+            with self.subTest(together=together):
+                self.setUp()
+                first, second = CASE['pages'][0], [*CASE['pages'][0], 'Kopie']
+                with patch.object(self.scan.hidden_text, 'misleads', return_value=True), \
+                        patch.object(self.scan, 'split', side_effect=self.two_parts if together else self.scan.split):
+                    for name, page in (('a.pdf', first), ('b.pdf', second))[:1 if together else 2]:
+                        self.assertTrue(self.scan.process(self.scanned([page], name), self.root, self.model))
+                reasons = sorted(r['daten']['decision']['reasons'] for r in self.reviews())
+                self.assertEqual(reasons, [['TEXT_VERBORGEN'], ['TEXT_VERBORGEN', 'MOEGLICHES_DUPLIKAT']])
+
+    @staticmethod
+    def two_parts(original: Path, work: Path, *_: Any) -> list[tuple[Path, str, list[int]]]:
+        parts = []
+        for number in (1, 2):
+            path = work / f'part-{number}.pdf'
+            path.write_bytes(original.read_bytes() + b'\n' * number)
+            parts.append((path, hashlib.sha256(path.read_bytes()).hexdigest(), [1, 1]))
+        return parts
 
     def test_other_document_of_the_same_day_is_filed(self) -> None:
         [first] = CASE['pages']
@@ -312,8 +342,8 @@ class ReasonTest(FilingCase):
 
     def test_reason_is_known_to_the_diagnosis(self) -> None:
         diagnose = importlib.import_module('ki_scan_diagnose')
-        self.assertIn('REVIEW_DUPLICATE', diagnose.STATUS)
-        self.assertIn(self.scan.REASON_CODES['REVIEW_DUPLICATE'], diagnose.CODES)
+        codes = {*self.scan.filing_decision.TEXTS, *self.scan.REASON_CODES.values()}
+        self.assertEqual(codes - set(diagnose.CODES), {'KATEGORIE_UNBESTAETIGT'})   # never in review
 
 
 if __name__ == '__main__':
