@@ -406,6 +406,7 @@ from a backup.
 **Access to the folders, implemented (#14).** A new installation takes the access to its folder and to the archive folder
 from all groups of users, before the first document is there. The user who installs, Windows and administrators keep it,
 and so does a single user who already had it. An update only tells that a folder is open, because that may be wanted.
+A full backup holds all documents, too, so each new one is closed in the same way.
 Another user who shall file documents needs access by hand. Files on a disk that is taken out of the PC are not protected;
 that needs BitLocker (#11).
 

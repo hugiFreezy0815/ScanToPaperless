@@ -11,8 +11,10 @@ import datetime as dt
 import os
 import re
 import shutil
+import subprocess
 from pathlib import Path
 import archive_location
+import folder_access
 import sender_folders
 import ki_scan_base as base
 import ki_scan_db as kdb
@@ -278,6 +280,10 @@ def vollsicherung(root, ziel, fortschritt=None):
         db = kdb.path(root)
         base._platz(ziel, sum(f.stat().st_size for f, _rel in files) + (db.stat().st_size * 2 if db.is_file() else 0))
         target.mkdir(parents=True, exist_ok=False)
+        try:
+            folder_access.restrict(target)      # before the first document is there
+        except (OSError, subprocess.SubprocessError):       # for example a disk without access rights
+            print('Hinweis: ' + folder_access.HINT.format(target))
         manifest = {'build': base.BUILD, 'zeit': dt.datetime.now().astimezone().isoformat(timespec='seconds'), 'dateien': {},
                     'datenbank': '', 'vollstaendig': False}
         manifest['archivordner'] = str(arc.fertig(root))       # where the documents under 01_Fertig came from

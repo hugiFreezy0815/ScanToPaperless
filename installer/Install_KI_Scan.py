@@ -186,10 +186,6 @@ def location():
     return archive_location
 
 
-ACCESS_HINT = ('{}: auch andere Benutzer dieses PCs koennten diesen Ordner oeffnen. In seinen Eigenschaften (Sicherheit) '
-               'pruefen, wer Zugriff hat.')
-
-
 def restrict_access(folders, log):
     """Only for a new installation, whose folders are still empty. A problem does not stop it."""
     location()                  # makes the module below known
@@ -200,7 +196,7 @@ def restrict_access(folders, log):
             folder_access.restrict(folder)
             done.append(str(folder))
         except (OSError, subprocess.SubprocessError):
-            log('Hinweis: ' + ACCESS_HINT.format(folder))
+            log('Hinweis: ' + folder_access.HINT.format(folder))
     if done:
         log('Zugriff nur fuer dieses Benutzerkonto, Windows und Administratoren: ' + ' und '.join(done))
 
@@ -213,7 +209,7 @@ def access_notes(folders):
     for folder in folders:
         try:
             if folder_access.is_open(folder):
-                notes.append(ACCESS_HINT.format(folder))
+                notes.append(folder_access.HINT.format(folder))
         except (OSError, subprocess.SubprocessError):
             notes.append(f'{folder}: nicht pruefbar, welche Benutzer Zugriff haben.')
     return notes
