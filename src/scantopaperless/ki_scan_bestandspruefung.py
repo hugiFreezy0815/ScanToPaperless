@@ -163,7 +163,7 @@ def _db_inhalt(db):
     con = sqlite3.connect(f'file:{Path(db).resolve().as_posix()}?mode=ro', uri=True, timeout=15)
     try:
         kv = {(b, k): json.loads(v) for b, k, v in con.execute('SELECT bereich, schluessel, wert FROM kv')}
-        anzahl = {t: con.execute(f'SELECT count(*) FROM {t}').fetchone()[0]
+        anzahl = {t: con.execute(f'SELECT count(*) FROM {t}').fetchone()[0]  # noqa: S608 - only fixed names, values are parameters
                   for t in ('kv', 'dokumente', 'bestand', 'abgleich', 'befunde')}
     finally:
         con.close()

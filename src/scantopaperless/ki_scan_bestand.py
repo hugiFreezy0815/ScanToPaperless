@@ -175,7 +175,7 @@ def consistency(root, cfg, settings, rels=None):
                 stem, _info = naming.stem_for(a, arc.fertig(root) / folder, settings, root, short_names=short, vehicle=vehicle)
                 if stem != name and not name.startswith(stem + '_0'):
                     add('NAME_REGELN_ABWEICHEND', stem)
-            except Exception:
+            except Exception:  # noqa: S110 - the name cannot be checked
                 pass
     for i, rs in ids.items():
         if len(rs) > 1:

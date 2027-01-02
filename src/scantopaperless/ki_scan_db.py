@@ -409,7 +409,7 @@ def documents(target, with_text=True):
     cols = 'rel, doc_id, sha, groesse, mtime, seiten, textzeichen, xmp, fehler' + (', text' if with_text else '')
     out = {}
     with connect(target) as con:
-        for r in con.execute(f'SELECT {cols} FROM dokumente'):
+        for r in con.execute(f'SELECT {cols} FROM dokumente'):  # noqa: S608 - only fixed names, values are parameters
             e = {'rel': r['rel'], 'id': r['doc_id'] or '', 'sha': r['sha'], 'groesse': r['groesse'], 'mtime': r['mtime'],
                  'seiten': r['seiten'], 'textzeichen': r['textzeichen'], 'xmp': json.loads(r['xmp'])}
             if r['fehler']:
@@ -447,7 +447,7 @@ def fulltext(target, query):
                 return {r[0] for r in con.execute('SELECT rel FROM dokumente_fts WHERE dokumente_fts MATCH ?', (q,))}
             except sqlite3.OperationalError:
                 pass
-        sql = 'SELECT rel FROM dokumente WHERE ' + ' AND '.join(["(' ' || suchtext) LIKE ?"] * len(words))
+        sql = 'SELECT rel FROM dokumente WHERE ' + ' AND '.join(["(' ' || suchtext) LIKE ?"] * len(words))  # noqa: S608 - only fixed names, values are parameters
         return {r[0] for r in con.execute(sql, ['% ' + w + '%' for w in words])}
 
 
@@ -603,7 +603,7 @@ def check(root, full=False):
                 problems += ['sqlite: ' + x for x in res[:10]]
             if not problems:
                 for t in ('meta', 'kv', 'dokumente', 'bestand', 'abgleich', 'befunde'):
-                    con.execute(f'SELECT count(*) FROM {t}').fetchone()
+                    con.execute(f'SELECT count(*) FROM {t}').fetchone()  # noqa: S608 - only fixed names, values are parameters
                 for r in con.execute('SELECT bereich, schluessel, wert FROM kv'):
                     try:
                         json.loads(r[2])

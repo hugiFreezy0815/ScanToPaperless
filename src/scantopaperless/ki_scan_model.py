@@ -90,7 +90,7 @@ class Model(prog.MeteredModel):
         self.document_end, self.time_is_up = None, False
 
     def _http(self, path, data, limit):
-        req = urllib.request.Request(self.URL + path, data=None if data is None else json.dumps(data).encode('utf-8'),
+        req = urllib.request.Request(self.URL + path, data=None if data is None else json.dumps(data).encode('utf-8'),  # noqa: S310 - fixed address on this computer
                                      headers={'Content-Type': 'application/json'})
         with self.opener.open(req, timeout=limit) as r:
             return json.load(r)

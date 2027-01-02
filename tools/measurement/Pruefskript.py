@@ -133,7 +133,7 @@ def zeichen_pruefen(ordner, env):
     cmd = ordner / 'zeichenprobe.cmd'
     py = f'"{sys.executable}" -B -c "print(open(r\'{datei}\', encoding=\'utf-8-sig\').read().strip())"'
     cmd.write_bytes(f'@echo off\r\nchcp 65001 >nul\r\nset PYTHONUTF8=1\r\n{py}\r\n'.encode('utf-8'))
-    r = subprocess.run(['cmd', '/c', str(cmd)], capture_output=True, timeout=60, env=env)
+    r = subprocess.run(['cmd', '/c', str(cmd)], capture_output=True, timeout=60, env=env)  # noqa: S607 - the program of the system
     gelesen2 = r.stdout.decode('utf-8', 'replace').strip()
     ergebnis.append(f'Startdatei (CMD) gibt aus: {"richtig" if gelesen2 == PROBE else "FALSCH: " + ascii(gelesen2)}')
     cmd.unlink()
