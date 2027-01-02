@@ -5,6 +5,7 @@ raise RULES with every change of the rules, because each decision is stored with
 """
 
 import dataclasses
+from pathlib import Path
 
 RULES = 2
 TEXTS = {
@@ -18,13 +19,20 @@ TEXTS = {
 }
 
 
+def texts(duplicate_of=''):
+    """The texts for the user by reason code; `duplicate_of` is the path of the other document, if there is one."""
+    if not duplicate_of:
+        return TEXTS
+    return {**TEXTS, 'MOEGLICHES_DUPLIKAT': f'Moeglicherweise schon vorhanden: {Path(duplicate_of).name}'}
+
+
 @dataclasses.dataclass(frozen=True)
 class Facts:
     """What the analysis found. The defaults never allow filing."""
 
     problem: str = 'IDENTITAET_UNGEKLAERT'      # reason code of the analysis, '' if it found sender, type and subject
     text_visible: bool | None = False      # no hidden text that the analysis could have read; None: not checked
-    signature_locked: bool = True       # the signature allows no change, not even metadata
+    signature_locked: bool | None = True        # the signature allows no change, not even metadata; None: not checked
     sender_confirmed: bool = False      # by the user, also through a confirmed spelling
     type_in_doubt: bool = True
     name_has_date: bool = False     # a day, month or year that the document gives
@@ -53,7 +61,7 @@ def decide(facts):
     checks = (
         (facts.problem, bool(facts.problem)),
         ('TEXT_VERBORGEN', not facts.text_visible and not (facts.text_visible is None and facts.problem)),
-        ('PDF_SIGNATUR_SPERRT', facts.signature_locked),
+        ('PDF_SIGNATUR_SPERRT', facts.signature_locked or (facts.signature_locked is None and not facts.problem)),
         ('ABSENDER_NEU', not facts.sender_confirmed),
         ('DOKUMENTART_NICHT_BELEGT', facts.type_in_doubt),
         ('DATUM_OFFEN', not facts.name_has_date),

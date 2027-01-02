@@ -41,6 +41,8 @@ class RulesTest(unittest.TestCase):
                 ({'text_visible': None}, ('TEXT_VERBORGEN',), ()),
                 ({'text_visible': None, 'problem': 'TECHNISCHER_FEHLER'}, ('TECHNISCHER_FEHLER',), ()),
                 ({'signature_locked': True}, ('PDF_SIGNATUR_SPERRT',), ()),
+                ({'signature_locked': None}, ('PDF_SIGNATUR_SPERRT',), ()),
+                ({'signature_locked': None, 'problem': 'TECHNISCHER_FEHLER'}, ('TECHNISCHER_FEHLER',), ()),
                 ({'sender_confirmed': False}, ('ABSENDER_NEU',), ()),
                 ({'duplicate': True}, ('MOEGLICHES_DUPLIKAT',), ()),
                 ({'duplicate': None}, ('MOEGLICHES_DUPLIKAT',), ()),
