@@ -166,6 +166,15 @@ class DocumentTypes:
         return {'status': 'angewendet', 'periode': periode, 'betreff': subject,
                 'regel': entry['name'], 'in_front': in_front}
 
+    def not_needed(self, name, pages):
+        """Fields that the file name of this document takes from its period. It is filed without them, and the AI is not
+        asked again for them. Date, sender, document type and subject are needed in every other case."""
+        profile = self.period_profile(name, '', pages) or {}
+        if profile.get('status') != 'angewendet':
+            return set()
+        replaced = {'betreff'} if self.match(name)['period'] == 'replace_subject' else set()
+        return replaced | ({'datum'} if profile['in_front'] else set())
+
     def date_in_front(self, name, pages):
         """The period (YYYY-MM) that the file name of this document starts with, or '' for the document date."""
         profile = self.period_profile(name, '', pages) or {}

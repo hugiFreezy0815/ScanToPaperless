@@ -88,6 +88,18 @@ class ListTest(Base):
             self.assertEqual(self.types.data, before)
         self.assertEqual(self.types.match('Facture')['name'], 'Rechnung')
 
+    def test_fields_that_a_name_does_not_need(self) -> None:
+        month = 'Zeitraum Maerz 2026'
+        for name, in_front, line, expected in (
+                ('Payslip', False, month, {'betreff'}), ('Lohnabrechnung', True, month, {'betreff', 'datum'}),
+                ('Lohnabrechnung', True, 'Bern, 25. Maerz 2026', set()), ('Kontoauszug', False, month, set()),
+                ('Kontoauszug', True, month, {'datum'}), ('Rechnung', False, month, set()),
+                ('Unbekannt', False, month, set())):
+            with self.subTest(name=name, in_front=in_front, line=line):
+                if in_front:
+                    self.types.entry(name)['period_in_front'] = True
+                self.assertEqual(self.types.not_needed(name, [line]), expected)
+
     def test_period(self) -> None:
         def result(name: str, subject: str, *lines: str) -> tuple[Any, ...] | None:
             profile = self.types.period_profile(name, subject, ['\n'.join(lines)])

@@ -295,6 +295,32 @@ class PartialDatesTest(unittest.TestCase):
                 self.assertEqual([d['grund_code'] for d in self.actions.review_documents(self.root)],
                                  ['MOEGLICHES_DUPLIKAT'])
 
+    def large_model(self, case: dict[str, Any], **model: str) -> tuple[Any, list[str]]:
+        """A simulated model, and a list that gets an entry for each question to the large one."""
+        simulated = reference_run.simulated_model(self.mods, {**case['model'], **model})
+        asked: list[str] = []
+        api = simulated.api
+
+        def counted(path: str, data: dict[str, Any] | None = None, timeout: float | None = None) -> dict[str, Any]:
+            if data and data.get('prompt') and data['model'] == self.scan.core.LARGE:
+                asked.append(data['model'])
+            return api(path, data, timeout)
+        simulated.api = counted
+        return simulated, asked
+
+    def test_large_model_is_only_asked_for_what_the_name_needs(self) -> None:
+        undated = [[line.replace('Zug, 25. Maerz 2026', 'Eintritt 01.02.2020') for line in PAYSLIP['pages'][0]]]
+        for in_front, pages, missing, needed in (
+                (True, undated, {'date': ''}, False), (False, undated, {'date': ''}, True),
+                (False, None, {'subject': ''}, False)):
+            with self.subTest(in_front=in_front, missing=missing):
+                self.setUp()
+                simulated, asked = self.large_model(PAYSLIP, **missing)
+                with unittest.mock.patch.object(reference_run, 'simulated_model', return_value=simulated):
+                    pdf = self.process(PAYSLIP, in_front=in_front, pages=pages)
+                self.assertEqual(bool(asked), needed)
+                self.assertEqual('02_Pruefen' in pdf.parts, needed, pdf)
+
     def test_period_without_a_date_is_enough(self) -> None:
         pages = [[line for line in PAYSLIP['pages'][0] if '25.' not in line]]
         pdf = self.process(PAYSLIP, in_front=True, pages=pages, date='none of the dates')

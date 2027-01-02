@@ -109,6 +109,11 @@ class ProposalTest(unittest.TestCase):
             with self.subTest(change):
                 self.assertNotIn('betreff', core.checked_proposal({**ANSWER, **change}, SOURCE))
 
+    def test_missing_subject_that_the_name_does_not_need(self) -> None:
+        answer = {**ANSWER, 'dokumentart': 'Lohnabrechnung', 'betreff': ''}
+        self.assertEqual(core.checked_proposal(answer, SOURCE, subject_needed=False)['betreff'], 'Lohnabrechnung')
+        self.assertNotIn('betreff', core.checked_proposal({**answer, 'dokumentart': ''}, SOURCE, subject_needed=False))
+
 
 class OriginalDateTest(unittest.TestCase):
 
