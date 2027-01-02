@@ -356,7 +356,7 @@ types and for moves to another folder; such a document is left out of the correc
 **Configuration files, implemented (#6).** Before a batch or a new analysis starts, all configuration files are checked:
 categories, own categories, document types, name template, short names, abbreviations, year folder and settings. A file
 that is not valid is refused as a whole; nothing is processed, the scans stay in the inbox, and the message names the file
-and the place. K23 used the default or skipped the entry. Files only hold data; nothing in them is executed.
+and the place. The check at the start of the program shows it, too. K23 used the default or skipped the entry. Files only hold data; nothing in them is executed.
 
 Each analysis records the version of the configuration in the history (`history_run.configuration`). The version is a
 checksum, so the same settings always have the same one. `history_configuration` keeps the content of each version. The

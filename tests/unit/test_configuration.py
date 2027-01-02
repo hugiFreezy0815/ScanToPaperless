@@ -77,6 +77,15 @@ class ConfigurationTest(pipeline.PipelineCase):
         self.assertTrue(path.exists())
         self.assertFalse(list(self.mods['k22'].ablage(self.root).rglob('*.pdf')))
 
+    def test_start_check_shows_the_reason(self) -> None:
+        check = importlib.import_module('ki_scan_betrieb').startpruefung
+        self.assertEqual(check(self.root), {'blockiert': False, 'befunde': []})
+        self.write(PROFILE, {'name_template': 'nur Text'})
+        found = check(self.root)
+        [finding] = found['befunde']
+        self.assertEqual((found['blockiert'], finding['code']), (True, 'KONFIGURATION'))
+        self.assertIn(PROFILE, finding['text'])
+
     def test_unreadable_file_is_not_overwritten(self) -> None:
         self.write(PROFILE, '{"lohnabrechnung": tru')
         with self.assertRaisesRegex(ValueError, 'nicht lesbar'):
