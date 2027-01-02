@@ -54,7 +54,10 @@ class LogTest(unittest.TestCase):
         self.assertEqual(len(lines), 3)  # noqa: PLR2004 - two entries and the note
         self.assertIn('voll', last)
         record.created -= 86400 * 2
-        handler.emit(record)        # another day has its own file
+        old = self.folder / '2020-01-01.log'
+        old.touch()
+        handler.emit(record)        # another day has its own file, and old ones are deleted then
+        self.assertFalse(old.exists())
         self.assertEqual(len(list(self.folder.glob('*.log'))), 2)  # noqa: PLR2004
 
     def test_only_old_logs_are_deleted(self) -> None:

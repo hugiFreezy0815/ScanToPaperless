@@ -20,13 +20,16 @@ class DailyLog(logging.Handler):
 
     def __init__(self, root):
         super().__init__()
-        self.folder = Path(root) / FOLDER
+        self.root = Path(root)
+        self.folder = self.root / FOLDER
         self.full = None
 
     def emit(self, record):
         path = self.folder / f'{dt.datetime.fromtimestamp(record.created):%Y-%m-%d}.log'
         if path == self.full:
             return
+        if not path.exists():       # the first entry of a day, also if the program runs for weeks
+            remove_old(self.root)
         with path.open('a', encoding='utf-8-sig') as file:
             if os.fstat(file.fileno()).st_size > MAX_BYTES:
                 self.full = path
