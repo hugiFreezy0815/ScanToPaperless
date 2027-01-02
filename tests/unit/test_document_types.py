@@ -235,7 +235,7 @@ class PipelineTest(Base):
         reference_run.write_pdf(path, STATEMENT['pages'])
         for text in ('{', '{"version": 1}', '[]'):
             self.file.write_text(text, encoding='utf-8')
-            with self.subTest(text), self.assertRaisesRegex(self.module.DocumentTypesError, 'aus einer Sicherung'):
+            with self.subTest(text), self.assertRaisesRegex(ValueError, 'aus einer Sicherung'):
                 self.scan.process(path, self.root, None)
             self.assertTrue(path.exists())
             self.assertFalse(list(self.mods['k22'].ablage(self.root).rglob('*.pdf')))

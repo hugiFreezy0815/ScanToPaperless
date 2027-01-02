@@ -23,6 +23,7 @@ from rule_list_gui import RuleList
 from name_template_gui import NameTemplateRow
 from page_preview import PagePreview
 from review_gui import ReviewTab
+import configuration
 import model_versions
 import name_template
 import archive_location
@@ -382,6 +383,10 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
             return self.error('Installation laeuft')
         if self.watcher_active():
             return self.error('KI-Scan laeuft bereits.')
+        try:
+            configuration.current(ROOT)     # the console window would close before the reason can be read
+        except configuration.ConfigurationError as exc:
+            return self.error(exc)
         if self.models_confirmed():
             self.launch()
 
