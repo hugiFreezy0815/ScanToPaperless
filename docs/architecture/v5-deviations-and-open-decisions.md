@@ -310,8 +310,15 @@ shows its effect on name and folder and asks before it is stored; a change in th
 review, the spelling found in a document can be remembered for a known sender, or separated from a similar one. A
 confirmed spelling is taken back by separating the two names. A confirmed separation is never merged.
 
-**Another analysis, changed (#9).** It now follows confirmed category rules, like the first analysis. Earlier decisions
-about single documents are not used there, because a document would confirm itself.
+**Another analysis, changed (#9).** It now follows confirmed category rules, like the first analysis.
+
+**Category of a single document, changed (#9).** K24 used a category that the user had set for one document as a hint for
+the next ones of the same sender and type: the AI was only asked whether it fits, and the result counted as confirmed. Now
+it applies to that document only. For later documents a confirmed rule decides, otherwise the AI compares the categories.
+
+**Vehicle of a single document, changed (#9).** K24 remembered a name of a vehicle in the document for the vehicle that the
+user chose, without a question. Now "Ablegen" asks if it is new, and shows the effect. Without a yes it applies to that
+document only, and the next document with this name asks again. Taking over another analysis never remembers it.
 
 The longest path (`path_limit`, 120 to 240 characters, default 240) is stored in the same file. More than 240 is not
 possible: many Windows programs fail above 260, and a backup adds its own folder. It also holds for names that the user

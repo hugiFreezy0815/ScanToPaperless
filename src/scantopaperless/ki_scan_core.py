@@ -915,7 +915,7 @@ CATEGORY_CODES = {
     'ANTWORT_UNGUELTIG': 'ungueltige KI-Antwort',
     'FAHRZEUG_NICHT_ERKANNT': 'kein Fahrzeug im Dokument erkannt',
     'FAHRZEUG_NICHT_IM_TEXT': 'vorgeschlagenes Fahrzeug steht nicht im Dokument',
-    'FAHRZEUG_UNBEKANNT': 'Variante eines bekannten Fahrzeugs; einmal bestaetigen, danach gelernt',
+    'FAHRZEUG_UNBEKANNT': 'Variante eines bekannten Fahrzeugs; bitte bestaetigen, auf Wunsch wird sie gemerkt',
     'FAHRZEUG_OCR_WIDERSPRUCH': 'Fahrzeugbezeichnung nur in einer OCR-Lesart belegt',
     'FAHRZEUG_MEHRDEUTIG': 'mehrere Fahrzeuge/Modelle derselben Marke oder doppelte Fahrzeugfelder; keine automatische Freigabe',
     'KATEGORIE_GEGENBELEG': 'Kategorie ohne fachlichen Beleg (z.B. Pensionskasse ohne Vorsorgedokument)',
@@ -1456,9 +1456,9 @@ def run_category(item, config, model, call, progress, memory=None):
     try:
         classified = None
         row.pop('category_source', None)
-        if decision and decision['weg'] in ('regel', 'hinweis') and not decision['sperre'] and not decision['gegenbeleg']:
+        if decision and decision['weg'] == 'regel' and not decision['sperre'] and not decision['gegenbeleg']:
             suggestion = {'route': decision['route'], 'entity': decision['entity']}
-            if decision['weg'] == 'regel' and memory.direct:
+            if memory.direct:
                 # Prioritaet 1/2: freigegebene Regel, positiver Beleg, kein Gegenbeleg -> ohne Kategorie-KI
                 classified = {**row['index'], **suggestion}
                 row['category_source'] = 'regel'
@@ -1466,9 +1466,8 @@ def run_category(item, config, model, call, progress, memory=None):
             else:
                 cfg_c, n, how = _candidate_config(config, item, [decision['route']])
                 classified = memory_category(item, cfg_c, model, counted, progress, suggestion)
-                row['category_source'] = (decision['weg'] + '_geprueft') if classified else 'ki'
-                if decision['weg'] == 'regel':
-                    log['schatten'] = 'bestaetigt' if classified else 'abgelehnt'   # Schattenbetrieb: nur protokolliert
+                row['category_source'] = 'regel_geprueft' if classified else 'ki'
+                log['schatten'] = 'bestaetigt' if classified else 'abgelehnt'   # Schattenbetrieb: nur protokolliert
         elif memory is not None and not isinstance(memory, learning.Context):
             suggestion = memory.suggestion(row['index']['absender'], row['index']['dokumentart'], config)
             if suggestion:

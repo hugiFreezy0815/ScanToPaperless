@@ -4,7 +4,7 @@ Aenderung in einer Korrektur ist ein Journal-Schritt 'db' (ruecknehmbar). Die Sc
 
 Drei getrennte Zustaende (Nachtrag 1):
   1. automatische Beobachtung  - je Dokument-ID; nie Grundlage einer Regel oder eines Vorschlags,
-  2. manuell bestaetigtes Einzeldokument - je Dokument-ID; nur statistischer Hinweis (Prioritaet 3, 9b prueft),
+  2. manuell bestaetigtes Einzeldokument - je Dokument-ID; gilt nur fuer dieses Dokument (#9),
   3. ausdruecklich freigegebene Regel - 'Aussteller + Dokumentart' oder 'Gesamter Aussteller' (Prioritaet 1/2).
 Beobachtungen werden ueber die Dokument-ID ersetzt: Wiederholung und Ruecknahme derselben Korrektur veraendern keine
 Zaehler. Alte K14-Zaehler ohne Dokument-ID bleiben als 'altbestand'; widerspruechliche werden als ungeklaert markiert.
@@ -13,7 +13,6 @@ Entscheidungsreihenfolge (Nachtrag 2):
   1 spezifische Regel mit positivem Beleg im Hauptdokument, ohne Gegenbeleg -> Route ohne Kategorie-KI (nur wenn
     regeln_direkt eingeschaltet (Standard); sonst Schattenbetrieb: bisherige 9b-Gegenpruefung, Entscheidung nur protokolliert)
   2 allgemeine Regel (gesamter Aussteller), keine spezifische Ausnahme, eindeutige Belege -> wie 1
-  3 Hinweis aus manuellen Bestaetigungen -> 9b prueft gezielt
   4 sonst regulaere Kategorisierung (27b nur fuer die offene Frage)
   Sperre: unklare Identitaet, strittige Dokumentart, Fahrzeugroute, ungueltiges Ziel -> keine Regelfreigabe.
 """
@@ -115,29 +114,6 @@ def withdraw(root, doc_id, sender, doc_type, tx, new_sender=None, new_type=None)
     k = _obs_key(sender, doc_type, doc_id)
     if kdb.kv_get(root, 'beobachtungen', k) != kdb.MISSING:
         tx.db_set('beobachtungen', k, kdb.MISSING)
-
-
-def hint(data, cfg, sender, doc_type):
-    """Prioritaet 3: Route aus manuell bestaetigten Einzeldokumenten (alle uebereinstimmend). Automatische
-    Beobachtungen ergeben nie einen Hinweis. Alte K14-Eintraege nur, wenn eindeutig und manuell bestaetigt."""
-    obs = [v for v in (data['beobachtungen'].get(key(sender, doc_type)) or {}).values() if isinstance(v, dict)]
-    manual = {(v['route'], v.get('entity', '')) for v in obs if v.get('quelle') == 'manuell'}
-    if len(manual) == 1:
-        route, entity = next(iter(manual))
-        route = cats.resolve(cfg, route)
-        if route and cfg['routes'][route].get('entity') != 'text':
-            return {'route': route, 'entity': entity or None, 'quelle': 'manuell'}
-        return None
-    if obs:
-        return None
-    old = data['altbestand'].get(key(sender, doc_type))
-    if isinstance(old, dict) and not old.get('ungeklaert') and isinstance(old.get('routen'), dict) and len(old['routen']) == 1:
-        (k, r), = old['routen'].items()
-        route, _, entity = str(k).partition('|')
-        route = cats.resolve(cfg, route) if route in cfg['routes'] else None
-        if route and isinstance(r, dict) and r.get('manuell') and cfg['routes'][route].get('entity') != 'text':
-            return {'route': route, 'entity': entity or None, 'quelle': 'altbestand_manuell'}
-    return None
 
 
 # ---------------------------------------------------------------- Regeln (Zustand 3)
@@ -261,20 +237,15 @@ def decide(item, cfg, data, pension_route=None, scope=None):
                 if not ok:
                     out['gegenbeleg'] = code
         return out
-    h = hint(data, cfg, idx.get('absender', ''), idx.get('dokumentart', ''))
-    if h:
-        out.update(weg='hinweis', prioritaet=3, route=h['route'], entity=h['entity'], quelle=h['quelle'])
     return out
 
 
 class Context:
-    """Lernzustand fuer einen Stapel (nur lesend): Regeln, Beobachtungen, Pensionskassen-Route, Schalter regeln_direkt."""
+    """Lernzustand fuer einen Stapel (nur lesend): Regeln, Pensionskassen-Route, Schalter regeln_direkt."""
 
-    def __init__(self, root, settings, cfg, hints=True):
+    def __init__(self, root, settings, cfg):
         self.root = Path(root)
         self.data = load(root)
-        if not hints:       # a filed document must not confirm its own category when it is analysed again
-            self.data = {**self.data, 'beobachtungen': {}, 'altbestand': {}}
         self.scope = Scope.load(root)
         self.direct = bool((settings or {}).get('regeln_direkt'))
         self.pension_route = cats.pk_equivalent(cfg) if cfg else None

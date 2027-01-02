@@ -54,7 +54,7 @@ SETTING_META = {
     'abkuerzungen': ('dateinamen', 'Abkuerzungen verwenden', 'Abkuerzungsregister fuer Betreffwoerter.', '',
                      {True: 'Ja', False: 'Nein'}),
     # Kategorien (Reiter Kategorien)
-    'kategorie_wiederverwenden': ('kategorien', 'Lernen verwenden', 'Bestaetigte Regeln und Hinweise vor der KI pruefen.', '',
+    'kategorie_wiederverwenden': ('kategorien', 'Lernen verwenden', 'Bestaetigte Regeln vor der KI pruefen.', '',
                                   {True: 'Ja', False: 'Nein'}),
     'regeln_direkt': ('kategorien', 'Freigegebene Regeln direkt anwenden',
                       'Aus = Schattenbetrieb: Regel wird vom 9b gegengeprueft, Entscheidung nur protokolliert.', '',
@@ -65,7 +65,7 @@ SETTING_META = {
     'ki_kandidaten_max': ('kategorien', 'KI-Kandidaten hoechstens', 'Ab dieser Kataloggroesse lokale Vorauswahl mit Rueckfall.',
                           'Kategorien', None),
     'fahrzeugvarianten': ('autos', 'Neue Fahrzeugvarianten', 'Variante eines bekannten Fahrzeugs.', '',
-                          {'pruefen': 'Einmal bestaetigen', 'automatisch': 'Automatisch uebernehmen'}),
+                          {'pruefen': 'In der Pruefung bestaetigen', 'automatisch': 'Automatisch uebernehmen'}),
 }
 HIDDEN = {'betreff_ziellaenge', 'freigegebene_hauptkategorien'}   # wirkungslose Altoption; Liste eigener Dialog
 AREA_LABELS = {'system': 'System', 'ki': 'Lokale KI', 'ocr': 'Texterkennung (OCR)', 'parallel': 'Parallelitaet',

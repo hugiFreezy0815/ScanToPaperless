@@ -1510,7 +1510,7 @@ def reanalyse_pending(root, call, out=None, limit=None, stop=None):
         return 0
     settings0 = load_settings(root)
     config = runtime_config(root, settings0)
-    confirmed_rules = learning.Context(root, settings0, config, hints=False) if settings0.get('kategorie_wiederverwenden') else None
+    confirmed_rules = learning.Context(root, settings0, config) if settings0.get('kategorie_wiederverwenden') else None
     done = 0
     for rec in pending:
         if (limit is not None and done >= limit) or (stop is not None and stop()):

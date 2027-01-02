@@ -185,7 +185,7 @@ def label(cfg, rid):
 # ---------------------------------------------------------------- KI-Kandidaten (Nachtrag 3: Katalog != Kandidaten)
 def candidates(cfg, idx, pages, extra=()):
     """Aktive Routen fuer die Modellauswahl. Bis _ki_max Routen: alle. Darueber lokale Vorauswahl nach Wortnaehe zu
-    Dokumentart, Betreff und Ueberschrift; enthaelt immer Regel-/Hinweisrouten. Ist die Vorauswahl unsicher (kein
+    Dokumentart, Betreff und Ueberschrift; enthaelt immer die Route einer Regel. Ist die Vorauswahl unsicher (kein
     klarer Abstand), werden alle aktiven Routen angeboten (Rueckfall)."""
     act = active_routes(cfg)
     limit = cfg.get('_ki_max', KI_MAX_DEFAULT)
