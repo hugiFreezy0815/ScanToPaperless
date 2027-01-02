@@ -90,18 +90,23 @@ def driver(spec):
     if spec['aufgabe'] == 'ruecknahme':
         base.CorrectionJournal(root).undo(spec['id'])
         return 0
-    if spec['aufgabe'] == 'sperre_halten':
+
+    def until_released():       # not for a fixed time: the other process can be slow
         import time
+        end = time.monotonic() + 120
+        while Path(spec['signal']).exists() and time.monotonic() < end:
+            time.sleep(0.05)
+        time.sleep(spec.get('sekunden', 0))
+    if spec['aufgabe'] == 'sperre_halten':
         with base.write_lock(root, 10):
             Path(spec['signal']).write_text('ja')
-            time.sleep(spec['sekunden'])
+            until_released()
         return 0
     if spec['aufgabe'] == 'langsame_korrektur':
-        import time
         with base.CorrectionJournal(root).transaction('test', 'langsame Korrektur') as tx:
             tx.json_set(Path(spec['datei']), ['wert'], 'neu')
             Path(spec['signal']).write_text(tx.id)
-            time.sleep(spec['sekunden'])
+            until_released()
         return 0
     if spec['aufgabe'] == 'verarbeiten':
         scan.process(Path(spec['pdf']), root, FakeModel())
@@ -765,7 +770,7 @@ def main():
         base.atomic_json(shared, {'wert': 'alt'})
         signal = work / 'r131.signal'
         child = start_driver({'aufgabe': 'langsame_korrektur', 'root': str(root), 'datei': str(shared), 'signal': str(signal),
-                              'sekunden': 4, 'portable': bool(args.portable)})
+                              'portable': bool(args.portable)})
         wait_for(signal)
         cid = signal.read_text()
         assert J(root).get(cid)['status'] == 'laufend'
@@ -783,13 +788,12 @@ def main():
                 raise AssertionError('Schreiben trotz Sperre')
             except base.Locked:
                 pass
+        signal.unlink()
         child.wait(60)
         assert child.returncode == 0 and J(root).get(cid)['status'] == 'abgeschlossen' and J(root).recover() == []
-        signal.unlink()
         child = start_driver({'aufgabe': 'sperre_halten', 'root': str(root), 'signal': str(signal), 'sekunden': 1.5,
                               'portable': bool(args.portable)})
         wait_for(signal)
-        t0 = time.monotonic()
         src3 = root / '00_Eingang' / 'r131.pdf'
         make_batch(src3)
         with patch.object(scan, 'PIPE_LOCK_S', 0.3):
@@ -799,6 +803,8 @@ def main():
             except base.Locked:
                 pass
         assert src3.exists() and not any(p.name.startswith('r131') for p in (root / '03_Originale').iterdir())
+        signal.unlink()
+        t0 = time.monotonic()
         with base.write_lock(root, 30):  # normale Bedienung: kurz warten statt Fehler
             waited = time.monotonic() - t0
         child.wait(60)
