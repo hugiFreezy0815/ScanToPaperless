@@ -381,6 +381,11 @@ program starts its own Ollama for this PC only, and ends if Ollama can be reache
 network. If a firewall blocks such connections, they fail for the check, too. The reason why a run does not start or ends
 by itself is now shown in the window; before, it only stood in the console, which closes with the run.
 
+**Time limit and logs, implemented (#14).** The time for text recognition now counts towards the limit of two hours per
+document. Over the limit, the remaining pages are not recognised and the document goes to review. The logs of the last
+90 days are kept, at most 50 MB per day; the log that Ollama writes itself only has the limit for its age. A test makes
+sure that no names, words or amounts of a document get into the logs.
+
 ## D-13 · Filing decision (decided)
 
 **Finding.** #13 wants one function that decides between filing and review, and the first document of a new sender

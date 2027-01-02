@@ -37,6 +37,7 @@ import date_checks
 import date_rule
 import filing_decision
 import hidden_text
+import log_files
 import name_pattern
 import sender_folders
 import stored_file
@@ -101,22 +102,9 @@ class PdfLimitError(Exception):
     """The check of the PDF does not allow an analysis; the review status is the argument."""
 
 
-class DailyLog(logging.Handler):
-    """One log file per day."""
-
-    def __init__(self, folder):
-        super().__init__()
-        self.folder = folder
-
-    def emit(self, record):
-        day = dt.datetime.fromtimestamp(record.created).strftime('%Y-%m-%d')
-        with (self.folder / (day + '.log')).open('a', encoding='utf-8') as f:
-            f.write(self.format(record) + '\n')
-
-
 def setup_logging(root):
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s',
-                        handlers=[DailyLog(root / '04_Protokolle'), logging.StreamHandler(sys.stdout)], force=True)
+                        handlers=[log_files.DailyLog(root), logging.StreamHandler(sys.stdout)], force=True)
 
 
 def event(token, action, **fields):
@@ -862,7 +850,8 @@ def analyse_steps(items, config, call, registry, settings, progress_for, reporte
 
     def begin(pos, item, phase):
         if isinstance(call, model.Model):
-            call.begin_document(item.get('analyse_s', 0.0), teil=item['n'], phase=phase, grund=','.join(item.get('eskalation', [])) if phase == 'B' else '')
+            # Without any time left, the first request sends the document to review.
+            call.begin_document(item.get('analyse_s', 0.0) + item['ocr_result'].elapsed_s, teil=item['n'], phase=phase, grund=','.join(item.get('eskalation', [])) if phase == 'B' else '')
         if rep:
             rep.start_doc(pos, item.get('name', f"Teil {item['n']}"))
 

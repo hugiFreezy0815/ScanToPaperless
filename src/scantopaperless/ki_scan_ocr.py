@@ -32,6 +32,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 import pymupdf
+import pdf_check
 import pdf_update
 
 WIN_TESSERACT = Path(r'C:\Program Files\Tesseract-OCR\tesseract.exe')
@@ -403,6 +404,12 @@ class DocResult:
     path: Path
     pages: list
     seconds: float = 0.0
+    parallel: int = 1       # pages at the same time
+
+    @property
+    def elapsed_s(self):
+        """Time that the recognition of this document takes if nothing else is running."""
+        return sum(p.seconds for p in self.pages) / self.parallel
 
     @property
     def texts(self):
@@ -505,7 +512,10 @@ class OcrEngine:
         exe = self.exe or tesseract_exe()
         return self.runner(png, lang, exe, self.tessdata)
 
-    def _task(self, res, png):
+    def _task(self, res, png, document):
+        if document.elapsed_s >= pdf_check.DOCUMENT_LIMIT_S:
+            res.error = 'OCR_ZEITLIMIT'
+            return
         t = time.monotonic()
         try:
             lang = LANG_ALL if self.settings.get('ocr_sprachen') == 'alle' else LANG_DEFAULT
@@ -532,9 +542,12 @@ class OcrEngine:
 
     def run(self, paths, progress=lambda **k: None):
         docs, jobs = [], []
+        parallel = max(1, int(self.settings.get('ocr_parallel', 4)))
         start = time.monotonic()
         for path in paths:
             pages = []
+            document = DocResult(Path(path), pages, parallel=parallel)
+            docs.append(document)
             with pymupdf.open(path) as doc:
                 for page in doc:
                     res = PageResult(page.number + 1)
@@ -551,11 +564,10 @@ class OcrEngine:
                             continue
                         pix = page.get_pixmap(dpi=DPI, colorspace=pymupdf.csGRAY, alpha=False)
                         res.image_px = (pix.width, pix.height)
-                        jobs.append((res, pix.tobytes('png')))
-            docs.append(DocResult(Path(path), pages))
+                        jobs.append((res, pix.tobytes('png'), document))
         done = 0
-        with cf.ThreadPoolExecutor(max_workers=max(1, int(self.settings.get('ocr_parallel', 4)))) as pool:
-            futures = [pool.submit(self._task, res, png) for res, png in jobs]
+        with cf.ThreadPoolExecutor(max_workers=parallel) as pool:
+            futures = [pool.submit(self._task, *job) for job in jobs]
             for _ in cf.as_completed(futures):
                 done += 1
                 progress(phase='ocr', done=done, total=len(jobs))

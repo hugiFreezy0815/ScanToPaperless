@@ -30,6 +30,7 @@ OCR_DPI = 300
 PAGE_LIMIT_S = 60           # opening the file, or one page
 FILE_LIMIT_S = 1800
 START_LIMIT_S = 120
+DOCUMENT_LIMIT_S = 7200     # text recognition and all requests to the AI for one document
 SCRIPT = Path(__file__).resolve()
 
 

@@ -72,23 +72,23 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
-| `ki_scan` | 1818 | Batch pipeline (section 2), group processing, re-analysis, evaluation | **Change:** extract the filing decision into one function; sender-folder destination; non-blocking category; no page rebuild for single-part PDFs | #4, #8, #13 |
+| `ki_scan` | 1807 | Batch pipeline (section 2), group processing, re-analysis, evaluation | **Change:** extract the filing decision into one function; sender-folder destination; non-blocking category; no page rebuild for single-part PDFs | #4, #8, #13 |
 | `ki_scan_v473` | 641 | V4.7.3 pipeline; its helpers moved to `ki_scan` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_v46` | 210 | V4.6 pipeline; folder choice and `create_json()` moved to `ki_scan`, date and title helpers to `ki_scan_naming` | **Removed** (step 3b); folder choice superseded by #8 | K24-3, #8 |
 | `ki_scan_v45` | 269 | V4.5 pipeline; `publish()` (exclusive create, same-volume rename, never overwrite; Windows only) and the log moved to `ki_scan`, the XMP namespace to `ki_scan_base` | **Removed** (step 3b); reuse the `publish()` semantics in the V5 archive module | K24-3, #4 |
-| `ki_scan_control` | 549 | Manual Windows starter: watcher, stop, status, resume, reset | **Reuse** | – |
+| `ki_scan_control` | 539 | Manual Windows starter: watcher, stop, status, resume, reset | **Reuse** | – |
 | `ki_scan_progress` | 175 | Progress display, AI call measurement | **Reuse** | #3 |
 
 ### 3.2 Recognition
 
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
-| `ki_scan_ocr` | 967 | Page classification, Tesseract OCR, OCR conflict check, **writing a text layer** (`embed_text_layer`) | **Change:** keep recognition; remove or disable text-layer writing (out of scope) | #7 |
+| `ki_scan_ocr` | 984 | Page classification, Tesseract OCR, OCR conflict check, **writing a text layer** (`embed_text_layer`) | **Change:** keep recognition; remove or disable text-layer writing (out of scope) | #7 |
 | `ki_scan_ocr_v46` | 97 | OCR quality triage; the test for nearly blank pages moved to `ki_scan_ocr` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_ocr_repair_v46` | 122 | Targeted OCR for analysis only; unused since step 3b item 4 | **Removed** (step 3b) | K24-3 |
 | `ki_scan_rules` | 835 | Rule-based pre-analysis: register hits, headings, `DOC_TYPES` tuple, date candidates, vehicle codes | **Change:** document types from the configurable vocabulary; vehicle becomes an object reference | #6, #7 |
 | `ki_scan_rollen` | 195 | Document roles (letterhead, address field, salutation, signature); flags a "sender" that only appears as recipient | **Reuse** – matches #7 "sender from context" | #7 |
-| `ki_scan_model` | 265 | Ollama client on `127.0.0.1:11434`, proxy bypass, JSON schema output, timeouts, retries, prompt caching | **Reuse**; add model digest pinning and start check | #7, #14 |
+| `ki_scan_model` | 278 | Ollama client on `127.0.0.1:11434`, proxy bypass, JSON schema output, timeouts, retries, prompt caching | **Reuse**; add model digest pinning and start check | #7, #14 |
 | `ki_scan_core` | 1805 | Analysis core: field escalation 9b → 27b, cross-check verdicts, date roles | **Reuse**; return explicit field statuses for #13 | #5, #13 |
 | `ki_scan_core_v473` | 715 | V4.7.3 analysis core, last used by `ki_scan_ursache` | **Removed** (step 3b) | K24-3 |
 | `ki_scan_identity_v46_r26` | 342 | V4.6 identity-first analysis; prompts and proposal check moved to `ki_scan_core`, bounded requests to `analysis_basics` | **Removed** (step 3b) | K24-3 |
@@ -96,7 +96,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_quality_v46_r24` | 291 | V4.6 quality trial; text evidence and the Ollama connection moved to `analysis_basics` | **Removed** (step 3b) | K24-3 |
 | `analysis_basics` | 144 | Text evidence, bounded requests, Ollama connection; shared by core, model, progress and naming | **Reuse** | – |
 | `pdf_update` | 146 | Changes a PDF by appending to a byte copy, so that the original bytes and a signature stay intact (ADR-0003); used by every place that writes metadata or a text layer | **Reuse** | #4 |
-| `pdf_check` | 180 | Size and time limits; tries out a PDF in a separate process, so that a hang or crash in MuPDF sends the file to review instead of stopping the program | **Reuse** | #14 |
+| `pdf_check` | 181 | Size and time limits; tries out a PDF in a separate process, so that a hang or crash in MuPDF sends the file to review instead of stopping the program | **Reuse** | #14 |
 | `possible_duplicates` | 76 | Compares a document with others of the same date and sender, filed or in review; nearly the same text sends it to review with the name of the other document | **Reuse** | #4, #13 |
 | `history` | 560 | Decision history in the program database: per run and field the value, status, source, candidates, check and correction; restored from the journals if the database is lost | **Reuse** | #5 |
 | `document_types` | 272 | Controlled list of document types with synonyms and the period rule; maps the AI's words to one entry or to review. On in a new installation, elsewhere off until turned on, because rules of a V4.8 archive use free texts | **Reuse** | #6 |
@@ -121,6 +121,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `configuration` | 170 | Checks all configuration files before a run and names the version in use | **Reuse** | #6 |
 | `model_versions` | 64 | Notices that an AI model was replaced under the same name | **Reuse** | #7 |
 | `local_environment` | 59 | Checks the drive of the documents, and that only this PC can reach the local AI | **Reuse** | #14 |
+| `log_files` | 50 | Log of each day, with a limit for its size and age | **Reuse** | #14 |
 | `date_rule_gui` | 52 | Its dialogs, opened from the review and the list of rules | **Reuse** | #9 |
 | `rule_scope` | 39 | Which documents a rule is for, also after a rename | **Reuse** | #9 |
 | `rule_dialogs` | 35 | Second confirmation, for all kinds of rules | **Reuse** | #9 |
@@ -162,7 +163,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 
 | Module | Lines | Responsibility | V5 decision | Issue |
 |---|---:|---|---|---|
-| `ki_scan_gui` | 833 | Tkinter window: status, review, supplements, names, senders and folders, undo, settings | **Change:** review screen per #9, category confirmation list | #9 |
+| `ki_scan_gui` | 835 | Tkinter window: status, review, supplements, names, senders and folders, undo, settings | **Change:** review screen per #9, category confirmation list | #9 |
 | `ki_scan_gui_archive` | 1161 | Archive view **with search**, categories, settings forms | **Change:** remove search view; category list editing | #6, #9 |
 | `ki_scan_gui_reanalysis` | 794 | Archive re-analysis, database maintenance | **Reuse** | #11, #15 |
 | `ki_scan_actions` | 880 | Correction transactions, review processing, undo with conflict detection | **Reuse** | #9 |

@@ -94,20 +94,10 @@ class _ConsoleFilter:
         return not str(record.msg).startswith('KI-Aufruf')
 
 
-def _daily_emit(handler):
-    def emit(record):
-        day = datetime.datetime.fromtimestamp(record.created).strftime('%Y-%m-%d')
-        with (handler.folder / (day + '.log')).open('a', encoding='utf-8-sig') as f:    # BOM nur am Dateianfang
-            f.write(handler.format(record) + '\n')
-    return emit
-
-
 def setup_logging(root=None):
     import logging
     scan.setup_logging(root or ROOT)
     for h in logging.getLogger().handlers:
-        if type(h).__name__ == 'DailyLog':       # K22 (F32): neue Tagesdateien mit BOM, damit PowerShell 5.1 sie als UTF-8 liest
-            h.emit = _daily_emit(h)
         if type(h) is logging.StreamHandler:
             h.addFilter(_ConsoleFilter())
 

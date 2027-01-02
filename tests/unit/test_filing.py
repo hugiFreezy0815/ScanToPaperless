@@ -10,7 +10,6 @@ from __future__ import annotations
 import errno
 import importlib
 import json
-import logging
 import os
 import subprocess
 import sys
@@ -144,22 +143,6 @@ class NameTest(unittest.TestCase):
         self.assertEqual(naming.clean('abc def', 4), 'abc')
         with self.assertRaisesRegex(ValueError, 'Empty filename field'):
             naming.clean('../', 90)
-
-class DailyLogTest(FolderCase):
-
-    def test_events_go_to_the_log_file_of_the_day(self) -> None:
-        handler = scan.DailyLog(self.root)
-
-        def write(message: str, *values: object) -> None:
-            handler.emit(logging.LogRecord('ki_scan', logging.INFO, '', 0, message, values, None))
-
-        with patch.object(scan.LOG, 'info', write):
-            scan.event('token', 'Prüfung', n=1)
-            scan.event('token', 'Ende')
-        [log] = self.root.iterdir()
-        self.assertRegex(log.name, r'^\d{4}-\d{2}-\d{2}\.log$')
-        self.assertEqual(log.read_text(encoding='utf-8').splitlines(), ['token Prüfung {"n": 1}', 'token Ende {}'])
-
 
 class ErrorReasonTest(unittest.TestCase):
 
