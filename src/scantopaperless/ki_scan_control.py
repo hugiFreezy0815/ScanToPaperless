@@ -39,7 +39,6 @@ import ki_scan_betrieb as betrieb
 import ki_scan_progress as prog
 import ki_scan_names as names
 import local_environment
-import log_files
 import model_versions
 from analysis_basics import LocalModel
 
@@ -125,7 +124,11 @@ def release(f):
 
 
 class StartProblem(RuntimeError):
-    """The processing cannot start. The text is for the user."""
+    """The processing cannot start. The code is for the log, the text for the user."""
+
+    def __init__(self, code, text):
+        super().__init__(text)
+        self.code = code
 
 
 def explain(text):
@@ -296,7 +299,7 @@ def reset_open_batch():
     """Markiert den unterbrochenen Stapel als manuell geklaert. Veroeffentlichte Teile, Original und Eingabe bleiben."""
     lock = acquire()
     if lock is None:
-        print('KI-Scan laeuft. Zuerst beenden.')
+        explain('KI-Scan laeuft. Zuerst beenden.')
         return 1
     try:
         aktiv = 0
@@ -306,7 +309,7 @@ def reset_open_batch():
                 j.claim()                                 # K23 (F11): vor jeder Aktion erneut pruefen
             except base.Locked:
                 aktiv += 1
-                print('Stapel', j.data['token'], 'wird gerade verarbeitet und bleibt unveraendert.')
+                explain(f"Stapel {j.data['token']} wird gerade verarbeitet und bleibt unveraendert.")
                 continue
             try:
                 j = base.BatchJournal.load(p)
@@ -406,7 +409,6 @@ def main():
                     scan.event('steuerung', 'Startpruefung', grund=b['code'], anzahl=b['anzahl'])
             return 1
         base.ensure_dirs(ROOT)
-        log_files.remove_old(ROOT)
         settings = scan.load_settings(ROOT)
         replaced = model_versions.changed(ROOT, settings)
         if replaced:
@@ -422,8 +424,8 @@ def main():
         if hasattr(signal, 'SIGBREAK'):
             signal.signal(signal.SIGBREAK, request_stop)
         if ollama_ready():
-            raise StartProblem('Ollama laeuft bereits. KI-Scan startet sein eigenes Ollama, das nur auf diesem PC erreichbar ist. '
-                               'Bitte das andere beenden (Symbol neben der Uhr) und neu starten.')
+            raise StartProblem('OLLAMA_LAEUFT_BEREITS', 'Ollama laeuft bereits. KI-Scan startet sein eigenes Ollama, das nur auf '
+                               'diesem PC erreichbar ist. Bitte das andere beenden (Symbol neben der Uhr) und neu starten.')
         temp = ROOT / '05_Temp'
         os.environ.update(TEMP=str(temp), TMP=str(temp), TMPDIR=str(temp))
         tempfile.tempdir = str(temp)
@@ -451,18 +453,18 @@ def main():
         deadline = time.monotonic() + 90
         while not STOP.exists():
             if proc.poll() is not None:
-                raise StartProblem('Ollama konnte nicht starten. Der Grund steht in 04_Protokolle, Datei ollama-(Datum).log.')
+                raise StartProblem('OLLAMA_BEENDET', 'Ollama konnte nicht starten. Der Grund steht in 04_Protokolle, Datei ollama-(Datum).log.')
             if ollama_ready():
                 break
             if time.monotonic() > deadline:
-                raise StartProblem('Ollama ist nach 90 Sekunden nicht bereit. Bitte neu starten.')
+                raise StartProblem('OLLAMA_ZEITLIMIT', 'Ollama ist nach 90 Sekunden nicht bereit. Bitte neu starten.')
             time.sleep(1)
         if not STOP.exists():
             if local_environment.reachable_from_network(OLLAMA_PORT):
-                raise StartProblem('Ollama ist von anderen Computern aus erreichbar. KI-Scan verarbeitet nichts, solange das so ist.')
+                raise StartProblem('OLLAMA_IM_NETZ', 'Ollama ist von anderen Computern aus erreichbar. KI-Scan verarbeitet nichts, solange das so ist.')
             available = {m.get('name', m.get('model')) for m in LocalModel().api('/api/tags').get('models', [])}
             if not scan.required_models(settings).issubset(available):
-                raise StartProblem('KI-Modelle fehlen: ' + ', '.join(sorted(scan.required_models(settings) - available)))
+                raise StartProblem('MODELLE_FEHLEN', 'KI-Modelle fehlen: ' + ', '.join(sorted(scan.required_models(settings) - available)))
             if not eval_mode:
                 model_versions.remember(ROOT, settings)
             call = scan.shared_model(settings, abbruch=ABBRUCH.exists)
@@ -498,7 +500,7 @@ def main():
             ' Der Stapel bleibt erhalten; in der Oberflaeche "Fortsetzen" waehlen.')
         return 1
     except StartProblem as exc:
-        scan.event('steuerung', 'Start nicht moeglich')
+        scan.event('steuerung', 'Start nicht moeglich', grund=exc.code)
         explain(str(exc))
         return 1
     except configuration.ConfigurationError as exc:

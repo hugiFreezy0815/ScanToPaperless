@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tests' / 'reference'))
 import reference_run  # noqa: E402 - found through the path added above
@@ -143,6 +143,24 @@ class StopReasonTest(Base):
                 self.assertEqual(self.code, 1)
                 self.assertRegex(found, expected)
                 self.assertNotIn('Muster', found)        # nothing from a document
+
+    def test_log_names_the_reason(self) -> None:
+        for options, code in (({'ready': (True,)}, 'OLLAMA_LAEUFT_BEREITS'), ({'ended': 1}, 'OLLAMA_BEENDET'),
+                              ({'network': True}, 'OLLAMA_IM_NETZ'), ({'models': ()}, 'MODELLE_FEHLEN')):
+            with self.subTest(code), patch.object(self.mods['scan'], 'event') as event:
+                self.run_control(**options)
+                event.assert_any_call('steuerung', 'Start nicht moeglich', grund=code)
+
+    def test_reason_why_a_batch_cannot_be_reset(self) -> None:
+        with patch.dict(sys.modules, {} if os.name == 'nt' else {'msvcrt': types.ModuleType('msvcrt')}):
+            control = importlib.import_module('ki_scan_control')
+        base = control.base
+        batch = SimpleNamespace(data={'token': 'T1'}, claim=Mock(side_effect=base.Locked('x')))
+        with (patch.multiple(control, ROOT=self.root, PROGRAM=self.program, acquire=object, release=lambda _lock: None),
+              patch.object(base, 'open_batches', return_value=['journal']),
+              patch.object(base.BatchJournal, 'load', return_value=batch), contextlib.redirect_stdout(io.StringIO())):
+            self.assertEqual(control.reset_open_batch(), 1)
+        self.assertIn('T1 wird gerade verarbeitet', self.reason.read_text(encoding='utf-8'))
 
     def test_window_shows_the_reason_once(self) -> None:
         try:

@@ -371,7 +371,7 @@ already names the rule behind a value. After the database is rebuilt from the jo
 
 **AI models, implemented (#7).** Ollama finds a model by its name, and the model behind a name can be replaced. The first
 run stores the checksum of each model in `models.json`. If one differs later, nothing is processed until the user agrees
-in the window; the comparison (`--vergleichstest`) is possible before. The checksums are part of the version of the
+in the window; the comparison (`--vergleichstest`) is possible before. This is not a correction that can be undone. The checksums are part of the version of the
 configuration, so the history shows which model an analysis used. The program starts its own Ollama with the folder that
 it checks, and refuses to start if another one is running.
 
