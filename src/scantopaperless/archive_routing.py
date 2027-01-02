@@ -17,6 +17,7 @@ SEG = re.compile(r'[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\Z')
 ID = re.compile(r'[a-z][a-z0-9_]{0,40}\Z')
 SENDER = '{entity}'         # up to version 1, categories were folders with a place for the sender or the vehicle
 NO_DETAIL = 'Allgemein'
+FALLBACK = 'Sonstiges'
 _ALIASES = {'type': 'object', 'additionalProperties': {'type': 'string'}}
 SCHEMA = {
     'type': 'object', 'required': ['routes', 'aliases', 'shared_auto_aliases'],
@@ -65,7 +66,12 @@ def load(path):
         for key, route in cfg['routes'].items():
             if not ID.fullmatch(key) or route['path'][0] == SENDER:
                 raise ValueError('route')
-            route.update(path=two_levels(route['path']), entity='text' if route['entity'] == 'text' else None)
+            found = {'path': two_levels(route['path']), 'entity': 'text' if route['entity'] == 'text' else None}
+            if cfg.get('version') == 2 and not found.items() <= route.items():
+                raise ValueError('not two levels')
+            route.update(found)
+        if cfg.get('version') == 2 and len({tuple(r['path']) for r in cfg['routes'].values()}) != len(cfg['routes']):
+            raise ValueError('same category twice')
         if not set(cfg['aliases']) <= set(cfg['routes']):
             raise ValueError('aliases')
         for mapping in (cfg['shared_auto_aliases'], *cfg['aliases'].values()):

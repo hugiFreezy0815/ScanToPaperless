@@ -222,7 +222,7 @@ class K15Mixin:
         self.arc_edit = {k: tk.StringVar() for k in ('absender', 'dokumentart', 'datum', 'betreff', 'kategorie', 'entity',
                                                       'dateiname', 'tags')}
         labels = (('absender', 'Aussteller'), ('dokumentart', 'Dokumentart'), ('datum', 'Datum'), ('betreff', 'Betreff'),
-                  ('kategorie', 'Kategorie'), ('entity', 'Unterordner'), ('dateiname', 'Dateiname'), ('tags', 'Schlagwoerter'))
+                  ('kategorie', 'Kategorie'), ('entity', 'Fahrzeug'), ('dateiname', 'Dateiname'), ('tags', 'Schlagwoerter'))
         for i, (k, lab) in enumerate(labels):
             ttk.Label(edit, text=lab).grid(row=i // 4 * 2, column=i % 4, sticky='w')
             if k == 'kategorie':
