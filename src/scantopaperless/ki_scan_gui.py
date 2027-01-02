@@ -23,6 +23,7 @@ from rule_list_gui import RuleList
 from name_template_gui import NameTemplateRow
 from page_preview import PagePreview
 from review_gui import ReviewTab
+import configuration
 import model_versions
 import name_template
 import archive_location
@@ -363,6 +364,10 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
     def start(self):
         if base.install_locked(ROOT):
             return self.error('Installation laeuft')
+        try:
+            configuration.current(ROOT)     # the console window would close before the reason can be read
+        except configuration.ConfigurationError as exc:
+            return self.error(exc)
         if self.models_confirmed():
             self.watcher = run_control()
 
@@ -380,6 +385,7 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
             self.error(exc)
             return False
         return True
+
 
     def stop(self):
         run_control('--stop', console=False)
