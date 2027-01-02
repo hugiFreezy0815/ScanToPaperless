@@ -209,7 +209,7 @@
       "description": "Berichte im Gesundheitsbereich",
       "entity": null
     },
-    "gesund_sonst": {
+    "gesundheit_sonst": {
       "path": [
         "Gesundheit",
         "Sonstiges"
