@@ -152,7 +152,7 @@ Decision values: **Reuse** (keep behaviour, adapt only interfaces), **Change** (
 | `ki_scan_db` | 737 | SQLite (WAL, `synchronous=FULL`, `busy_timeout`), schema version via `PRAGMA user_version` with backup before migration, backup rotation, **FTS5 full-text index** | **Reuse**; drop FTS5 and stored full text | #5, #11 |
 | `ki_scan_temp` | 133 | Job folders under `05_Temp`; deletes only what it created itself | **Reuse** | #4 |
 | `ki_scan_ids` | 129 | Adds missing document IDs (inventory → preview → confirmation) | **Reuse** for #15 | #15 |
-| `ki_scan_betrieb` | 468 | Start checks: unreachable or unexpectedly empty archive never treated as empty; external moves detected | **Reuse** | #4 |
+| `ki_scan_betrieb` | 507 | Start checks: unreachable or unexpectedly empty archive never treated as empty; external moves detected | **Reuse** | #4 |
 | `ki_scan_bestand` | 761 | Legacy indexing, consistency check, controlled re-analysis | **Reuse** as input for #15 | #15 |
 | `ki_scan_bestandspruefung` | 234 | Read-only check that a migration loses nothing | **Reuse** for #15 | #15 |
 
