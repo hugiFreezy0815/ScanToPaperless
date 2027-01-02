@@ -24,6 +24,7 @@ from name_template_gui import NameTemplateRow
 from page_preview import PagePreview
 from review_gui import ReviewTab
 import configuration
+import log_files
 import model_versions
 import name_template
 import archive_location
@@ -464,7 +465,8 @@ class App(DocumentTypesTab, DateRuleDialogs, NamePatternDialogs, NameTemplateRow
                 self.launch(arg)
 
     def diagnose(self):
-        days = simpledialog.askinteger('Diagnose', 'Zeitraum in Tagen (1-366):', minvalue=1, maxvalue=366, initialvalue=7, parent=self)
+        question = f'Zeitraum in Tagen (1-366). Protokolle gibt es nur fuer die letzten {log_files.KEEP_DAYS} Tage:'
+        days = simpledialog.askinteger('Diagnose', question, minvalue=1, maxvalue=366, initialvalue=7, parent=self)
         if days:
             subprocess.Popen([PY, '-B', str(DIAGNOSE), '--tage', str(days), '--root', str(ROOT)], cwd=PROGRAM)
 

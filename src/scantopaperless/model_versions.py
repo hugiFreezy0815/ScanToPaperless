@@ -28,11 +28,11 @@ def text(names):
 
 def remember(root, settings):
     """Remember models that are used for the first time. A replaced one needs `accept`."""
-    _store(root, {**_installed(root, settings), **_read(root)}, 'KI-Modell gemerkt')
+    _store(root, {**_installed(root, settings), **_read(root)})
 
 
 def accept(root, settings):
-    _store(root, {**_read(root), **_installed(root, settings)}, 'KI-Modell bestaetigt')
+    _store(root, {**_read(root), **_installed(root, settings)})
 
 
 def _installed(root, settings):
@@ -51,12 +51,13 @@ def _read(root):
     return data['models']
 
 
-def _store(root, models, description):
+def _store(root, models):
+    """Not as a correction: undoing it would remove the checksums, and a replaced model would pass unnoticed."""
     if models == _read(root):
         return
     base.assert_writable(root)
-    with base.CorrectionJournal(root).transaction('einstellungen', description) as tx:
-        tx.json_file(_path(root), lambda: base.atomic_json(_path(root), {'version': 1, 'models': models}))
+    with base.write_lock(root):
+        base.atomic_json(_path(root), {'version': 1, 'models': models})
 
 
 def _path(root):
