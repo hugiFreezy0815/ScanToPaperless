@@ -42,7 +42,7 @@ REASON_TEXT = {
     'KATEGORIE_GEGENPRUEFUNG_ABGELEHNT': 'Kategorie in der Gegenpruefung abgelehnt', 'KATEGORIE_NICHT_BESTAETIGT': 'Kategorie nicht bestaetigt',
     'KATEGORIE_OFFEN': 'Kategorie offen', 'FAHRZEUG_NICHT_ZUGEORDNET': 'Fahrzeug nicht zugeordnet',
     'FAHRZEUG_NICHT_ERKANNT': 'Kein Fahrzeug erkannt', 'FAHRZEUG_NICHT_IM_TEXT': 'Vorgeschlagenes Fahrzeug steht nicht im Dokument',
-    'FAHRZEUG_UNBEKANNT': 'Neue Variante eines bekannten Fahrzeugs - einmal bestaetigen',
+    'FAHRZEUG_UNBEKANNT': 'Neue Variante eines bekannten Fahrzeugs - bitte bestaetigen',
     'FAHRZEUG_OCR_WIDERSPRUCH': 'Fahrzeug nur in einer OCR-Lesart belegt - bitte am Bild pruefen',
     'FAHRZEUG_MEHRDEUTIG': 'Mehrere Fahrzeuge bzw. Modelle im Dokument - bitte Fahrzeug bestaetigen',
     'DOKUMENTART_NICHT_BELEGT': filing_decision.TEXTS['DOKUMENTART_NICHT_BELEGT'],
@@ -236,6 +236,16 @@ def xmp_item(pdf):
             'kategorie': {'route': x.get('archiveRoute', ''), 'entity': x.get('entity', '')}, 'hindernis': {}}
 
 
+def new_vehicle_spelling(values, config):
+    """The name of the vehicle in the document, if it differs from the chosen vehicle and is not remembered for it."""
+    spelling, vehicle = (values.get(k) or '' for k in ('fahrzeug_dokument', 'entity'))
+    if not spelling or not vehicle or config['routes'].get(values.get('route'), {}).get('entity') != 'text' or \
+            rules.tokens(spelling) == rules.tokens(vehicle):
+        return ''
+    known = {archive.normalize(k): v for k, v in config.get('shared_auto_aliases', {}).items()}
+    return '' if known.get(archive.normalize(spelling)) == archive.segment(vehicle) else spelling
+
+
 def finalize_review(root, item, values, config, settings, kind='pruefung_abgeschlossen', learn=True, regel=None, muster='', beschriftung=''):
     """AP6.06 als Transaktion (R07): Zielpfad pruefen, Name bilden, Kollision pruefen, XMP schreiben und pruefen,
     ablegen, Quelle entfernen, Pruefstatus schliessen, Lernen. Jeder Schritt ist im Journal, bevor er ausgefuehrt wird;
@@ -247,8 +257,7 @@ def finalize_review(root, item, values, config, settings, kind='pruefung_abgesch
     data = item['daten']
     journal = base.CorrectionJournal(root)
     route_entity = config['routes'].get(values.get('route'), {}).get('entity')
-    learn_alias = bool(values.get('fahrzeug_dokument') and values.get('entity') and route_entity == 'text' and
-                       rules.tokens(values['fahrzeug_dokument']) != rules.tokens(values['entity']))
+    spelling = new_vehicle_spelling(values, config) if values.get('fahrzeug_merken') else ''    # only if the user agreed
     cfg_path = root / 'Programm' / 'kategorien.json'
     tmp = root / '05_Temp' / ('manuell-' + uuid.uuid4().hex + '.pdf')
     try:
@@ -313,8 +322,8 @@ def finalize_review(root, item, values, config, settings, kind='pruefung_abgesch
             if beschriftung:
                 date_rule.create(tx, a['absender'], a['dokumentart'], beschriftung)
             _fault('lernregister')
-            if learn_alias and learn:
-                tx.json_set(cfg_path, ['shared_auto_aliases', values['fahrzeug_dokument']], archive.segment(values['entity']))
+            if spelling:
+                tx.json_set(cfg_path, ['shared_auto_aliases', spelling], archive.segment(values['entity']))
                 archive.load(cfg_path)  # Gueltigkeit pruefen; Fehler -> Rueckstellung
                 _fault('fahrzeugalias')
             if learn:

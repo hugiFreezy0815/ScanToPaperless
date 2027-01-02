@@ -403,7 +403,7 @@ def vehicle_check(entity, text, config, root=None, mode='pruefen', alt_text=None
     FAHRZEUG_NICHT_IM_TEXT   weder Bezeichnung noch Basismodell in einem Eintrag belegt
     FAHRZEUG_MEHRDEUTIG      mehrere Modelle derselben Marke oder doppelte Felder im Eintrag (keine automatische Freigabe)
     FAHRZEUG_OCR_WIDERSPRUCH Beleg nur in einer der beiden OCR-Lesarten (symmetrisch, R20)
-    FAHRZEUG_UNBEKANNT       Basismodell und Variante belegt, Variante noch nicht bestaetigt (einmalige Bestaetigung)
+    FAHRZEUG_UNBEKANNT       Basismodell und Variante belegt, Variante noch nicht gemerkt (Bestaetigung noetig)
     NEU                      unbekanntes Fahrzeug, belegt"""
     if not entity or not str(entity).strip():
         return {'code': 'FAHRZEUG_NICHT_ERKANNT', 'kanonisch': None, 'bezeichnung': None, 'beleg': None, 'art': '', 'teile': {}}

@@ -281,6 +281,29 @@ class TabTest(TabCase):
         fields = self.scan.read_xmp(pdf)
         self.assertEqual((fields['archiveRoute'], fields['categoryStatus']), ('vers_hausrat', 'confirmed'))
 
+    def test_new_name_of_a_vehicle_is_only_remembered_after_a_question(self) -> None:
+        dialogs = importlib.import_module('rule_dialogs')
+        self.app.select_route('auto_service')
+        self.app.entity_var.set('Musterwagen')
+        self.app.vehicle_in_doc = 'Testmobil GT 200'
+        self.app.refresh_preview()
+        name = self.app.name_var.get()
+        config = self.root / 'Programm' / 'kategorien.json'
+        with patch.object(dialogs.messagebox, 'askyesnocancel', return_value=None) as ask:
+            self.app.archive_review()
+            for part in ('"Testmobil GT 200"', '"Musterwagen"', name + '.pdf'):
+                self.assertIn(part, ask.call_args.args[1])
+            self.assertEqual((ask.call_args.kwargs['default'], self.filed(), self.errors), ('no', [], []))
+            for answer in (False, True):
+                ask.return_value = answer
+                with self.subTest(answer=answer), \
+                        patch.object(self.tab.actions, 'finalize_review', side_effect=ValueError('stop')) as file:
+                    self.app.archive_review()
+                    self.assertIs(file.call_args.args[2]['fahrzeug_merken'], answer)
+            self.app.archive_review()
+        self.assertEqual(self.filed(), [name + '.pdf'])
+        self.assertIn('"Testmobil GT 200": "Musterwagen"', config.read_text(encoding='utf-8-sig'))
+
     def test_vehicle_only_for_categories_that_need_one(self) -> None:
         box = self.app.entity_box
         self.assertFalse(box.winfo_manager())

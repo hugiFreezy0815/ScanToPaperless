@@ -316,6 +316,10 @@ confirmed spelling is taken back by separating the two names. A confirmed separa
 the next ones of the same sender and type: the AI was only asked whether it fits, and the result counted as confirmed. Now
 it applies to that document only. For later documents a confirmed rule decides, otherwise the AI compares the categories.
 
+**Vehicle of a single document, changed (#9).** K24 remembered a name of a vehicle in the document for the vehicle that the
+user chose, without a question. Now "Ablegen" asks if it is new, and shows the effect. Without a yes it applies to that
+document only, and the next document with this name asks again. Taking over another analysis never remembers it.
+
 The longest path (`path_limit`, 120 to 240 characters, default 240) is stored in the same file. More than 240 is not
 possible: many Windows programs fail above 260, and a backup adds its own folder. It also holds for names that the user
 types and for moves to another folder; such a document is left out of the correction with a message.
