@@ -255,10 +255,11 @@ class PipelineTest(PipelineCase):
         first, _ = self.learn('Girokonto {Zeitraum}')
         learning = importlib.import_module('ki_scan_learning')
         [rid] = learning.load(self.root)['regeln']
+        before = first.read_bytes(), self.trace(first)
         importlib.import_module('rule_changes').revoke(self.root, rid, 'Test')
         pdf = self.statement('April', 'Kontoauszug April 2026')
         self.assertNotIn('Girokonto', pdf.name)
-        self.assertTrue(first.exists())
+        self.assertEqual((first.read_bytes(), self.trace(first)), before)
 
     def test_rule_is_recorded_only_for_the_subject(self) -> None:
         first, _ = self.learn('Girokonto {Zeitraum}')

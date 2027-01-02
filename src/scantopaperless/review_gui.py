@@ -8,6 +8,7 @@ import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
 import archive_location
+import category_review
 import ki_scan_actions as actions
 import ki_scan_categories as cats
 import ki_scan_gui_archive as archive_gui
@@ -208,6 +209,8 @@ class ReviewTab:
         self.reset_choices()
         try:
             self.load_sender_choice()
+            conflict = category_review.RuleConflicts(self.ROOT, self.config_data).text(
+                item['werte']['absender'], item['werte']['dokumentart'])
         except Exception as exc:  # noqa: BLE001 - a damaged register: show it, and no values of the document before
             self.clear_review()
             self.error(exc)
@@ -226,7 +229,7 @@ class ReviewTab:
         self.vehicle_in_doc = next((v['fahrzeug'] for part in details for v in part.get('vorschlaege', [])
                                     if v.get('fahrzeug')), '')
         self.show_category_proposal(item['kategorie_vorschlag'])
-        self.reason.configure(text='; '.join(review_fields.general_reasons(item)))
+        self.reason.configure(text='; '.join(filter(None, (*review_fields.general_reasons(item), conflict))))
         self.show_fields()
         self.name_var.set('')
         self.refresh_preview()
